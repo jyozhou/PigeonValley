@@ -1,6 +1,7 @@
 import { build, context } from 'esbuild'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { validateContent } from '../src/content.ts'
+import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
 
 const target = process.argv[2] ?? 'all'
@@ -9,6 +10,7 @@ if (!['web', 'wechat', 'all'].includes(target) || (serve && target !== 'web')) {
   throw new Error('Expected web, wechat or all. --serve is only available for web.')
 }
 validateContent()
+validateCampaigns()
 
 async function prepare(name) {
   const out = `dist/${name}`

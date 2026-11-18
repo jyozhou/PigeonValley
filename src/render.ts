@@ -16,6 +16,11 @@ const muted = '#9fbabb'
 const gold = '#f5d593'
 const teal = '#a6e9ce'
 const shadow = '#101a28'
+const enemyColors: Readonly<Record<string, string>> = {
+  sentry: '#b6adce', skimmer: '#a0d7c5', drummer: '#e1b087',
+  lantern: '#e8ce8e', needle: '#b7c8ef', weaver: '#d1abdc',
+  keeper: '#b8a9e1', chorus: '#e2a9cf',
+}
 
 function rect(ctx: Context, x: number, y: number, w: number, h: number, color: string) {
   ctx.fillStyle = color
@@ -76,21 +81,22 @@ function playerSprite(ctx: Context, x: number, y: number, scale: number, flipped
   }
 }
 
-function background(ctx: Context, title: boolean) {
+function background(ctx: Context, title: boolean, hollow: boolean) {
   const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT)
-  gradient.addColorStop(0, '#122332')
-  gradient.addColorStop(0.63, '#20434a')
-  gradient.addColorStop(1, '#14252e')
+  gradient.addColorStop(0, hollow ? '#211e38' : '#122332')
+  gradient.addColorStop(0.63, hollow ? '#4b3550' : '#20434a')
+  gradient.addColorStop(1, hollow ? '#2a213c' : '#14252e')
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
   for (const { x, y, size } of stars) rect(ctx, Math.floor(x), Math.floor(y), size, size, size === 2 ? '#83aeb0' : '#4b737c')
   const moon = title ? { x: 180, y: 280, r: 67 } : { x: 274, y: 181, r: 42 }
-  circle(ctx, moon.x, moon.y, moon.r + 11, '#294c50')
-  circle(ctx, moon.x, moon.y, moon.r, title ? '#e5d9a9' : '#406369')
+  circle(ctx, moon.x, moon.y, moon.r + 11, hollow ? '#523c59' : '#294c50')
+  circle(ctx, moon.x, moon.y, moon.r, title ? '#e5d9a9' : hollow ? '#7e536d' : '#406369')
   for (let band = 0; band < 3; band++) {
     ridges.forEach((ridge, index) => {
       const y = 500 + band * 47 - ridges[(index + band * 7) % ridges.length] * (1 - band * 0.09)
-      rect(ctx, index * 15, Math.floor(y / 4) * 4, 15, HEIGHT - y + 5, ['#2e575c', '#24424b', '#172e39'][band])
+      const colors = hollow ? ['#533f62', '#443650', '#2f2946'] : ['#2e575c', '#24424b', '#172e39']
+      rect(ctx, index * 15, Math.floor(y / 4) * 4, 15, HEIGHT - y + 5, colors[band])
     })
   }
 }
@@ -155,17 +161,34 @@ function renderBattle(ctx: Context, game: Game) {
     if (!target.hp) continue
     const { x, y, data } = target
     const r = data.radius
-    const color = target.flash > battle.tick ? '#ffffff' : target.warning ? '#ffaf87' : data.behavior === 'dummy' ? gold : '#b6adce'
+    const idleColor = enemyColors[data.id] ?? gold
+    const color = target.flash > battle.tick ? '#ffffff' : target.warning ? '#ffaf87' : idleColor
     const pixels = data.behavior === 'boss' ? 4 : 2
     if (target.warning) {
-      line(ctx, target, { x: x + Math.cos(target.aim) * 46, y: y + Math.sin(target.aim) * 46 }, '#ffad8d')
       circle(ctx, x, y, r + 5, '#ffad8d', true)
+      const spread = target.warningSpread
+      if (spread === 360) {
+        circle(ctx, x, y, r + 12, '#ffad8d', true)
+      } else {
+        const offsets = spread > 12 ? [-spread / 2, 0, spread / 2] : [0]
+        for (const offset of offsets) {
+          const angle = target.aim + offset * Math.PI / 180
+          line(ctx, target, { x: x + Math.cos(angle) * 46, y: y + Math.sin(angle) * 46 }, '#ffad8d')
+        }
+      }
     }
     if (data.behavior === 'dummy') line(ctx, { x, y: y - 24 }, { x, y: y - 8 }, '#a6b39f')
     rect(ctx, Math.round(x) - r, Math.round(y) - r + pixels * 2, r * 2, (r - pixels * 2) * 2, '#242b3b')
     rect(ctx, Math.round(x) - r + pixels * 2, Math.round(y) - r, (r - pixels * 2) * 2, r * 2, color)
     rect(ctx, Math.round(x) - r / 2, Math.round(y) - pixels, r, pixels * 2, '#243144')
     rect(ctx, Math.round(x) - pixels, Math.round(y) - pixels, pixels * 2, pixels * 2, '#fff5d4')
+    if (data.behavior === 'boss') {
+      rect(ctx, Math.round(x) - r / 2, Math.round(y) - r - 4, r, 4, idleColor)
+      if (data.alternate) rect(ctx, Math.round(x) - pixels, Math.round(y) - r - 9, pixels * 2, 5, '#f7dbac')
+    } else if (data.behavior === 'skimmer' || data.behavior === 'patrol' || data.behavior === 'weave') {
+      rect(ctx, Math.round(x) - r - 4, Math.round(y) - 3, 6, 3, idleColor)
+      rect(ctx, Math.round(x) + r - 2, Math.round(y) - 3, 6, 3, idleColor)
+    }
     if (data.hp > 1) {
       rect(ctx, x - r, y + r + 7, r * 2, 3, '#18232d')
       rect(ctx, x - r, y + r + 7, r * 2 * target.hp / data.hp, 3, color)
@@ -214,6 +237,7 @@ function renderBattle(ctx: Context, game: Game) {
     text(ctx, tips[1], 180, 596, 12, muted, 'center')
   } else {
     text(ctx, battle.instrument.name + ' · ' + battle.instrument.family, left, 566, 15, gold)
+    text(ctx, battle.room.region === 'hollow' ? '星窑' : '风门', 336, 566, 13, muted, 'right')
     text(ctx, '短划移动  /  点按点射  /  长按蓄射', left, 594, 12, muted)
   }
 }
@@ -231,7 +255,8 @@ function overlay(ctx: Context, game: Game) {
     const offer = instrumentById(run.offer)!
     const current = instrumentById(run.instrument)!
     panel(ctx, 191, 303)
-    text(ctx, run.depth === 0 ? '打开了风门宝箱' : '回收了敌人的掉落', 180, 220, 19, gold, 'center', true)
+    const rewardTitle = run.depth === 0 ? '打开了风门宝箱' : run.room === 'bell' ? '钟守已倒下 · 恢复生命' : '回收了敌人的掉落'
+    text(ctx, rewardTitle, 180, 220, 19, gold, 'center', true)
     text(ctx, offer.name + ' · ' + offer.family, 42, 259, 15, offer.color, 'left', true)
     text(ctx, offer.notes, 42, 281, 12, ink)
     text(ctx, '当前装备 · ' + current.name, 42, 312, 13, muted)
@@ -243,8 +268,11 @@ function overlay(ctx: Context, game: Game) {
   } else if (game.scene === 'ending') {
     panel(ctx, 218, 276)
     const win = game.ending?.result === 'win'
-    text(ctx, win ? '风门之外' : '挑战结束', 180, 263, 25, win ? gold : ink, 'center', true)
-    text(ctx, win ? '钟声渐远，去往山谷深处的路打开了。' : '回到风门，开始下一次挑战。', 180, 305, 13, muted, 'center')
+    const fullWin = win && game.ending?.campaign === 'valley'
+    text(ctx, fullWin ? '归音' : win ? '风门之外' : '挑战结束', 180, 263, 25, win ? gold : ink, 'center', true)
+    const line = fullWin ? '窑火渐息。山谷又响起了归鸟的歌。' :
+      win ? '钟声渐远，去往山谷深处的路打开了。' : '回到风门，开始下一次挑战。'
+    text(ctx, line, 180, 305, 13, muted, 'center')
     text(ctx, '种子 ' + game.ending?.seed, 180, 332, 12, muted, 'center')
   } else if (game.scene === 'settings') {
     panel(ctx, 199, 270)
@@ -296,7 +324,7 @@ export class Renderer {
     ctx.rect(0, 0, WIDTH, HEIGHT)
     ctx.clip()
     const title = !game.battle
-    background(ctx, title)
+    background(ctx, title, game.battle?.room.region === 'hollow')
     if (title) {
       text(ctx, 'P I G E O N   V A L L E Y', 180, 127, 12, teal, 'center')
       text(ctx, '鸽谷', 180, 175, 63, '#112633', 'center', true)

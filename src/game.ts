@@ -1,12 +1,14 @@
 import { Battle, type BattleSound } from './battle.ts'
-import { FIELD, MAX_HP, TICK_MS } from './config.ts'
-import { STARTER, instrumentById, roomById, rooms, training, type Room } from './content.ts'
+import { FIELD, HEIGHT, MAX_HP, TICK_MS, WIDTH } from './config.ts'
+import { clearHealing, isFinal, routeOptions, type Campaign } from './campaign.ts'
+import { STARTER, instrumentById, roomById, training } from './content.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { inside, randomSource, type Rect } from './math.ts'
 import { SaveJournal, type Run, type Save } from './save.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'reward' | 'route' | 'paused' | 'ending' | 'settings'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; act: () => void }
+const combatTouch = { x: 0, y: FIELD.y, w: WIDTH, h: HEIGHT - FIELD.y }
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
   ({ bounds: { x: 38, y, w: 284, h: detail ? 62 : 48 }, title, detail, primary, act })
 const pauseButton: Rect = { x: 290, y: 50, w: 48, h: 44 }
@@ -26,19 +28,11 @@ export class FixedClock {
   }
 }
 
-export function routeOptions(run: Run): Room[] {
-  if (run.depth === 1) return rooms.filter(room => room.kind === 'boss')
-  const pick = randomSource(run.seed)
-  const pool = rooms.filter(room => room.kind === 'combat' && room.id !== 'gate')
-  const first = pool.splice(Math.floor(pick() * pool.length), 1)[0]
-  return [first, pool[Math.floor(pick() * pool.length)]]
-}
-
 export class Game {
   scene: Scene = 'title'
   battle?: Battle
   debug = false
-  ending?: { result: 'win' | 'loss'; seed: number; depth: number }
+  ending?: { result: 'win' | 'loss'; seed: number; depth: number; campaign: Campaign }
   error?: string
   private pausedScene: 'training' | 'battle' = 'training'
   private heldButton?: { id: number; button: Button }
@@ -138,7 +132,7 @@ export class Game {
         this.heldButton = { id: event.id, button: hit }
         return
       }
-      if (this.heldButton || hit || !inside(event.point, FIELD)) return
+      if (this.heldButton || hit || !inside(event.point, combatTouch)) return
     }
     if (this.heldButton?.id === event.id) {
       if (event.kind === 'up' || event.kind === 'cancel') {
@@ -163,7 +157,7 @@ export class Game {
   }
 
   start() {
-    const run: Run = { room: 'gate', depth: 0, seed: this.seed(), hp: MAX_HP, instrument: STARTER.id, phase: 'battle' }
+    const run: Run = { room: 'gate', campaign: 'valley', depth: 0, seed: this.seed(), hp: MAX_HP, instrument: STARTER.id, phase: 'battle' }
     this.save({ ...this.journal.data, run }, () => this.resume())
   }
 
@@ -186,19 +180,19 @@ export class Game {
   enter(id: string) {
     const run = this.run
     if (this.scene !== 'route' || run?.phase !== 'route' || !routeOptions(run).some(room => room.id === id)) return
-    const depth = run.depth === 0 ? 1 : 2
+    const depth = run.depth + 1
     this.save({ ...this.journal.data, run: { ...run, depth, room: id, phase: 'battle' } }, () => this.resume())
   }
 
   private finishRoom(battle: Battle) {
     const run = this.run!
-    if (battle.result === 'dead' || battle.room.kind === 'boss') {
+    if (battle.result === 'dead' || isFinal(run)) {
       const result = battle.result === 'dead' ? 'loss' : 'win'
       const profile = { ...this.journal.data.profile }
       if (result === 'win') profile.wins++
       else profile.losses++
       this.save({ profile, run: null }, () => {
-        this.ending = { result, seed: run.seed, depth: run.depth }
+        this.ending = { result, seed: run.seed, depth: run.depth, campaign: run.campaign }
         this.open('ending')
       })
       return
@@ -207,7 +201,7 @@ export class Game {
     const items = alternatives.length ? alternatives : battle.room.rewardIds
     const rng = randomSource(run.seed ^ (run.depth + 1) * 0x9e3779b1)
     const offer = items[Math.floor(rng() * items.length)]
-    const base = { ...run, hp: battle.player.hp }
+    const base = { ...run, hp: Math.min(MAX_HP, battle.player.hp + clearHealing(run)) }
     const checkpoint: Run = offer ? { ...base, phase: 'reward', offer } : { ...base, phase: 'route' }
     this.save({ ...this.journal.data, run: checkpoint }, () => this.open(checkpoint.phase))
   }

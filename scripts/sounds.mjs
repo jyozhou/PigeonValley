@@ -3,6 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 const sounds = {
   tap: { pitch: 554, end: 392, duration: 0.12, gain: 0.22 },
   charge: { pitch: 392, end: 880, duration: 0.26, gain: 0.22 },
+  pipe: { pitch: 660, end: 638, duration: 0.19, gain: 0.18 },
+  pipeCharge: { pitch: 493, end: 738, duration: 0.32, gain: 0.17 },
   hit: { pitch: 750, end: 460, duration: 0.09, gain: 0.13 },
   hurt: { pitch: 136, end: 77, duration: 0.22, gain: 0.26 },
   clear: { pitch: 523, end: 784, duration: 0.48, gain: 0.18 },
@@ -33,7 +35,9 @@ export async function writeSounds(path) {
       phase += 2 * Math.PI * hz / rate
       const attack = Math.min(1, index / (rate * 0.008))
       const envelope = attack * (1 - t) ** 2
-      const voice = Math.sin(phase) + 0.24 * Math.sin(phase * 2) + 0.11 * Math.sin(phase * 3)
+      const voice = id.startsWith('pipe')
+        ? Math.sin(phase) + 0.31 * Math.sin(phase * 3) + 0.1 * Math.sin(phase * 5)
+        : Math.sin(phase) + 0.24 * Math.sin(phase * 2) + 0.11 * Math.sin(phase * 3)
       wav.writeInt16LE(Math.round(32767 * gain * envelope * voice), 44 + 2 * index)
     }
     await writeFile(path + '/' + id + '.wav', wav)

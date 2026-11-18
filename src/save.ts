@@ -1,4 +1,5 @@
 import { MAX_HP } from './config.ts'
+import { hasRoomAt, isCampaign, isFinal, type Campaign } from './campaign.ts'
 import { instrumentById, roomById } from './content.ts'
 
 export interface StoragePort {
@@ -16,13 +17,14 @@ export interface Profile {
 interface RunBase {
   seed: number
   room: string
-  depth: 0 | 1 | 2
+  campaign: Campaign
+  depth: number
   hp: number
   instrument: string
 }
 export type Run = RunBase & ({ phase: 'battle' | 'route' } | { phase: 'reward'; offer: string })
 export interface Save { profile: Profile; run: Run | null }
-type Envelope = Save & { version: 2; revision: number }
+type Envelope = Save & { version: 3; revision: number }
 
 const defaults: Profile = { muted: false, tutorial: false, wins: 0, losses: 0 }
 const keys = ['pigeon-valley.a', 'pigeon-valley.b']
@@ -32,15 +34,14 @@ const object = (value: unknown): value is Record<string, unknown> => typeof valu
 function validRun(value: unknown): value is Run | null {
   if (value === null) return true
   if (!object(value)) return false
-  const { seed, room, depth, hp, instrument, phase, offer } = value
+  const { seed, room, campaign, depth, hp, instrument, phase, offer } = value
   if (!count(seed) || seed > 0xffffffff || !count(hp) || hp < 1 || hp > MAX_HP ||
-      typeof room !== 'string' || typeof instrument !== 'string' || !instrumentById(instrument)) return false
+      !count(depth) || !isCampaign(campaign) || typeof room !== 'string' ||
+      typeof instrument !== 'string' || !instrumentById(instrument)) return false
   const definition = roomById(room)
-  if (!definition) return false
-  if (depth === 0 && room !== 'gate') return false
-  if (depth === 1 && (room === 'gate' || definition.kind !== 'combat')) return false
-  if (depth === 2 && (definition.kind !== 'boss' || phase !== 'battle')) return false
-  if (depth !== 0 && depth !== 1 && depth !== 2) return false
+  const position = { seed, campaign, depth }
+  if (!definition || !hasRoomAt(position, room)) return false
+  if (isFinal(position) && phase !== 'battle') return false
   return phase === 'battle' || phase === 'route' ||
     (phase === 'reward' && typeof offer === 'string' && definition.rewardIds.includes(offer))
 }
@@ -50,13 +51,14 @@ function decode(raw: string | undefined): Envelope | undefined {
   try {
     const value: unknown = JSON.parse(raw)
     if (!object(value) || !count(value.revision) || !object(value.profile)) return undefined
-    if (value.version !== 1 && value.version !== 2) return undefined
+    if (value.version !== 1 && value.version !== 2 && value.version !== 3) return undefined
     const profile = { ...defaults, ...value.profile }
     if (typeof profile.muted !== 'boolean' || typeof profile.tutorial !== 'boolean' ||
         !count(profile.wins) || !count(profile.losses)) return undefined
-    const run = value.version === 1 && value.run === undefined ? null : value.run
+    const storedRun = value.version === 1 && value.run === undefined ? null : value.run
+    const run = value.version < 3 && object(storedRun) ? { ...storedRun, campaign: 'prototype' } : storedRun
     if (!validRun(run)) return undefined
-    return { version: 2, revision: value.revision, profile, run }
+    return { version: 3, revision: value.revision, profile, run }
   } catch {
     return undefined
   }
@@ -64,7 +66,7 @@ function decode(raw: string | undefined): Envelope | undefined {
 
 /** Store profile and checkpoint as one transaction, retaining the previously written slot. */
 export class SaveJournal {
-  private current: Envelope = { version: 2, revision: 0, profile: { ...defaults }, run: null }
+  private current: Envelope = { version: 3, revision: 0, profile: { ...defaults }, run: null }
   private slot = -1
   readonly recovered: boolean
 
@@ -89,7 +91,7 @@ export class SaveJournal {
   get data(): Readonly<Save> { return this.current }
 
   commit(save: Save) {
-    const next: Envelope = { ...save, version: 2, revision: this.current.revision + 1 }
+    const next: Envelope = { ...save, version: 3, revision: this.current.revision + 1 }
     const raw = JSON.stringify(next)
     if (!decode(raw)) throw new Error('Invalid game checkpoint')
     const slot = this.slot === 0 ? 1 : 0

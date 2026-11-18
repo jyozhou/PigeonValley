@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Battle } from '../src/battle.ts'
-import { TICK_MS } from '../src/config.ts'
-import { roomById, rooms, STARTER, training, validateContent } from '../src/content.ts'
-import { FixedClock, Game, routeOptions } from '../src/game.ts'
+import { FIELD, MAX_HP, TICK_MS } from '../src/config.ts'
+import { instruments, roomById, rooms, STARTER, training, validateContent } from '../src/content.ts'
+import { FixedClock, Game } from '../src/game.ts'
+import { isFinal, routeOptions, validateCampaigns } from '../src/campaign.ts'
 import { Gesture, type Command } from '../src/input.ts'
-import { angleTo, segmentCircle, segmentRect, type Point } from '../src/math.ts'
+import { angleTo, inside, segmentCircle, segmentRect, type Point } from '../src/math.ts'
 import { SaveJournal } from '../src/save.ts'
+import { pilot } from './pilot.ts'
 
 const basePoint = { x: 180, y: 390 }
 
@@ -175,7 +177,20 @@ function fightKeeper(game: Game) {
   }
 }
 
-test('play a full challenge, switch instruments, reload after reward and reach a win', () => {
+function flyAndFight(game: Game) {
+  for (let frame = 0; frame < 2200 && game.inBattle; frame++) {
+    for (const command of pilot(game.battle!)) {
+      if (command.kind === 'dash') {
+        swipe(game, { x: basePoint.x + Math.cos(command.angle) * 60, y: basePoint.y + Math.sin(command.angle) * 60 })
+      } else if (command.kind === 'tap') {
+        tap(game, command.point)
+      }
+    }
+    game.step()
+  }
+}
+
+test('beat both regions, reload between bosses and settle the full chapter', () => {
   const { game, reload } = createGame(1)
   press(game, '开始挑战')
   clearByShooting(game)
@@ -190,15 +205,46 @@ test('play a full challenge, switch instruments, reload after reward and reach a
   const chosen = route.find(room => room.id === 'bridge') ?? route[0]
   press(next, chosen.name)
   assert.equal(next.battle!.instrument.id, 'reed')
-  swipe(next, { x: 204, y: 321 })
-  clearByShooting(next)
+  flyAndFight(next)
   assert.equal(next.scene, 'reward')
   press(next, '保留 苇叶笛')
   press(next, '回音钟守')
-  fightKeeper(next)
-  assert.equal(next.ending?.result, 'win')
+  flyAndFight(next)
+  assert.equal(next.scene, 'reward')
+  assert.equal(next.run!.depth, 2)
+  assert.equal(reload().journal.data.profile.wins, 0)
+  const later = reload()
+  press(later, '继续挑战')
+  press(later, '保留 苇叶笛')
+  press(later, '星窑入口')
+  flyAndFight(later)
+  assert.equal(later.scene, 'reward')
+  const upgrade = later.buttons()[0].title
+  press(later, upgrade)
+  press(later, later.buttons()[0].title)
+  flyAndFight(later)
+  assert.equal(later.scene, 'reward')
+  press(later, later.buttons()[1].title)
+  press(later, '星窑和鸣')
+  flyAndFight(later)
+  assert.equal(later.ending?.result, 'win')
   assert.equal(reload().journal.data.profile.wins, 1)
   assert.equal(reload().run, null)
+})
+
+test('clear every combat room with every instrument', () => {
+  const failures = []
+  for (const room of rooms) {
+    for (const instrument of instruments) {
+      const battle = new Battle(room, instrument)
+      for (let frame = 0; frame < 2200 && !battle.result; frame++) battle.step(pilot(battle))
+      if (battle.result !== 'clear') {
+        const hp = battle.targets.map(target => target.hp).join(',')
+        failures.push(room.id + '/' + instrument.id + ' · ' + (battle.result ?? 'timeout') + ' · ' + hp)
+      }
+    }
+  }
+  assert.deepEqual(failures, [])
 })
 
 test('settle a real defeat, retry a failed save and recover a corrupt newest slot', () => {
@@ -220,6 +266,48 @@ test('settle a real defeat, retry a failed save and recover a corrupt newest slo
   assert.equal(game.battle!.instrument.id, STARTER.id)
 })
 
+test('a failed reward write leaves the old checkpoint claimable exactly once', () => {
+  const { game, reload, failWrites } = createGame()
+  game.start()
+  clearByShooting(game)
+  assert.equal(game.run?.phase, 'reward')
+  failWrites(true)
+  press(game, '装备 苇叶笛')
+  assert.ok(game.error)
+  assert.equal(reload().run?.phase, 'reward')
+  assert.equal(reload().run?.instrument, STARTER.id)
+  failWrites(false)
+  press(game, '重试保存')
+  assert.equal(reload().run?.instrument, 'reed')
+  assert.equal(reload().run?.phase, 'route')
+  game.reward(false)
+  assert.equal(reload().run?.instrument, 'reed')
+})
+
+test('simulate twenty minutes of combat across repeated rooms and endings', () => {
+  const frames = 60 * 60 * 20
+  let roomIndex = 0
+  let battle = new Battle(rooms[roomIndex], STARTER)
+  let peakBullets = 0
+  for (let index = 0; index < frames; index++) {
+    if (battle.result || battle.tick === 3600) {
+      roomIndex++
+      battle = new Battle(rooms[roomIndex % rooms.length], instruments[roomIndex % instruments.length])
+    }
+    const dodging = roomIndex % 3 !== 0
+    battle.step(dodging ? pilot(battle) : [])
+    peakBullets = Math.max(peakBullets, battle.bullets.length)
+    assert.ok(inside(battle.player, FIELD))
+    assert.ok(battle.player.hp >= 0 && battle.player.hp <= MAX_HP)
+    for (const bullet of battle.bullets) {
+      assert.ok(Number.isFinite(bullet.vx) && Number.isFinite(bullet.vy))
+      assert.ok(inside(bullet, FIELD) && bullet.expires > battle.tick)
+    }
+  }
+  assert.ok(roomIndex > rooms.length)
+  assert.ok(peakBullets > 10 && peakBullets < 160)
+})
+
 test('recover a valid previous checkpoint and migrate a version-one profile', () => {
   const { reload, slots } = createGame()
   slots.set('pigeon-valley.a', JSON.stringify({ version: 1, revision: 7, profile: { wins: 2, muted: true } }))
@@ -228,21 +316,30 @@ test('recover a valid previous checkpoint and migrate a version-one profile', ()
   assert.ok(game.journal.recovered)
   assert.deepEqual(game.journal.data.profile, { wins: 2, losses: 0, muted: true, tutorial: false })
   game.start()
-  assert.equal(JSON.parse(slots.get('pigeon-valley.b')!).version, 2)
+  assert.equal(JSON.parse(slots.get('pigeon-valley.b')!).version, 3)
 })
 
-test('all sampled seeds offer distinct combat branches that connect to a boss', () => {
+test('all sampled seeds generate branches in both regions and reach the final boss', () => {
   validateContent()
-  for (let seed = 0; seed < 1000; seed++) {
-    const run = { seed, room: 'gate', depth: 0, instrument: STARTER.id, phase: 'route', hp: 4 } as const
-    const first = routeOptions(run)
-    assert.equal(first.length, 2)
-    assert.notEqual(first[0], first[1])
-    assert.deepEqual(routeOptions(run), first)
-    for (const room of first) {
-      assert.equal(room.kind, 'combat')
-      assert.ok(routeOptions({ ...run, depth: 1, room: room.id }).some(next => next.kind === 'boss'))
+  validateCampaigns()
+  function check(depth: number, seed: number) {
+    const position = { campaign: 'valley', seed, depth } as const
+    const next = routeOptions(position)
+    if (isFinal(position)) {
+      assert.equal(next.length, 0)
+      return
     }
+    assert.equal(next.length, depth === 0 || depth === 3 ? 2 : 1)
+    assert.equal(new Set(next.map(room => room.id)).size, next.length)
+    assert.deepEqual(routeOptions(position), next)
+    for (const room of next) {
+      assert.equal(room.kind, depth === 1 || depth === 4 ? 'boss' : 'combat')
+      assert.equal(room.region ?? 'wind', depth < 2 ? 'wind' : 'hollow')
+      check(depth + 1, seed)
+    }
+  }
+  for (let seed = 0; seed < 1000; seed++) {
+    check(0, seed)
   }
 })
 
@@ -252,9 +349,23 @@ test('a new valid room template enters the seeded pool without a flow change', (
   try {
     validateContent()
     const witnessed = Array.from({ length: 20 }, (_, seed) =>
-      routeOptions({ seed, room: 'gate', depth: 0, instrument: STARTER.id, phase: 'route', hp: 4 }).includes(room))
+      routeOptions({ seed, campaign: 'valley', depth: 0 }).includes(room))
     assert.ok(witnessed.includes(true))
   } finally {
     rooms.pop()
   }
+})
+
+test('resume a 0.2 run without moving its boss to the new campaign', () => {
+  const { reload, slots } = createGame()
+  slots.set('pigeon-valley.a', JSON.stringify({
+    version: 2, revision: 3, profile: { wins: 0, losses: 0, muted: false, tutorial: true },
+    run: { seed: 1, room: 'bell', depth: 2, hp: 5, instrument: 'reed', phase: 'battle' },
+  }))
+  const game = reload()
+  press(game, '继续挑战')
+  assert.equal(game.run!.campaign, 'prototype')
+  fightKeeper(game)
+  assert.equal(game.ending?.result, 'win')
+  assert.equal(reload().run, null)
 })

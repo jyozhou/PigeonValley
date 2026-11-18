@@ -27,7 +27,12 @@ for (const method of ['onHide', 'onShow', 'onWindowResize', 'onTouchStart', 'onT
   wx[method] = callback => callbacks.set(method, callback)
 }
 let now = 0
-runInNewContext(bundle, { wx, requestAnimationFrame: callback => frames.push(callback), Date: { now: () => now } })
+function boot() {
+  callbacks.clear()
+  frames.length = 0
+  runInNewContext(bundle, { wx, requestAnimationFrame: callback => frames.push(callback), Date: { now: () => now } })
+}
+boot()
 
 function frame(ms = 17) {
   assert.equal(frames.length, 1)
@@ -74,4 +79,21 @@ frame()
 assert.ok(labels.includes('风门'))
 assert.equal(JSON.parse(store.get('pigeon-valley.a')).run.room, 'gate')
 assert.equal(JSON.parse(store.get('pigeon-valley.a')).run.seed, 123)
-console.log('微信构建通过入口测试，覆盖触摸、安全画布尺寸、暂停恢复和本地存储。')
+for (let index = 0; index < 170 && !labels.includes('打开了风门宝箱'); index++) {
+  if (index % 10 === 0) press(230, 310)
+  frame()
+}
+assert.ok(labels.includes('打开了风门宝箱'))
+press(180, 383)
+frame()
+assert.ok(labels.includes('选择下一间房'))
+boot()
+frame()
+assert.ok(labels.includes('继续挑战'))
+press(180, 418)
+frame()
+assert.ok(labels.includes('选择下一间房'))
+press(180, 365)
+frame()
+assert.ok(labels.includes('苇叶笛 · 管乐'))
+console.log('微信构建通过入口测试，覆盖触摸、暂停、清房、换装、重启和续玩。')

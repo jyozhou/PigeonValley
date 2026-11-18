@@ -6,15 +6,17 @@ import { angleTo, clamp, direction, distance, inside, pad, segmentCircle, segmen
 const DT = TICK_MS / 1000
 type Shot = Instrument['tap']
 type Definition = NonNullable<ReturnType<typeof enemyById>>
-export type BattleSound = 'tap' | 'charge' | 'hit' | 'hurt' | 'clear'
+export type BattleSound = 'tap' | 'charge' | 'pipe' | 'pipeCharge' | 'hit' | 'hurt' | 'clear'
 
 interface Target extends Point {
   id: number
   origin: Point
+  previous: Point
   data: Definition
   hp: number
   aim: number
   warning: boolean
+  warningSpread: number
   flash: number
 }
 
@@ -63,9 +65,12 @@ export class Battle {
   private flight = 0
   private readyAt = 0
   private volley: { tick: number; angle: number; shot: Shot; charged: boolean }[] = []
+  private bulletWalls: Record<number, Rect[]>
+  private previousPlayer: Point = { x: 0, y: 0 }
 
   constructor(readonly room: Room, readonly instrument: Instrument, hp = MAX_HP) {
     Object.assign(this.player, room.start, { hp })
+    this.bulletWalls = { 3: room.platforms.map(wall => pad(wall, 3)), 4: room.platforms.map(wall => pad(wall, 4)) }
     if (room.kind !== 'training') room.spawns.forEach((_, index) => this.addTarget(index))
   }
 
@@ -73,7 +78,8 @@ export class Battle {
     const spawn = this.room.spawns[index]
     const data = enemyById(spawn.enemy)
     if (!data) throw new Error('Unknown enemy ' + spawn.enemy)
-    this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, data, hp: data.hp, aim: 0, warning: false, flash: 0 })
+    this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, previous: { x: spawn.x, y: spawn.y }, data, hp: data.hp,
+      aim: 0, warning: false, warningSpread: 0, flash: 0 })
   }
 
   private targetAngle(preferred?: Point) {
@@ -105,6 +111,8 @@ export class Battle {
     this.tick++
     this.sounds.length = 0
     for (const command of commands) this.apply(command)
+    this.previousPlayer.x = this.player.x
+    this.previousPlayer.y = this.player.y
     this.move()
     this.updateEnemies()
     while (this.volley.length && this.volley[0].tick <= this.tick) {
@@ -151,6 +159,7 @@ export class Battle {
         this.aimAngle = command.angle
         break
       case 'release': {
+        if (this.chargeSince === undefined) break
         const charge = this.charge
         const angle = command.angle ?? this.aim
         this.cancelInput()
@@ -184,7 +193,8 @@ export class Battle {
     const base = charged ? this.instrument.charge : this.instrument.tap
     const shot = charged ? { ...base, damage: base.damage + Math.floor(charge * 2) } : base
     this.player.face = angle
-    this.sounds.push(charged ? 'charge' : 'tap')
+    const wind = this.instrument.family === '管乐'
+    this.sounds.push(charged ? (wind ? 'pipeCharge' : 'charge') : (wind ? 'pipe' : 'tap'))
     this.pattern(angle, shot, (heading, delay) => {
       this.volley.push({ tick: this.tick + delay, angle: heading, shot, charged })
     })
@@ -193,8 +203,9 @@ export class Battle {
 
   private pattern(angle: number, shot: Shot, emit: (angle: number, delay: number) => void) {
     const spread = shot.spread * Math.PI / 180
+    const intervals = shot.spread === 360 ? shot.count : shot.count - 1
     for (let index = 0; index < shot.count; index++) {
-      const offset = shot.count === 1 ? 0 : spread * (index / (shot.count - 1) - 0.5)
+      const offset = shot.count === 1 ? 0 : spread * (index / intervals - 0.5)
       emit(angle + offset, index * shot.gap)
     }
   }
@@ -210,15 +221,23 @@ export class Battle {
 
   private updateEnemies() {
     for (const target of this.targets) {
+      target.previous.x = target.x
+      target.previous.y = target.y
       const { data } = target
       if (target.hp <= 0 || !data.fire) continue
-      const phase = (this.tick + target.id * 19) % data.cycle
+      const elapsed = this.tick - target.id * 19
+      if (elapsed <= 0) continue
+      const phase = elapsed % data.cycle
       const lockAt = data.cycle - data.windup
       target.warning = phase >= lockAt
-      if (phase === lockAt) target.aim = angleTo(target, this.player)
+      const nextVolley = Math.ceil(elapsed / data.cycle)
+      const shot = nextVolley % 2 === 0 ? data.alternate ?? data.fire : data.fire
+      if (phase === lockAt) {
+        target.aim = angleTo(target, this.player)
+        target.warningSpread = shot.spread
+      }
       if (target.warning) continue
       if (phase === 0) {
-        const shot = data.fire
         this.pattern(target.aim, shot, angle => this.spawnBullet(target, angle, shot, true, false, '#ff927f'))
       }
       if (data.behavior === 'skimmer') {
@@ -227,9 +246,14 @@ export class Battle {
         moveAxis(target, 'x', aim.x * data.speed * DT * pace, data.radius, this.room.platforms)
         moveAxis(target, 'y', aim.y * data.speed * DT * pace, data.radius, this.room.platforms)
       }
-      if (data.behavior === 'boss') {
-        const x = target.origin.x + Math.sin(this.tick / data.speed) * 91
+      if (data.behavior === 'boss' || data.behavior === 'patrol' || data.behavior === 'weave') {
+        const wave = (this.tick + target.id * 37) / data.speed
+        const x = target.origin.x + Math.sin(wave) * (data.behavior === 'boss' ? 91 : 52)
         moveAxis(target, 'x', clamp(x - target.x, -2, 2), data.radius, this.room.platforms)
+        if (data.behavior === 'weave') {
+          const y = target.origin.y + Math.sin(wave * 1.5) * 43
+          moveAxis(target, 'y', clamp(y - target.y, -1.75, 1.75), data.radius, this.room.platforms)
+        }
       }
     }
   }
@@ -241,11 +265,11 @@ export class Battle {
       if (bullet.expires <= this.tick) continue
       const next = { x: bullet.x + bullet.vx * DT, y: bullet.y + bullet.vy * DT }
       let blockedAt = Infinity
-      for (const wall of this.room.platforms) {
-        blockedAt = Math.min(blockedAt, segmentRect(bullet, next, pad(wall, bullet.radius)))
+      for (const wall of this.bulletWalls[bullet.radius]) {
+        blockedAt = Math.min(blockedAt, segmentRect(bullet, next, wall))
       }
       if (bullet.hostile) {
-        const hit = segmentCircle(bullet, next, player, player.radius + bullet.radius)
+        const hit = movingHit(bullet, next, player, this.previousPlayer, player.radius + bullet.radius)
         if (hit < blockedAt) {
           if (!player.invulnerable && player.hp > 0) {
             player.hp = Math.max(0, player.hp - bullet.damage)
@@ -260,7 +284,7 @@ export class Battle {
         for (const target of this.targets) {
           if (target.hp <= 0 || bullet.hitIds.includes(target.id)) continue
           if (this.room.kind === 'training' && (this.tutorial === 'charge') !== bullet.charged) continue
-          const at = segmentCircle(bullet, next, target, target.data.radius + bullet.radius)
+          const at = movingHit(bullet, next, target, target.previous, target.data.radius + bullet.radius)
           if (at < blockedAt) hits.push({ target, at })
         }
         hits.sort((a, b) => a.at - b.at)
@@ -283,4 +307,9 @@ export class Battle {
     }
     this.bullets.length = remaining
   }
+}
+
+function movingHit(from: Point, to: Point, target: Point, previous: Point, radius: number) {
+  const relativeStart = { x: from.x + target.x - previous.x, y: from.y + target.y - previous.y }
+  return segmentCircle(relativeStart, to, target, radius)
 }
