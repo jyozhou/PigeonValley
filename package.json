@@ -1,0 +1,18 @@
+{
+  "name": "pigeon-valley",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "dev": "node scripts/build.mjs web --serve",
+    "build": "node scripts/build.mjs all",
+    "build:wechat": "node scripts/build.mjs wechat",
+    "check:wechat": "npm run build:wechat && node tests/wechat-smoke.mjs",
+    "check": "tsc --noEmit && node --experimental-transform-types --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  }
+}
