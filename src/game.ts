@@ -91,7 +91,7 @@ export class Game {
       }
       case 'route':
         return this.run ? routeOptions(this.run).map((room, index) =>
-          button(room.name, 335 + index * 74, () => this.enter(room.id), room.hint, index === 0)) : []
+          button(room.name, 475 + index * 74, () => this.enter(room.id), room.hint, index === 0)) : []
       case 'ending':
         return [button('再次挑战', 369, () => this.start(), undefined, true), button('返回标题', 428, () => this.open('title'))]
       case 'settings':

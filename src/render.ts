@@ -262,9 +262,9 @@ function overlay(ctx: Context, game: Game) {
     text(ctx, '当前装备 · ' + current.name, 42, 312, 13, muted)
     text(ctx, current.notes, 42, 333, 12, muted)
   } else if (game.scene === 'route') {
-    panel(ctx, 232, 275)
-    text(ctx, '选择下一间房', 180, 271, 23, ink, 'center', true)
-    text(ctx, '剩余生命 ' + run?.hp + ' / ' + MAX_HP, 180, 306, 13, muted, 'center')
+    panel(ctx, 358, 267)
+    text(ctx, '选择下一间房', 180, 394, 23, ink, 'center', true)
+    text(ctx, '剩余生命 ' + run?.hp + ' / ' + MAX_HP, 180, 432, 13, muted, 'center')
   } else if (game.scene === 'ending') {
     panel(ctx, 218, 276)
     const win = game.ending?.result === 'win'
