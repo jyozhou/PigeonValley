@@ -1,0 +1,7 @@
+{
+  "description": "鸽谷微信小游戏",
+  "projectname": "PigeonValley",
+  "appid": "touristappid",
+  "compileType": "game",
+  "setting": { "es6": true, "minified": false }
+}
