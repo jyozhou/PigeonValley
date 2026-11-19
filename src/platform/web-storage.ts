@@ -2,7 +2,7 @@ import { CheckpointConflict, checkpointRevision, checkpointSlots, type StoragePo
 
 const databaseName = 'pigeon-valley-checkpoints'
 const storeName = 'slots'
-const startupTimeout = 6500
+const startupTimeout = 8500
 type Slots = Map<string, string>
 
 const legacyStorage = {
@@ -47,6 +47,7 @@ function openDatabase() {
     const request = indexedDB.open(databaseName, 1)
     let db: IDBDatabase | undefined
     let activeRead: IDBTransaction | undefined
+    let created = false
     let settled = false
     const timeout = setTimeout(() => fail(new Error('Checkpoint storage timed out')), startupTimeout)
 
@@ -59,11 +60,21 @@ function openDatabase() {
       reject(error)
     }
 
+    function ready(connection: IDBDatabase, slots: Slots) {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      resolve({ db: connection, slots })
+    }
+
     request.onblocked = () => fail(new Error('Checkpoint storage is blocked'))
     request.onerror = () => fail(request.error)
     request.onupgradeneeded = () => {
       if (settled) request.transaction?.abort()
-      else request.result.createObjectStore(storeName)
+      else {
+        request.result.createObjectStore(storeName)
+        created = true
+      }
     }
     request.onsuccess = () => {
       const connection = request.result
@@ -73,17 +84,16 @@ function openDatabase() {
       }
       db = connection
       connection.onversionchange = () => connection.close()
+      if (created) {
+        ready(connection, new Map())
+        return
+      }
       try {
         const transaction = connection.transaction(storeName, 'readonly')
         activeRead = transaction
         let slots: Slots = new Map()
         transaction.onabort = () => fail(transaction.error ?? new Error('Checkpoint read failed'))
-        transaction.oncomplete = () => {
-          if (settled) return
-          settled = true
-          clearTimeout(timeout)
-          resolve({ db: connection, slots })
-        }
+        transaction.oncomplete = () => ready(connection, slots)
         readSlots(transaction.objectStore(storeName), result => { slots = result })
       } catch (error) {
         fail(error)

@@ -140,7 +140,7 @@ async function mount() {
   game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
   resize()
-  requestAnimationFrame(frame)
+  frame(performance.now())
   boot.remove()
 }
 
