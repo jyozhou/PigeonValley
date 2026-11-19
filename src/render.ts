@@ -2288,6 +2288,7 @@ export class Renderer {
   }
 
   resize({ width, height, ratio, safe, hudTop }: Viewport) {
+    const before = this.terrainResolution()
     this.width = width
     this.height = height
     this.ratio = Math.min(3, Math.max(1, ratio))
@@ -2298,9 +2299,11 @@ export class Renderer {
     this.scale = Math.min(w / WIDTH, h / HEIGHT)
     this.left = area.left + (w - WIDTH * this.scale) / 2
     this.top = top + (h - HEIGHT * this.scale) / 2
-    this.canvas.width = Math.round(width * this.ratio)
-    this.canvas.height = Math.round(height * this.ratio)
-    this.scenery = undefined
+    const pixelsWide = Math.round(width * this.ratio)
+    const pixelsHigh = Math.round(height * this.ratio)
+    if (this.canvas.width !== pixelsWide) this.canvas.width = pixelsWide
+    if (this.canvas.height !== pixelsHigh) this.canvas.height = pixelsHigh
+    if (this.terrainResolution() !== before) this.scenery = undefined
     this.viewport = {
       screen: { ...this.point(0, 0), w: width / this.scale, h: height / this.scale },
       safe: { ...this.point(area.left, top), w: w / this.scale, h: h / this.scale },
@@ -2428,10 +2431,12 @@ export class Renderer {
     return layer
   }
 
+  private terrainResolution() { return clamp(this.ratio * this.scale * COMBAT_ZOOM, 1, 1.6) }
+
   private roomArtwork(battle: Battle, hollow: boolean): RoomArtwork {
     if (this.scenery?.room === battle.room) return this.scenery.art
     const area = shellArea(battle.bounds)
-    const resolution = clamp(this.ratio * this.scale * COMBAT_ZOOM, 1, 1.6)
+    const resolution = this.terrainResolution()
     const shell = this.rasterize(area, resolution, ctx => terrainArt(ctx, battle, hollow))
     const depth = this.rasterize(battle.bounds, .84, ctx => paintRoomDepth(ctx, battle.room, battle.bounds, hollow, battle.room.region === 'tidal'))
     const art = { shell: shell ? { layer: shell, area } : undefined, depth }
