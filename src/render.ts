@@ -1954,6 +1954,7 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
       drawPortrait(ctx, boss, { x: 100, y: 58, w: 160, h: 160 })
     }
     const paused = game.scene === 'paused'
+    if (paused && game.battle?.room.kind === 'combat' && game.world) pausedRoomMap(ctx, game, game.battle)
     plate(ctx, 25, 234, 310, paused ? 339 : 314, surface, stroke, 8)
     if (game.isGearTrial) header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 276,
       paused ? game.battle?.room.name : undefined)
@@ -2004,12 +2005,13 @@ function interactionIcon(ctx: Context, target: Button['target'], x: number, y: n
   } else sparkle(ctx, x, y, 8, gold)
 }
 
-function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number]['map']>, x: number, y: number) {
-  const { bounds, platforms, contour, start } = preview
-  const factor = Math.min(49 / bounds.w, 29 / bounds.h)
+type MapTerrain = Pick<NonNullable<Game['routePreview'][number]['map']>, 'bounds' | 'platforms' | 'contour'>
+
+function paintRoomMap(ctx: Context, { bounds, platforms, contour }: MapTerrain, area: Rect) {
+  const factor = Math.min(area.w / bounds.w, area.h / bounds.h)
   const w = bounds.w * factor, h = bounds.h * factor
-  x += (49 - w) / 2
-  y += (29 - h) / 2
+  const x = area.x + (area.w - w) / 2
+  const y = area.y + (area.h - h) / 2
   rect(ctx, x, y, w, h, '#131f32')
   if (contour) {
     for (const wall of contour) rect(ctx, x + (wall.x - bounds.x) * factor, y + (wall.y - bounds.y) * factor,
@@ -2020,7 +2022,37 @@ function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number
   }
   for (const wall of platforms) rect(ctx, x + (wall.x - bounds.x) * factor, y + (wall.y - bounds.y) * factor,
     Math.max(1, wall.w * factor), Math.max(1, wall.h * factor), '#8ca5ab')
-  diamond(ctx, x + (start.x - bounds.x) * factor, y + (start.y - bounds.y) * factor, 1.9, 2.2, gold)
+  return (point: Point) => ({ x: x + (point.x - bounds.x) * factor, y: y + (point.y - bounds.y) * factor })
+}
+
+function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number]['map']>, x: number, y: number) {
+  const start = paintRoomMap(ctx, preview, { x, y, w: 49, h: 29 })(preview.start)
+  diamond(ctx, start.x, start.y, 1.9, 2.2, gold)
+}
+
+function pausedRoomMap(ctx: Context, game: Game, battle: Battle) {
+  plate(ctx, 55, 62, 250, 151, '#142537ed', '#668391', 8)
+  const { bounds, room } = battle
+  const contour = room.contour && room.attachedPlatforms ? [...room.contour, ...room.attachedPlatforms] : room.contour
+  const locate = paintRoomMap(ctx, { bounds, platforms: room.platforms, contour }, { x: 69, y: 73, w: 222, h: 107 })
+  const portal = game.world?.props.find(prop => prop.kind === 'portal')
+  if (portal) {
+    const point = locate(portal)
+    diamond(ctx, point.x, point.y, 3.4, 4.5, game.portalLocked ? muted : mint, navy)
+  }
+  for (const target of battle.targets) if (target.hp) {
+    const point = locate(target)
+    circle(ctx, point.x, point.y, 2.65, threat)
+  }
+  const bird = locate(battle.player)
+  diamond(ctx, bird.x, bird.y, 3.8, 4.6, gold, navy)
+  line(ctx, 69, 189, 291, 189, '#66839166')
+  diamond(ctx, 91, 201, 2.8, 3.3, gold)
+  circle(ctx, 167, 201, 2.4, threat)
+  diamond(ctx, 237, 201, 2.8, 3.3, mint)
+  text(ctx, '阿翎', 101, 201, 11, ink)
+  text(ctx, '敌人', 177, 201, 11, ink)
+  text(ctx, '出口', 247, 201, 11, ink)
 }
 
 function routeSigil(ctx: Context, card: RoomCard, x: number, y: number) {
