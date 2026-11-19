@@ -226,7 +226,7 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
 
 type Behavior = 'dummy' | 'turret' | 'skimmer' | 'patrol' | 'weave' | 'boss'
 export type AttackKind = 'fan' | 'ring' | 'burst' | 'cross' | 'aimed' | 'arc' | 'sweep' | 'rails'
-interface EnemyAttack { kind: AttackKind; shot: Shot; cycle: number; windup: number; offset: number }
+interface EnemyAttack { kind: AttackKind; shot: Shot; cycle: number; windup: number; offset: number; interleaveReply?: true }
 interface EnemyPhase { atHp: number; attacks: readonly EnemyAttack[] }
 interface EnemyDefinition {
   id: string
@@ -457,14 +457,14 @@ export function validateContent() {
       if (!Number.isInteger(atHp) || atHp < 1 || (index && atHp >= phases[index - 1].atHp) || !attacks.length) {
         throw new Error('Invalid phase in ' + id)
       }
-      for (const { kind, shot, cycle, windup, offset } of attacks) {
+      for (const { kind, shot, cycle, windup, offset, interleaveReply } of attacks) {
         validateShot(shot, id)
         if (!Number.isInteger(cycle) || !Number.isInteger(windup) || windup < 1 || cycle <= windup ||
             !Number.isFinite(offset) || (kind === 'cross' && shot.count !== 4) ||
             (kind === 'sweep' && (behavior !== 'boss' || shot.count < 3 || shot.count > 7 || shot.gap < 1 || shot.spread <= 0 || shot.spread >= 180)) ||
             (kind === 'rails' && (behavior !== 'boss' || shot.count < 3 || shot.count > 6 || shot.spread !== 0 ||
               shot.gap !== 0 || shot.curve || Math.abs(offset) > Math.PI * 2 || Math.abs(Math.sin(offset)) > Math.sin(Math.PI / 5))) ||
-            ((kind === 'ring' || kind === 'cross') !== (shot.spread === 360))) {
+            (interleaveReply && kind !== 'rails') || ((kind === 'ring' || kind === 'cross') !== (shot.spread === 360))) {
           throw new Error('Invalid enemy attack in ' + id)
         }
       }

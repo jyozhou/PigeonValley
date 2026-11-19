@@ -11,10 +11,12 @@ export interface ScheduledEnemyNote {
 const sweepReplyPause = 16
 const railReplyPause = 15
 const railStagger = 5
+export const railColor = '#ffbb83'
+export const railReplyColor = '#83d8d2'
 
 export function scheduleEnemyNotes(kind: AttackKind, shot: Shot, offset: number, origin: Point, aim: Point,
-  bounds: Rect, openAt: (point: Point) => boolean): ScheduledEnemyNote[] {
-  if (kind === 'rails') return rails(shot, offset, aim, bounds, openAt)
+  bounds: Rect, openAt: (point: Point) => boolean, interleaveReply = false): ScheduledEnemyNote[] {
+  if (kind === 'rails') return rails(shot, offset, aim, bounds, openAt, interleaveReply)
 
   const angle = (kind === 'cross' ? 0 : angleTo(origin, aim)) + offset
   const headings = shotHeadings(angle, shot)
@@ -29,7 +31,8 @@ export function scheduleEnemyNotes(kind: AttackKind, shot: Shot, offset: number,
   return notes
 }
 
-function rails(shot: Shot, offset: number, aim: Point, bounds: Rect, openAt: (point: Point) => boolean): ScheduledEnemyNote[] {
+function rails(shot: Shot, offset: number, aim: Point, bounds: Rect, openAt: (point: Point) => boolean,
+    interleaveReply: boolean): ScheduledEnemyNote[] {
   const heading = Math.PI / 2 + offset
   const midpoint = bounds.x + bounds.w / 2
   const bias = clamp((aim.x - midpoint) * .18 - Math.cos(heading) * bounds.h * .24, -bounds.w * .09, bounds.w * .09)
@@ -37,15 +40,20 @@ function rails(shot: Shot, offset: number, aim: Point, bounds: Rect, openAt: (po
   const edge = inward > 0 ? bounds.y : bounds.y + bounds.h
   const limit = bounds.h * .28
   const notes: ScheduledEnemyNote[] = []
-  for (let i = 0; i < shot.count; i++) {
-    const x = bounds.x + bounds.w * ((i + 1) / (shot.count + 1)) + bias
+  const anchor = (lane: number): Point | undefined => {
+    const x = bounds.x + bounds.w * (lane / (shot.count + 1)) + bias
     // Find air inward of the local ceiling or floor before marking the lane.
     let depth = 20
     while (depth <= limit && !openAt({ x, y: edge + depth * inward })) depth += 6
-    if (depth > limit) continue
-    const origin = { x, y: edge + depth * inward }
+    if (depth <= limit) return { x, y: edge + depth * inward }
+  }
+  const shift = interleaveReply ? Math.sign(Math.cos(heading)) * .43 : 0
+  for (let i = 0; i < shot.count; i++) {
+    const origin = anchor(i + 1)
+    const reply = interleaveReply ? anchor(i + 1 + shift) : origin
     const delay = (i % 2) * railStagger
-    notes.push({ origin, heading, delay, wave: 0 }, { origin, heading, delay: delay + railReplyPause, wave: 1 })
+    if (origin) notes.push({ origin, heading, delay, wave: 0 })
+    if (reply) notes.push({ origin: reply, heading, delay: delay + (interleaveReply ? 26 : railReplyPause), wave: 1 })
   }
   return notes.sort((a, b) => a.delay - b.delay)
 }

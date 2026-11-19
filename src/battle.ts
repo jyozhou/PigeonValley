@@ -1,7 +1,7 @@
 import { CHARGE_STAGES, FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
 import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, solidTerrain, STARTER_LOADOUT,
   type AttackKind, type Instrument, type Loadout, type Room, type Shot } from './content.ts'
-import { scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
+import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
@@ -707,13 +707,13 @@ export class Battle {
 
   private updateEnemyAttack(target: Target): boolean {
     const attacks = target.data.phases[target.phase - 1].attacks
-    const { kind, shot, windup, offset } = attacks[target.attackIndex]
+    const { kind, shot, windup, offset, interleaveReply } = attacks[target.attackIndex]
     const extendedWarning = kind === 'sweep' || kind === 'rails'
     if (!target.firePlan && this.tick >= target.attackAt - windup) {
       const angle = (kind === 'cross' ? 0 : angleTo(target, this.player)) + offset
       const origin = { x: target.x, y: target.y }
       const notes = scheduleEnemyNotes(kind, shot, offset, origin, this.player, this.bounds,
-        point => !this.bulletWalls[4].some(wall => inside(point, wall)))
+        point => !this.bulletWalls[4].some(wall => inside(point, wall)), interleaveReply)
       const railTrails = kind === 'rails' ? new Map<Point, Point[]>() : undefined
       const previews = notes.map(note => {
         let trail: Point[]
@@ -740,11 +740,12 @@ export class Battle {
     if (this.tick < plan.telegraph.endsAt) return true
     while (plan.next < plan.notes.length && this.tick >= plan.telegraph.endsAt + plan.notes[plan.next].delay) {
       const { origin, heading, wave } = plan.notes[plan.next++]
-      if (wave === 1 && plan.notes[plan.next - 2]?.wave === 0) this.sounds.push('warn-reply')
+      if (wave === 1 && plan.notes[plan.next - 2]?.wave !== 1) this.sounds.push('warn-reply')
+      const color = kind === 'rails' ? interleaveReply && wave === 1 ? railReplyColor : railColor : '#ff927f'
       if (plan.next === 1 || shot.gap > 0 || extendedWarning) {
-        this.show('fire', origin, { direction: heading, hostile: true, color: '#ff927f' })
+        this.show('fire', origin, { direction: heading, hostile: true, color })
       }
-      this.spawnBullet(origin, heading, shot, true, false, '#ff927f', kind)
+      this.spawnBullet(origin, heading, shot, true, false, color, kind)
     }
     if (plan.next < plan.notes.length) {
       if (!extendedWarning) target.telegraph = undefined

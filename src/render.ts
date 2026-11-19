@@ -6,6 +6,7 @@ import windValleyArt from '../art/wind-valley.jpg'
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
 import { chargeById, roomById, tapById, type AttackKind } from './content.ts'
+import { railColor, railReplyColor } from './enemy-patterns.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
 import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
@@ -530,7 +531,7 @@ const attackArt: Record<AttackKind, { edge: string; fill: string }> = {
   aimed: { edge: '#4d2942', fill: '#ffb889' },
   arc: { edge: '#3e2956', fill: '#eab3ff' },
   sweep: { edge: '#52364f', fill: '#ffc5eb' },
-  rails: { edge: '#552735', fill: '#ffbb83' },
+  rails: { edge: '#552735', fill: railColor },
 }
 
 function warningPaths(ctx: Context, trails: readonly (readonly Point[])[], edge: string, fill: string) {
@@ -557,13 +558,24 @@ function telegraph(ctx: Context, battle: Battle, target: Target) {
   if (warning.notes) {
     const pending = warning.notes.filter(note => battle.tick < warning.endsAt + note.delay)
     const lanes = new Map(pending.map(note => [`${note.origin.x},${note.origin.y},${note.heading}`, note]))
-    if (lanes.size) warningPaths(ctx, [...lanes.values()].map(note => note.trail), edge, fill + '70')
+    const offsetReply = data.id === 'tide-owl' && warning.kind === 'rails'
+    const toneFor = (wave: 0 | 1) => offsetReply && wave === 1 ? railReplyColor : fill
+    const upcoming = [...lanes.values()]
+    const firstLanes = offsetReply ? upcoming.filter(note => note.wave === 0) : upcoming
+    if (firstLanes.length) warningPaths(ctx, firstLanes.map(note => note.trail), edge, fill + '70')
+    if (offsetReply) {
+      const replyLanes = upcoming.filter(note => note.wave === 1)
+      if (replyLanes.length) warningPaths(ctx, replyLanes.map(note => note.trail), '#143a4b', railReplyColor + 'a6')
+    }
     const first = pending[0]
     if (first) {
       const close = warning.endsAt + first.delay - battle.tick <= 10
-      warningPaths(ctx, [first.trail], edge, close ? '#fff0cc' : fill + 'd8')
+      warningPaths(ctx, [first.trail], edge, close ? '#fff0cc' : toneFor(first.wave) + 'd8')
       if (warning.kind === 'rails') {
-        for (const { origin } of lanes.values()) diamond(ctx, origin.x, origin.y, 4.5, 6, edge, fill)
+        for (const { origin, wave } of upcoming) {
+          if (offsetReply && wave === 1) ring(ctx, origin.x, origin.y, 5, railReplyColor, 1.5)
+          else diamond(ctx, origin.x, origin.y, 4.5, 6, edge, toneFor(wave))
+        }
         if (close) sparkle(ctx, first.origin.x, first.origin.y, 6, '#fff0cc')
       } else {
         const tx = x + Math.cos(first.heading) * (reach + 11)
@@ -970,7 +982,9 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
   const r = bullet.radius
   if (bullet.hostile) {
     const { style } = bullet
-    const { fill, edge } = attackArt[style ?? 'fan']
+    const art = attackArt[style ?? 'fan']
+    const fill = style === 'rails' ? bullet.color : art.fill
+    const edge = fill === railReplyColor ? '#143a4b' : art.edge
     if (style === 'ring') {
       circle(ctx, x, y, r + 2, edge)
       ring(ctx, x, y, r - .2, fill, 2)
@@ -1265,7 +1279,8 @@ function combatBossBar(ctx: Context, target: Target, name: string, center: numbe
     const move = attack === 'sweep' ? '钟鸣逆扫' : data.id === 'tide-owl' ? '镜潮涌流' : '炉轨流星'
     text(ctx, move, center, y + 40, 11, color, 'center')
     if (practicing) {
-      const tip = attack === 'sweep' ? '先离开扇面，等回扫再切入' : '留在亮线之间，等两轮过去'
+      const tip = attack === 'sweep' ? '先离开扇面，等回扫再切入' : data.id === 'tide-owl' ?
+        '先避开金线，再找青线之间的空隙' : '留在亮线之间，等两轮过去'
       plate(ctx, center - 82, y + 51, 164, 20, '#162132dd', '#7893a065', 4)
       text(ctx, tip, center, y + 61, 11, ink, 'center')
     }

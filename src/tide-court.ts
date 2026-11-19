@@ -39,9 +39,9 @@ export const tideOwl = {
       tideAttack('fan', tideShot(6, 103, 0, 201, 139), 109, 35),
     ] },
     { atHp: 20, attacks: [
-      tideAttack('rails', tideShot(4, 0, 0, 251, 142), 86, 43, Math.PI - .10),
+      { ...tideAttack('rails', tideShot(4, 0, 0, 251, 142), 86, 43, Math.PI - .10), interleaveReply: true as const },
       tideAttack('arc', tideShot(6, 115, 6, 193, 130, -.95), 121, 44, .16),
-      tideAttack('rails', tideShot(4, 0, 0, 251, 142), 125, 48, Math.PI + .10),
+      { ...tideAttack('rails', tideShot(4, 0, 0, 251, 142), 125, 48, Math.PI + .10), interleaveReply: true as const },
     ] },
   ],
 }
