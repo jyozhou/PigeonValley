@@ -1554,6 +1554,24 @@ function routeSigil(ctx: Context, card: RoomCard, x: number, y: number) {
     diamond(ctx, x, y - 3, 7, 10, color + '55', color)
     line(ctx, x, y + 7, x + 3, y + 12, color)
     sparkle(ctx, x, y - 3, 4, color)
+  } else if (card.id === 'perched-reed') {
+    line(ctx, x - 8, y + 9, x + 7, y + 4, color)
+    line(ctx, x - 3, y + 7, x + 2, y - 8, color)
+    feather(ctx, x - 7, y + 1, 11, color)
+    sparkle(ctx, x + 6, y - 9, 2.8, color)
+  } else if (card.id === 'silver-gust') {
+    path(ctx, [x - 10, y - 5, x - 1, y - 10, x + 9, y - 6, x + 4, y - 2,
+      x + 1, y + 3, x - 4, y + 8, x - 2, y + 1], color + '64', color)
+    line(ctx, x - 4, y - 4, x + 5, y - 6, color)
+    line(ctx, x + 3, y + 6, x + 9, y + 3, color)
+  } else if (card.id === 'embers-rest') {
+    path(ctx, [x - 8, y + 8, x - 6, y - 3, x, y - 8, x + 6, y - 3, x + 8, y + 8], color + '40', color)
+    diamond(ctx, x, y + 2, 3.7, 5, color)
+    circle(ctx, x + 5, y - 10, 1.3, color)
+  } else if (card.id === 'star-cradle') {
+    sparkle(ctx, x + 1, y - 7, 6, color)
+    path(ctx, [x - 9, y + 1, x - 4, y + 7, x + 4, y + 7, x + 9, y + 1,
+      x + 6, y + 11, x - 6, y + 11], color + '58', color)
   } else {
     feather(ctx, x - 7, y + 7, 15, color)
   }

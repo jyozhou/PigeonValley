@@ -3,7 +3,7 @@ import { hasRoomAt, isCampaign, isFinal, routeOptions, SHOWCASE_CAMPAIGN, type C
 import { gearById, instrumentById, loadoutFromInstrument, roomById, type GearSlot, type Loadout } from './content.ts'
 import { validAffixes } from './gear-effects.ts'
 import { inside, type Rect } from './math.ts'
-import { ROOM_LAYOUT, seededRoom, type Expedition, type FieldState, type RoomLayout } from './room-world.ts'
+import { isRoomLayout, seededRoom, type Expedition, type FieldState, type RoomLayout } from './room-world.ts'
 
 export interface StoragePort {
   get(key: string): string | undefined
@@ -104,11 +104,10 @@ function validRun(value: unknown): value is Run | null {
   if (affixes !== undefined && (!object(affixes) || Array.isArray(affixes) ||
       Object.keys(affixes).some(key => !gearSlots.some(slot => key === slot)) ||
       !gearSlots.every(slot => validAffixes(slot, affixes[slot])))) return false
-  const position = { seed, campaign, depth, room }
-  if (!hasRoomAt(position, room)) return false
   const layout = value.layout
-  if (layout !== undefined && (layout !== 2 && layout !== 3 && layout !== 4 && layout !== 5 && layout !== 6 && layout !== ROOM_LAYOUT ||
-      campaign !== SHOWCASE_CAMPAIGN)) return false
+  if (layout !== undefined && (!isRoomLayout(layout) || campaign !== SHOWCASE_CAMPAIGN)) return false
+  const position = { seed, campaign, depth, room, layout }
+  if (!hasRoomAt(position, room)) return false
   const expedition = value.expedition
   if (expedition !== undefined && (!object(expedition) || campaign !== SHOWCASE_CAMPAIGN ||
       !count(expedition.energy) || expedition.energy > 100 || typeof expedition.sealed !== 'boolean')) return false

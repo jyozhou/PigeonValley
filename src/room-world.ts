@@ -1,13 +1,17 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
+import { expeditionStories } from './expedition-rooms.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
-export const ROOM_LAYOUT = CARD_LAYOUT
-export type RoomLayout = 2 | 3 | 4 | 5 | 6 | typeof ROOM_LAYOUT
+export const ROOM_LAYOUT = EXPEDITION_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, ROOM_LAYOUT] as const
+export type RoomLayout = typeof roomLayouts[number]
+export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
+export const nextRoomLayout = (layout?: RoomLayout) => layout === CARD_LAYOUT ? CARD_LAYOUT : ROOM_LAYOUT
 export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
 export type Prop = Point & { kind: PropKind }
 export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
@@ -201,7 +205,35 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
   const rise = (rng() - .5) * .066
   const reach = (rng() - .5) * .06
   const alternate = !!room.card && rng() < .5
-  if (room.form === 'flat') {
+  if (card?.id === 'perched-reed') {
+    // Dry roosts at three elevations. The alternating gaps lead away from the curved shot.
+    shelf('left', .48 + rise, .31 + reach, .071)
+    shelf('right', .64 - rise, .29, .069)
+    block(.38 + reach, .28 + rise, .60 + reach, .332 + rise)
+    if (alternate) block(.32 + reach, .70 + rise, .49 + reach, .744 + rise)
+  } else if (layout === EXPEDITION_LAYOUT && room.id === 'wing-curtain' && room.form === 'wide') {
+    // Short decks climb in steps, leaving a low crossing and clear air above the wind break.
+    shelf('left', .48 + rise, .18 + reach, .074)
+    shelf('right', .71 - rise, .21 - reach, .090)
+    block(.23 + reach, .61 - rise, .37 + reach, .666 - rise)
+    block(.44 - reach, .40 + rise, .485 - reach, (alternate ? .56 : .63) + rise)
+    block(.61 + reach, (alternate ? .27 : .33) - rise, .79 + reach, (alternate ? .32 : .38) - rise)
+  } else if (card?.id === 'embers-rest') {
+    // The furnace duct is a long roof for the lower route with a generously sized split.
+    shelf('left', .50 + rise, .21, .087)
+    shelf('right', .54 - rise, .18 + reach, .077)
+    block(.23 + reach, .41 + rise, .45 + reach, .46 + rise)
+    block(.55 + reach, (alternate ? .48 : .41) + rise, .75 + reach, (alternate ? .53 : .46) + rise)
+    block(.39 - reach, .70 - rise, .49 - reach, .76 - rise)
+  } else if (card?.id === 'star-cradle') {
+    // Both sides of an offset hoist have a continuous ascent. Bridges are shorter on the narrow side.
+    shelf('left', .31 + rise, .234 + reach, .064)
+    shelf('right', .57 - rise, .242 - reach, .072)
+    shelf('left', .72 + rise, .265 + reach, .054)
+    block(.45 + reach, (alternate ? .25 : .31) - rise, .53 + reach, .48 - rise)
+    block(.48 - reach, .582 + rise, .553 - reach, (alternate ? .676 : .714) + rise)
+    block(.60 + reach, .39 - rise, .72 + reach, .424 - rise)
+  } else if (room.form === 'flat') {
     // Low cover leaves a long upper crossing. Alternate a pair of relay decks with a broken middle span.
     shelf('left', .65 + rise, .13, .079)
     shelf('right', .58 - rise, .14, .064)
@@ -349,7 +381,7 @@ function populateCardRoom(room: Room, seed: number, depth: number): Room {
 }
 
 export function seededRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout = ROOM_LAYOUT): Room {
-  const card = layout === CARD_LAYOUT ? roomCard(template, seed, depth) : undefined
+  const card = layout >= CARD_LAYOUT ? roomCard(template, seed, depth, layout) : undefined
   const room = interiorRoom(template, seed, depth, layout, card)
   if (layout < 5) return room
   const bounds = room.bounds ?? FIELD
@@ -405,7 +437,7 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
   const rng = randomSource(seed ^ Math.imul(depth + 7, 0xc2b2ae35))
   const props = final ? [] : [prop('chest', 48), prop('portal', 146)]
   if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
-  if (room.id === 'gate' || room.id === 'kiln') props.push(prop('echo', -59))
+  if (room.id === 'gate' || room.id === 'kiln' || expeditionStories[room.id]) props.push(prop('echo', -59))
   return props
 }
 
@@ -439,8 +471,10 @@ export class FieldActivity {
     const chest = this.props.find(prop => prop.kind === 'chest')
     if (!chest || this.state.chestOpen) return false
     this.state.chestOpen = true
-    this.drop({ id: 'chest-coin', kind: 'coin', amount: 2 * (this.room.card?.coinRate ?? 1), x: chest.x - 16, y: chest.y })
-    this.drop({ id: 'chest-heal', kind: 'heal', amount: 1, x: chest.x - 12, y: chest.y })
+    const { card } = this.room
+    this.drop({ id: 'chest-coin', kind: 'coin', amount: card?.chestCoins ?? 2 * (card?.coinRate ?? 1), x: chest.x - 16, y: chest.y })
+    this.drop({ id: 'chest-heal', kind: 'heal', amount: card?.chestHeal ?? 1, x: chest.x - 12, y: chest.y })
+    if (card?.chestEnergy) this.drop({ id: 'chest-energy', kind: 'energy', amount: card.chestEnergy, x: chest.x + 9, y: chest.y })
     if (this.state.chestLoot) {
       this.drop({ id: 'chest-gear', kind: 'gear', offer: this.state.chestLoot, x: chest.x + 16, y: chest.y })
     }

@@ -1,6 +1,7 @@
 import { roomById, rooms, type Room } from './content.ts'
 import { randomSource } from './math.ts'
-import { CARD_LAYOUT, roomCard } from './room-cards.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, roomCard } from './room-cards.ts'
+import { expeditionRooms } from './expedition-rooms.ts'
 
 type Stage = { room: string; heal?: number } | { region: 'wind' | 'hollow'; exclude: string }
 
@@ -40,6 +41,34 @@ const showcase: readonly ShowcaseStage[] = [
   { room: 'heart' },
 ]
 
+const expandedShowcase: readonly ShowcaseStage[] = [
+  showcase[0],
+  { from: { gate: [['slope', 'reeds', 'side-bells'], ['bridge', 'arch', 'wing-curtain']] } },
+  { from: {
+    slope: [['reeds', 'side-bells'], ['perch', 'wing-curtain']],
+    reeds: [['slope', 'side-bells'], ['perch', 'wing-curtain']],
+    bridge: [['reeds', 'side-bells'], ['arch', 'wing-curtain']],
+    arch: [['slope', 'side-bells'], ['bridge', 'wing-curtain']],
+    'side-bells': [['slope', 'reeds'], ['perch', 'wing-curtain']],
+    'wing-curtain': [['reeds', 'side-bells'], ['bridge', 'arch']],
+  } },
+  showcase[3],
+  showcase[4],
+  { from: { kiln: [['drums', 'glass', 'cool-flue'], ['loom', 'furnace', 'ember-bridge']] } },
+  { from: {
+    drums: [['glass', 'cool-flue'], ['lanterns', 'ember-bridge']],
+    glass: [['drums', 'cool-flue'], ['lanterns', 'ember-bridge']],
+    loom: [['glass', 'cool-flue'], ['furnace', 'ember-bridge']],
+    furnace: [['drums', 'cool-flue'], ['loom', 'ember-bridge']],
+    'cool-flue': [['drums', 'glass'], ['lanterns', 'ember-bridge']],
+    'ember-bridge': [['glass', 'cool-flue'], ['loom', 'furnace']],
+  } },
+  showcase[7],
+]
+
+const expandedIds = new Set(expeditionRooms.map(room => room.id))
+const showcaseFor = (layout?: number) => layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
+
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN
 export interface RoutePosition { campaign: Campaign; depth: number; seed: number; room?: string; layout?: number }
 interface RoomBenefits {
@@ -73,15 +102,15 @@ export function isCampaign(value: unknown): value is Campaign {
   return value === 'valley' || value === 'prototype' || value === SHOWCASE_CAMPAIGN
 }
 
-export function isFinal({ campaign, depth }: RoutePosition) {
-  const stages = campaign === SHOWCASE_CAMPAIGN ? showcase : campaigns[campaign]
+export function isFinal({ campaign, depth, layout }: RoutePosition) {
+  const stages = campaign === SHOWCASE_CAMPAIGN ? showcaseFor(layout) : campaigns[campaign]
   return depth === stages.length - 1
 }
 
 export function roomBenefits({ campaign, depth, room, seed, layout }: RoutePosition): RoomBenefits {
   if (campaign === SHOWCASE_CAMPAIGN) {
     const template = room && roomById(room)
-    const card = layout === CARD_LAYOUT && template && roomCard(template, seed, depth)
+    const card = (layout === CARD_LAYOUT || layout === EXPEDITION_LAYOUT) && template && roomCard(template, seed, depth, layout)
     if (card) return { kind: card.kind, healing: card.healing ?? 0, coins: card.id === 'murmuration' ? 3 : 1,
       bonusRewards: Number(card.extraGear === true) }
     return (room && benefits[room]) || regular
@@ -101,7 +130,7 @@ function stagePool(stage: Stage | undefined, campaign: keyof typeof campaigns) {
     const fixed = roomById(stage.room)
     return fixed ? [fixed] : []
   }
-  return rooms.filter(room => room.kind === 'combat' &&
+  return rooms.filter(room => room.kind === 'combat' && !expandedIds.has(room.id) &&
     (room.region ?? 'wind') === stage.region && room.id !== stage.exclude &&
     (campaign !== 'prototype' || legacyBranches.includes(room.id)))
 }
@@ -115,8 +144,8 @@ function roomsById(ids: readonly string[]) {
   return ids.map(roomById).filter((room): room is Room => room !== undefined)
 }
 
-export function roomsAt({ campaign, depth, seed }: RoutePosition): Room[] {
-  if (campaign === SHOWCASE_CAMPAIGN) return roomsById(showcaseRoomIds(showcase[depth]))
+export function roomsAt({ campaign, depth, seed, layout }: RoutePosition): Room[] {
+  if (campaign === SHOWCASE_CAMPAIGN) return roomsById(showcaseRoomIds(showcaseFor(layout)[depth]))
   const pool = stagePool(campaigns[campaign][depth], campaign)
   if (pool.length <= 2) return pool
   const pick = randomSource(depth === 1 ? seed : seed ^ Math.imul(depth, 0x9e3779b1))
@@ -124,8 +153,8 @@ export function roomsAt({ campaign, depth, seed }: RoutePosition): Room[] {
   return [first, pool[Math.floor(pick() * pool.length)]]
 }
 
-function showcaseOptions({ depth, room, seed }: RoutePosition): Room[] {
-  const next = showcase[depth + 1]
+function showcaseOptions({ depth, room, seed, layout }: RoutePosition): Room[] {
+  const next = showcaseFor(layout)[depth + 1]
   if (!next) return []
   if ('room' in next) return roomsById([next.room])
   const pools = room && next.from[room]
@@ -144,8 +173,8 @@ export function routeChoices(position: RoutePosition): RouteChoice[] {
   }))
 }
 
-export function hasRoomAt({ campaign, depth }: RoutePosition, id: string) {
-  if (campaign === SHOWCASE_CAMPAIGN) return showcaseRoomIds(showcase[depth]).includes(id)
+export function hasRoomAt({ campaign, depth, layout }: RoutePosition, id: string) {
+  if (campaign === SHOWCASE_CAMPAIGN) return showcaseRoomIds(showcaseFor(layout)[depth]).includes(id)
   return stagePool(campaigns[campaign][depth], campaign).some(room => room.id === id)
 }
 
@@ -160,8 +189,13 @@ export function validateCampaigns() {
       }
     })
   }
+  validateShowcase(showcase)
+  validateShowcase(expandedShowcase)
+}
+
+function validateShowcase(stages: readonly ShowcaseStage[]) {
   let previous: string[] = []
-  showcase.forEach((stage, depth) => {
+  stages.forEach((stage, depth) => {
     if ('from' in stage) {
       if (previous.length === 0 || Object.keys(stage.from).length !== previous.length) {
         throw new Error('Incomplete showcase route at ' + depth)
@@ -179,7 +213,7 @@ export function validateCampaigns() {
     if (available.length !== ids.length || available.some(room => room.kind === 'training')) {
       throw new Error('Invalid showcase room at ' + depth)
     }
-    if (depth === showcase.length - 1 && available.some(room => room.kind !== 'boss')) {
+    if (depth === stages.length - 1 && available.some(room => room.kind !== 'boss')) {
       throw new Error('Showcase must end at a boss')
     }
     previous = ids

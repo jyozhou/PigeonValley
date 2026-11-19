@@ -1,5 +1,6 @@
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { defense, resolveModifiers, type GearSlot, type GearStats } from './gear-effects.ts'
+import { expeditionRooms } from './expedition-rooms.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
 import type { ShotVoice } from './sound-cues.ts'
@@ -384,6 +385,7 @@ export const rooms: Room[] = [
     platforms: [platform(30, 582, 113), platform(444, 567, 105), platform(253, 686, 91)],
     spawns: [spawn('chorus', 280, 370)], rewardIds: [],
   },
+  ...expeditionRooms,
 ]
 
 export const roomById = (id: string) => rooms.find(room => room.id === id)

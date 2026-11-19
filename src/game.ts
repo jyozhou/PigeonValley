@@ -2,11 +2,12 @@ import { Battle } from './battle.ts'
 import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN, type Campaign } from './campaign.ts'
 import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot } from './content.ts'
+import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, inside, type Point, type Rect } from './math.ts'
 import { applyOffer, buildOffers, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, type RoomCard } from './room-cards.ts'
-import { FieldActivity, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
+import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
 import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
 
@@ -134,6 +135,8 @@ export class Game {
     return this.battle && this.world?.nearby(this.battle.player, this.battle.result === 'clear')
   }
   get storyLines() {
+    const story = this.world && expeditionStories[this.world.room.id]
+    if (story) return story
     return this.world?.room.id === 'kiln' ? ['断掉的钟声来自星窑。', '守炉人把旧谱刻在炉壁，等一个归巢的人接续。'] :
       ['每年春天，谷中的风钟引候鸟归巢。', '星窑一夜失声，哨塔也认不出迁徙的鸟群。', '阿翎带着羽弦琴下谷，去找下一声钟响。']
   }
@@ -185,7 +188,8 @@ export class Game {
     if (!run) return []
     const field = this.world !== undefined
     if (this.plannedRoutes?.run === run && this.plannedRoutes.field === field) return this.plannedRoutes.entries
-    const possible = routeChoices(field && run.campaign === SHOWCASE_CAMPAIGN ? { ...run, layout: ROOM_LAYOUT } : run)
+    const layout = nextRoomLayout(run.layout)
+    const possible = routeChoices(field && run.campaign === SHOWCASE_CAMPAIGN ? { ...run, layout } : run)
     const choices = field ? possible.map(option => option.room.id) : run.phase === 'route' ? run.choices : []
     const depth = run.depth + 1
     const entries = choices.map(id => {
@@ -194,11 +198,12 @@ export class Game {
       const risk = option.kind === 'risk' ? 'risky' as const : option.kind === 'recovery' ? 'safe' as const : 'normal' as const
       const reward = [option.healing ? `清房恢复 ${option.healing}` : '', option.coins ? `羽币 +${option.coins}` : '',
         option.bonusRewards ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
-      const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth) : undefined
+      const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth, layout) : undefined
       if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
       const { bounds, platforms, contour, attachedPlatforms, start, spawns, form, card } = generated
       const shape = room.kind === 'boss' ? '首领场' : form ? formLabels[form] : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
-      return { id, name: room.name, detail: `${shape} · ${spawns.length} 敌`, risk, reward: card ? cardBenefit(card) : reward, card,
+      return { id, name: room.name, detail: `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
+        risk, reward: card ? cardBenefit(card) : reward, card,
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour, start } }
     })
     this.plannedRoutes = { run, field, entries }
@@ -652,7 +657,7 @@ export class Game {
     const profile = this.journal.data.profile
     const bosses = roomById(id)?.kind === 'boss' && !profile.bosses.includes(id) ? [...profile.bosses, id] : profile.bosses
     this.save({ profile: { ...profile, bosses, bestDepth: Math.max(profile.bestDepth, depth + 1) },
-      run: { ...base, ...(run.campaign === SHOWCASE_CAMPAIGN ? { layout: ROOM_LAYOUT } : {}), depth, room: id, phase: 'battle' } }, () => {
+      run: { ...base, ...(run.campaign === SHOWCASE_CAMPAIGN ? { layout: nextRoomLayout(run.layout) } : {}), depth, room: id, phase: 'battle' } }, () => {
       this.resume()
       this.playEffect('portal')
     })
