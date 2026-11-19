@@ -16,7 +16,7 @@ interface WindowInfo {
 }
 interface WxAudio {
   src: string; volume: number; loop: boolean; readonly paused?: boolean
-  play(): void; pause(): void; stop(): void; onError(callback: () => void): void
+  play(): void; pause(): void; stop(): void; destroy(): void; onError(callback: () => void): void
 }
 interface WxImage { src: string; width: number; height: number; onload: () => void }
 declare const wx: {
@@ -55,6 +55,8 @@ const query = wx.getLaunchOptionsSync?.()?.query
 const seed = parseRunSeed(query?.seed)
 let afterShow = true
 let currentMusic: Music | undefined
+let musicRetryAt: number | undefined
+let musicRetried = false
 const shouldDraw = drawCadence()
 const game = new Game(new SaveJournal({
   get: key => {
@@ -68,25 +70,43 @@ function playSound(id: Sound) {
   if (afterShow) effects.play(id)
 }
 
+function musicFailed(cue: Music, song?: WxAudio) {
+  if (song) {
+    if (songs.get(cue) !== song) return
+    songs.delete(cue)
+    try { song.destroy() } catch { /* The platform may have released the failed context. */ }
+  }
+  if (cue === currentMusic && !musicRetried) musicRetryAt = Date.now() + 650
+}
+
 function syncMusic() {
   const next = afterShow ? musicFor(game) : undefined
-  if (next === currentMusic) return
-  try {
-    if (currentMusic) songs.get(currentMusic)?.pause()
+  if (next === currentMusic) {
+    if (musicRetryAt === undefined || Date.now() < musicRetryAt) return
+    musicRetryAt = undefined
+    musicRetried = true
+  } else {
+    const previous = currentMusic
     currentMusic = next
-    if (!next) return
-    let song = songs.get(next)
+    musicRetryAt = undefined
+    musicRetried = false
+    try { if (previous) songs.get(previous)?.pause() } catch { /* Leave the next cue playable. */ }
+  }
+  if (!next) return
+  let song = songs.get(next)
+  try {
     if (!song) {
-      song = wx.createInnerAudioContext()
-      song.src = musicPath(next)
-      song.volume = .55
-      song.loop = true
-      song.onError(() => {})
-      songs.set(next, song)
+      const created = wx.createInnerAudioContext()
+      song = created
+      songs.set(next, created)
+      created.onError(() => musicFailed(next, created))
+      created.volume = .55
+      created.loop = true
+      created.src = musicPath(next)
     }
-    song.play()
+    if (songs.get(next) === song) song.play()
   } catch {
-    // Continue in silence when platform audio is unavailable.
+    musicFailed(next, song)
   }
 }
 
