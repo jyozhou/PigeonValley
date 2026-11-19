@@ -2,7 +2,8 @@ import { Game } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
-import { musicFor, musicPath, soundPath, type Music, type Sound } from './audio.ts'
+import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
+import { EffectVoices } from './effect-voices.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
 interface TouchEvent { changedTouches: WxTouch[] }
@@ -12,7 +13,10 @@ interface WindowInfo {
   pixelRatio: number
   safeArea?: { left: number; top: number; right: number; bottom: number }
 }
-interface WxAudio { src: string; volume: number; loop: boolean; play(): void; pause(): void; stop(): void; onError(callback: () => void): void }
+interface WxAudio {
+  src: string; volume: number; loop: boolean; readonly paused?: boolean
+  play(): void; pause(): void; stop(): void; onError(callback: () => void): void
+}
 interface WxImage { src: string; width: number; height: number; onload: () => void }
 declare const wx: {
   createCanvas(): { width: number; height: number; getContext(type: '2d'): CanvasRenderingContext2D }
@@ -40,7 +44,11 @@ const renderer = new Renderer(canvas, canvas.getContext('2d'), () => wx.createCa
   image.onload = () => ready({ image: image as unknown as CanvasImageSource, width: image.width, height: image.height })
   image.src = path
 })
-const audio = new Map<Sound, WxAudio>()
+const effects = new EffectVoices(() => {
+  const sound = wx.createInnerAudioContext()
+  sound.onError(() => {})
+  return sound
+}, sound => sound.stop(), Date.now)
 const songs = new Map<Music, WxAudio>()
 const seed = parseRunSeed(wx.getLaunchOptionsSync?.()?.query?.seed)
 let afterShow = true
@@ -54,20 +62,7 @@ const game = new Game(new SaveJournal({
 }), playSound, seed === undefined ? undefined : () => seed)
 
 function playSound(id: Sound) {
-  try {
-    let sound = audio.get(id)
-    if (!sound) {
-      sound = wx.createInnerAudioContext()
-      sound.src = soundPath(id)
-      sound.volume = id === 'warning' ? .44 : .72
-      sound.onError(() => {})
-      audio.set(id, sound)
-    }
-    sound.stop()
-    sound.play()
-  } catch {
-    // Audio failures should leave state and controls responsive.
-  }
+  if (afterShow) effects.play(id)
 }
 
 function syncMusic() {
@@ -120,7 +115,7 @@ for (const [name, kind] of [
 wx.onHide(() => {
   afterShow = false
   game.hide()
-  for (const sound of audio.values()) sound.stop()
+  effects.stop()
   syncMusic()
 })
 wx.onShow(() => { afterShow = true; resize() })

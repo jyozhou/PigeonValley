@@ -986,19 +986,30 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   for (const bullet of battle.bullets) if (!bullet.hostile) projectile(ctx, bullet, reduced)
   hitEffects(ctx, effects, now, reduced)
   const face = battle.isAiming ? battle.aim : player.face
-  const charge = battle.charge
-  const full = battle.chargeLevel === battle.maxCharge
-  const aimColor = full ? gold : mint
   if (battle.isAiming) {
+    const level = battle.chargeLevel, stages = battle.maxCharge, next = battle.nextChargeProgress
+    const full = level === stages
+    const aimColor = full ? gold : level > 0 ? battle.stats.charge.color : mint
     const unitX = Math.cos(face)
     const unitY = Math.sin(face)
-    const marker = 29 + charge * 40
+    const marker = 34 + battle.charge * 27
+    const radius = full ? 23 : level > 0 ? 20 : 18
     line(ctx, player.x + 19 * unitX, player.y + 19 * unitY, player.x + marker * unitX, player.y + marker * unitY, aimColor, 1.5)
-    diamond(ctx, player.x + marker * unitX, player.y + marker * unitY, 3, 3, aimColor)
-    ring(ctx, player.x, player.y, 18 + charge * 5, full ? '#f7d38dcc' : '#a9e5cf88')
-    const spacing = Math.min(7, 36 / battle.maxCharge)
-    for (let i = 0; i < battle.chargeLevel; i++) diamond(ctx, player.x - (battle.chargeLevel - 1) * spacing / 2 + i * spacing,
-      player.y + 23, Math.min(2, spacing / 2), 3, aimColor)
+    diamond(ctx, player.x + marker * unitX, player.y + marker * unitY, full ? 4 : 3, full ? 4 : 3, aimColor, '#203445')
+    ring(ctx, player.x, player.y, radius, full ? '#f7d38dcd' : '#9fd9d574', full ? 1.9 : .9)
+    if (next > 0) {
+      ctx.beginPath()
+      ctx.arc(player.x, player.y, radius, -Math.PI / 2, Math.PI * (next * 2 - .5))
+      ctx.lineWidth = 2
+      ctx.strokeStyle = aimColor
+      ctx.stroke()
+    }
+    const spacing = Math.min(7, 38 / stages)
+    for (let i = 0; i < stages; i++) {
+      const x = player.x + (i - (stages - 1) / 2) * spacing
+      diamond(ctx, x, player.y + 29, Math.min(2.5, spacing / 2 - .2), 3,
+        i < level ? aimColor : '#172e43', i < level ? '#182d37' : '#9fd9d594')
+    }
   }
   let cue: Effect | undefined
   for (let index = effects.length - 1; index >= 0; index--) {

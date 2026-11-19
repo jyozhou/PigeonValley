@@ -1,4 +1,4 @@
-import { Battle, type BattleSound } from './battle.ts'
+import { Battle } from './battle.ts'
 import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN, type Campaign } from './campaign.ts'
 import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot } from './content.ts'
@@ -8,6 +8,7 @@ import { applyOffer, buildOffers, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, type RoomCard } from './room-cards.ts'
 import { FieldActivity, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
 import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Profile, type Run, type RunBase, type Save } from './save.ts'
+import type { EffectSound } from './sound-cues.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
@@ -100,7 +101,7 @@ export class Game {
 
   constructor(
     readonly journal: SaveJournal,
-    private readonly sound: (id: BattleSound) => void = () => {},
+    private readonly sound: (id: EffectSound) => void = () => {},
     private readonly seed: () => number = () => (Math.random() * 4294967296) >>> 0,
     private readonly diagnostics = false,
   ) {}
@@ -443,6 +444,10 @@ export class Game {
     }
   }
 
+  private playEffect(id: EffectSound) {
+    if (!this.journal.data.profile.muted) this.sound(id)
+  }
+
   contact(event: Contact) {
     if (this.heldLoot) {
       this.contactLoot(event, this.heldLoot)
@@ -604,6 +609,7 @@ export class Game {
       battle.equip(loadout)
       this.rewardSelection = -1
       this.notice = `已装备 ${equipment(slot, drop.offer.id)!.name}`
+      this.playEffect('pickup')
     }
     if (this.scene === 'reward') this.save({ ...this.journal.data, run: { ...this.fieldReward(run, field), loadout } }, equip)
     else equip()
@@ -625,6 +631,7 @@ export class Game {
       battle.player.hp = hp
       this.rewardSelection = -1
       this.lootScroll = Math.min(this.lootScroll, this.lootMaxScroll)
+      this.playEffect('pickup')
     }
     if (this.scene === 'battle') { heal(); return }
     const next: Run = this.scene === 'reward' ? this.fieldReward(run, field) : { ...this.fieldBase(run), phase: 'field', field }
@@ -645,7 +652,10 @@ export class Game {
     const profile = this.journal.data.profile
     const bosses = roomById(id)?.kind === 'boss' && !profile.bosses.includes(id) ? [...profile.bosses, id] : profile.bosses
     this.save({ profile: { ...profile, bosses, bestDepth: Math.max(profile.bestDepth, depth + 1) },
-      run: { ...base, ...(run.campaign === SHOWCASE_CAMPAIGN ? { layout: ROOM_LAYOUT } : {}), depth, room: id, phase: 'battle' } }, () => this.resume())
+      run: { ...base, ...(run.campaign === SHOWCASE_CAMPAIGN ? { layout: ROOM_LAYOUT } : {}), depth, room: id, phase: 'battle' } }, () => {
+      this.resume()
+      this.playEffect('portal')
+    })
   }
 
   private finishRoom(battle: Battle) {
@@ -693,6 +703,7 @@ export class Game {
   private collectResources(all: boolean) {
     if (!this.world || !this.battle) return
     const { coins, energy } = this.world.scoop(all ? undefined : this.battle.player)
+    if (coins || energy && this.fieldEnergy < travel.maxEnergy) this.playEffect('pickup')
     this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + Math.round(coins * (1 + this.battle.stats.coinsBonus)))
     this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + energy)
   }
@@ -732,7 +743,7 @@ export class Game {
       case 'chest':
         this.world.openChest()
         if (this.scene === 'field') this.collectResources(true)
-        this.rememberField(() => { this.notice = '宝箱已开' })
+        this.rememberField(() => { this.notice = '宝箱已开'; this.playEffect('pickup') })
         break
       case 'gear':
         if (nearby.offer.slot !== 'pair') {

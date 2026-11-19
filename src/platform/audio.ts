@@ -1,8 +1,8 @@
-import type { BattleSound } from '../battle.ts'
 import { roomById } from '../content.ts'
 import type { Game } from '../game.ts'
+import type { EffectSound } from '../sound-cues.ts'
 
-export type Sound = BattleSound | 'confirm'
+export type Sound = EffectSound
 export type Music = 'title' | 'valley' | 'hollow'
 
 export const soundPath = (id: Sound) => 'sound/' + id + '.wav'

@@ -4,13 +4,13 @@ import { enemyById, loadoutFromInstrument, resolveLoadout, shotHeadings, solidTe
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
+import { chargeCue, shotCue, type EffectSound } from './sound-cues.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67, downforce: 960 }
 type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
-export type BattleSound = 'tap' | 'charge' | 'pipe' | 'pipeCharge' | 'hit' | 'hurt' | 'clear' | 'chargeLevel' | 'dry' | 'warning'
 export type BattleVisual = Point & {
   kind: 'launch' | 'fire' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element'
   tick: number
@@ -157,7 +157,7 @@ export class Battle {
   readonly targets: Target[] = []
   readonly bullets: Bullet[] = []
   readonly effects: (Point & { color: string; expires: number })[] = []
-  readonly sounds: BattleSound[] = []
+  readonly sounds: EffectSound[] = []
   readonly visuals: BattleVisual[] = []
   loadout: Readonly<Loadout>
   stats: ReturnType<typeof resolveLoadout>
@@ -243,6 +243,12 @@ export class Battle {
   get aim() { return this.aimAngle ?? this.findTarget(4).angle }
   get charge() { return clamp((this.activeAim?.heldMs ?? 0) / this.stats.chargeTimes[this.maxCharge - 1], 0, 1) }
   get chargeLevel() { return this.chargeLevelAt(this.activeAim?.heldMs ?? 0) }
+  get nextChargeProgress() {
+    const level = this.chargeLevel
+    if (level === this.maxCharge) return 0
+    const start = this.stats.chargeTimes[level - 1] ?? 0
+    return clamp(((this.activeAim?.heldMs ?? 0) - start) / (this.stats.chargeTimes[level] - start), 0, 1)
+  }
   get maxCharge() { return this.stats.chargeTimes.length }
   get firstChargeMs() { return this.stats.chargeTimes[0] }
   get shieldActive() { return this.shield > 0 && this.chargeLevel > 0 }
@@ -375,7 +381,8 @@ export class Battle {
         if (command.angle !== undefined || level > 0) this.stopFlight()
         if (level > previousLevel) {
           this.show('chargeLevel', player, { level, color: this.stats.charge.color })
-          this.sounds.push('chargeLevel')
+          const cue = chargeCue(level, this.maxCharge)
+          if (cue) this.sounds.push(cue)
         }
         break
       }
@@ -509,6 +516,7 @@ export class Battle {
     this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
     if (this.stats.stompBurst) this.burst(impact, 61, this.stats.stompBurst, '#ffe39d', first)
     this.show('stomp', { x: impact.x, y: impact.y + player.radius }, { color: '#ffe39d' })
+    this.sounds.push('stomp')
   }
 
   private damageTarget(target: Target, damage: number, color: string, charged: boolean, critical = false) {
@@ -532,12 +540,13 @@ export class Battle {
 
   private fire(angle: number, level: number, boosted = false, ammoBefore = this.ammo) {
     const charged = level > 0
-    const { shot: base, cooldown, family, color } = charged ? this.stats.charge : this.stats.tap
+    const { shot: base, cooldown, family, color, voice } = charged ? this.stats.charge : this.stats.tap
     this.readyAt = this.tick + cooldown
     this.player.face = angle
     const mode = charged ? this.stats.charge.mode : undefined
     if (mode === 'guard') {
       this.show('guard', this.player, { color })
+      this.sounds.push('guard')
       return
     }
     const critical = this.criticalReady(ammoBefore) || (this.stats.critChance > 0 && this.roll() < this.stats.critChance)
@@ -549,7 +558,7 @@ export class Battle {
     const wind = family === '管乐'
     const form = wind ? 'pipe' : family === '击乐' ? 'chime' : 'pluck'
     const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical, form } as const
-    this.sounds.push(charged ? (wind ? 'pipeCharge' : 'charge') : (wind ? 'pipe' : 'tap'))
+    this.sounds.push(shotCue(voice, level))
     this.show('fire', this.player, { direction: angle, charged, color, form })
     if (boosted) this.show('gear', this.player, { direction: angle, charged, level: 2, color: this.stats.accessory.color })
     if (mode === 'orbit') {
@@ -627,6 +636,7 @@ export class Battle {
         target.telegraph = undefined
         target.firePlan = undefined
         this.show('phase', target, { level: target.phase, hostile: true })
+        this.sounds.push('boss-phase')
       }
       if (this.updateEnemyAttack(target)) continue
       const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
@@ -785,7 +795,7 @@ export class Battle {
       this.parryReadyAt = this.tick + defense.parryCooldown
       player.invulnerable = this.stats.defenseTicks
       this.show('guard', player, { color: '#d5a4ff' })
-      this.sounds.push('chargeLevel')
+      this.sounds.push('guard')
       return
     }
     if (this.shieldActive) {
@@ -793,7 +803,7 @@ export class Battle {
       this.shieldSpent++
       player.invulnerable = this.stats.defenseTicks
       this.show('guard', player, { color: '#a9e6e8' })
-      this.sounds.push('chargeLevel')
+      this.sounds.push('guard')
       return
     }
     player.hp = Math.max(0, player.hp - bullet.damage)

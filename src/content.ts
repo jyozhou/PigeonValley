@@ -2,6 +2,7 @@ import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { defense, resolveModifiers, type GearSlot, type GearStats } from './gear-effects.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
+import type { ShotVoice } from './sound-cues.ts'
 export type { GearSlot } from './gear-effects.ts'
 
 export interface Shot {
@@ -28,6 +29,7 @@ export interface Instrument {
   family: string
   notes: string
   color: string
+  voice: ShotVoice
   tap: Shot
   charge: Shot
   cooldown: number
@@ -38,28 +40,28 @@ const shot = (count: number, spread: number, gap: number, speed: number, damage:
 
 export const instruments: Instrument[] = [
   {
-    id: 'plucked', name: '羽弦琴', family: '弦乐', color: '#f8d28b',
+    id: 'plucked', name: '羽弦琴', family: '弦乐', color: '#f8d28b', voice: 'harp',
     notes: '点射同时发出三枚音弹。蓄射打出扇形齐射。',
     tap: shot(3, 18, 0, 510, 1),
     charge: shot(5, 43, 0, 550, 2),
     cooldown: 11,
   },
   {
-    id: 'reed', name: '苇叶笛', family: '管乐', color: '#9ae8df',
+    id: 'reed', name: '苇叶笛', family: '管乐', color: '#9ae8df', voice: 'reed',
     notes: '音弹沿一条直线依次发出。蓄射能贯穿敌人。',
     tap: shot(3, 0, 5, 560, 1),
     charge: shot(4, 0, 4, 690, 3, 1),
     cooldown: 18,
   },
   {
-    id: 'zither', name: '霜弦筝', family: '弦乐', color: '#c9c0ff',
+    id: 'zither', name: '霜弦筝', family: '弦乐', color: '#c9c0ff', voice: 'zither',
     notes: '宽扇形点射。贴近敌人时能叠加多枚音弹。',
     tap: shot(5, 53, 0, 455, 1),
     charge: shot(8, 72, 0, 500, 2),
     cooldown: 15,
   },
   {
-    id: 'horn', name: '陶鸣号', family: '管乐', color: '#ffc4a5',
+    id: 'horn', name: '陶鸣号', family: '管乐', color: '#ffc4a5', voice: 'horn',
     notes: '点射是快而重的单音。蓄射三连发，可贯穿。',
     tap: shot(1, 0, 0, 710, 3),
     charge: shot(3, 0, 7, 735, 4, 2),
@@ -72,9 +74,9 @@ export const instrumentById = (id: string) => instruments.find(instrument => ins
 
 export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<GearSlot, readonly string[]>> }
 type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats }
-export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost: number }
+export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
 export interface ChargeAttack extends Gear {
-  shot: Shot; cooldown: number; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
+  shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
 }
 export interface Accessory extends Gear {
   ammo: number
@@ -98,7 +100,7 @@ const chargeNotes: Record<string, string> = {
   zither: '八发短程宽扇覆盖近处，贴近时威力最高。',
   horn: '三枚远程重音，适合从侧面射穿一列敌人。',
 }
-const gearFromInstrument = ({ id, name, family, color }: Instrument): Omit<Gear, 'notes'> => ({ id, name, family, color })
+const gearFromInstrument = ({ id, name, family, color, voice }: Instrument) => ({ id, name, family, color, voice })
 const tapLifetime: Record<string, number> = { plucked: 49, reed: 64, zither: 30, horn: 55 }
 
 export const tapAttacks: readonly TapAttack[] = [
@@ -106,14 +108,14 @@ export const tapAttacks: readonly TapAttack[] = [
     ...gearFromInstrument(item), notes: tapNotes[item.id], cooldown: item.cooldown,
     shot: { ...item.tap, life: tapLifetime[item.id] }, ammoCost: item.id === 'zither' ? 2 : 1,
   })),
-  { id: 'overtone', name: '贯叶哨', family: '管乐', color: '#b9ed96',
+  { id: 'overtone', name: '贯叶哨', family: '管乐', color: '#b9ed96', voice: 'reed',
     notes: '单枚音弹贯穿一个敌人，适合对付排成一线的敌群。',
     shot: { ...shot(1, 0, 0, 600, 2, 1), life: 56 }, cooldown: 15, ammoCost: 1 },
-  { id: 'fir', name: '杉木律管', family: '管乐', color: '#b8e3bc',
+  { id: 'fir', name: '杉木律管', family: '管乐', color: '#b8e3bc', voice: 'reed',
     notes: '单发音弹。节奏容易掌握，适合持续点射。', shot: { ...shot(1, 0, 0, 575, 2), life: 52 }, cooldown: 10, ammoCost: 1 },
-  { id: 'twin', name: '双羽弦', family: '弦乐', color: '#f5b8bf',
+  { id: 'twin', name: '双羽弦', family: '弦乐', color: '#f5b8bf', voice: 'harp',
     notes: '同时拨出两枚夹角很小的音弹。', shot: { ...shot(2, 8, 0, 530, 2), life: 50 }, cooldown: 15, ammoCost: 1 },
-  { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589',
+  { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
 ]
@@ -124,16 +126,16 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     shot: item.id === 'zither' ? { ...item.charge, life: 35 } : item.charge,
     notesPerTier: 1,
   })),
-  { id: 'resonator', name: '回鸣磬', family: '击乐', color: '#f4a8db',
+  { id: 'resonator', name: '回鸣磬', family: '击乐', color: '#f4a8db', voice: 'drum',
     notes: '四枚重音依次发出，向瞄准线的逆时针方向偏转。',
     shot: { ...shot(4, 15, 6, 430, 3), life: 65, curve: -.86 }, cooldown: 17, notesPerTier: 1, modifiers: { chargeLevels: 2 } },
-  { id: 'sunwheel', name: '日轮铃', family: '击乐', color: '#efbf78', mode: 'ring',
+  { id: 'sunwheel', name: '日轮铃', family: '击乐', color: '#efbf78', voice: 'chime', mode: 'ring',
     notes: '向四周放出一圈音弹，另有一发沿准星飞出。',
     shot: { ...shot(12, 360, 0, 420, 1), life: 46 }, cooldown: 18, modifiers: { chargeLevels: 2 } },
-  { id: 'moonchime', name: '游月铃', family: '击乐', color: '#b8c0fa', mode: 'orbit',
+  { id: 'moonchime', name: '游月铃', family: '击乐', color: '#b8c0fa', voice: 'chime', mode: 'orbit',
     notes: '蓄射生成环绕音弹。再蓄射可把余弹推出，再生成一圈。',
     shot: { ...shot(3, 360, 0, 490, 2), life: 58 }, cooldown: 15, notesPerTier: 1, modifiers: { chargeLevels: 2 } },
-  { id: 'veilpipe', name: '守风簧', family: '管乐', color: '#a9e6e8', mode: 'guard',
+  { id: 'veilpipe', name: '守风簧', family: '管乐', color: '#a9e6e8', voice: 'reed', mode: 'guard',
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
 ]

@@ -2,7 +2,8 @@ import { Game } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
-import { musicFor, musicPath, soundPath, type Music, type Sound } from './audio.ts'
+import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
+import { EffectVoices } from './effect-voices.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
 const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!, () => document.createElement('canvas'), (path, ready) => {
@@ -10,7 +11,10 @@ const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!
   image.onload = () => ready({ image, width: image.naturalWidth, height: image.naturalHeight })
   image.src = path
 })
-const audio = new Map<Sound, HTMLAudioElement>()
+const effects = new EffectVoices(() => new Audio(), sound => {
+  sound.pause()
+  sound.currentTime = 0
+}, () => performance.now())
 const songs = new Map<Music, HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const seed = parseRunSeed(params.get('seed'))
@@ -22,11 +26,7 @@ const game = new Game(new SaveJournal({
 }), playSound, seed === undefined ? undefined : () => seed, params.get('debug') === '1')
 
 function playSound(id: Sound) {
-  const sound = audio.get(id) ?? new Audio(soundPath(id))
-  sound.volume = id === 'warning' ? .44 : .72
-  audio.set(id, sound)
-  sound.currentTime = 0
-  void sound.play().catch(() => {})
+  if (!document.hidden && navigator.userActivation?.hasBeenActive !== false) effects.play(id)
 }
 
 function syncMusic() {
@@ -75,7 +75,7 @@ canvas.addEventListener('contextmenu', event => event.preventDefault())
 window.addEventListener('resize', resize)
 const hide = () => {
   game.hide()
-  for (const sound of audio.values()) sound.pause()
+  effects.stop()
   for (const song of songs.values()) song.pause()
   currentMusic = undefined
   audioReady = false
