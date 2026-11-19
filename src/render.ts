@@ -2081,6 +2081,12 @@ export class Renderer {
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
       overlay(ctx, game, view, illustratedEnding, portrait)
     controls(ctx, game)
+    if (game.saving) {
+      const { safe, center } = game.hud
+      const y = safe.y + safe.h - 41
+      plate(ctx, center - 42, y, 84, 24, '#132134ee', '#9ec2b987', 4)
+      text(ctx, '正在保存', center, y + 12, 12, mint, 'center')
+    }
     const transition = game.settings.reducedMotion ? 0 : game.transition
     if (transition) {
       ctx.globalAlpha = transition * .42

@@ -5,10 +5,11 @@ import { validAffixes } from './gear-effects.ts'
 import { inside, type Rect } from './math.ts'
 import { isRoomLayout, seededRoom, type Expedition, type FieldState, type RoomLayout } from './room-world.ts'
 
-export interface StoragePort {
-  get(key: string): string | undefined
-  set(key: string, value: string): void
-}
+type CheckpointUpdate = readonly [key: string, value: string]
+export type StoragePort = { get(key: string): string | undefined } & (
+  | { set(key: string, value: string): void }
+  | { write(updates: readonly CheckpointUpdate[], baseRevision: number): Promise<void> }
+)
 
 export interface Profile {
   muted: boolean
@@ -57,7 +58,7 @@ const defaults: Profile = {
   muted: false, music: true, reducedMotion: false, leftHanded: false, tutorial: false,
   wins: 0, losses: 0, challengeWins: 0, bestDepth: 0, feathers: 0, lifeBonus: 0, bosses: [],
 }
-const keys = ['pigeon-valley.a', 'pigeon-valley.b']
+export const checkpointSlots = ['pigeon-valley.a', 'pigeon-valley.b'] as const
 const maxFieldDrops = 32
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
@@ -179,15 +180,18 @@ function decode(raw: string | undefined): Envelope | undefined {
   }
 }
 
+export function checkpointRevision(raw: string | undefined) { return decode(raw)?.revision }
+
 /** Store profile and checkpoint as one transaction, retaining the previously written slot. */
 export class SaveJournal {
   private current: Envelope = { version: 4, revision: 0, profile: { ...defaults, bosses: [] }, run: null }
   private slot = -1
+  private writing = false
   readonly recovered: boolean
 
   constructor(private readonly storage: StoragePort) {
     let unreadable = false
-    keys.forEach((key, index) => {
+    checkpointSlots.forEach((key, index) => {
       try {
         const raw = storage.get(key)
         const entry = decode(raw)
@@ -205,21 +209,46 @@ export class SaveJournal {
 
   get data(): Readonly<Save> { return this.current }
 
-  commit(save: Save) {
-    const next: Envelope = { ...save, version: 4, revision: this.current.revision + 1 }
+  commit(save: Save): void | Promise<void> {
+    if (this.writing) throw new Error('A checkpoint write is already in progress')
+    const { revision, run } = this.current
+    const next: Envelope = { ...save, version: 4, revision: revision + 1 }
     const raw = JSON.stringify(next)
-    if (!decode(raw)) throw new Error('Invalid game checkpoint')
+    const validated = decode(raw)
+    if (!validated) throw new Error('Invalid game checkpoint')
     const slot = this.slot === 0 ? 1 : 0
-    this.storage.set(keys[slot], raw)
-    if (this.current.run && !save.run) {
-      try {
-        // A corrupt newest slot must not resurrect a settled run.
-        this.storage.set(keys[slot === 0 ? 1 : 0], raw)
-      } catch {
-        // The new revision is already committed and takes precedence on reload.
-      }
+    const settled = run !== null && next.run === null
+    const storage = this.storage
+    this.writing = true
+    if ('write' in storage) {
+      const updates: CheckpointUpdate[] = [[checkpointSlots[slot], raw]]
+      if (settled) updates.push([checkpointSlots[1 - slot], raw])
+      return this.persist(() => storage.write(updates, revision), validated, slot)
     }
-    this.current = next
-    this.slot = slot
+    try {
+      storage.set(checkpointSlots[slot], raw)
+      if (settled) {
+        try {
+          // A corrupt newest slot must not resurrect a settled run.
+          storage.set(checkpointSlots[1 - slot], raw)
+        } catch {
+          // The primary write already takes precedence on reload.
+        }
+      }
+      this.current = next
+      this.slot = slot
+    } finally {
+      this.writing = false
+    }
+  }
+
+  private async persist(write: () => Promise<void>, next: Envelope, slot: number) {
+    try {
+      await write()
+      this.current = next
+      this.slot = slot
+    } finally {
+      this.writing = false
+    }
   }
 }

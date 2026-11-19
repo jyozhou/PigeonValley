@@ -1,10 +1,11 @@
-import { Game, gearEffectList, gearEffectRowHeight } from '../game.ts'
+import { Game, gearEffectList, gearEffectRowHeight, type Scene } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
 import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
+import { openWebStorage } from './web-storage.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
 const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!, () => document.createElement('canvas'), (path, ready) => {
@@ -21,18 +22,16 @@ const params = new URLSearchParams(location.search)
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
 let audioReady = false
+let confirmationScene: Scene | undefined
 const shouldDraw = drawCadence()
-const game = new Game(new SaveJournal({
-  get: key => localStorage.getItem(key) ?? undefined,
-  set: (key, value) => localStorage.setItem(key, value),
-}), playSound, seed === undefined ? undefined : () => seed, params.get('debug') === '1')
+let game: Game | undefined
 
 function playSound(id: Sound) {
   if (!document.hidden && navigator.userActivation?.hasBeenActive !== false) effects.play(id)
 }
 
 function syncMusic() {
-  const next = audioReady && !document.hidden ? musicFor(game) : undefined
+  const next = game && audioReady && !document.hidden ? musicFor(game) : undefined
   if (next === currentMusic) return
   if (currentMusic) songs.get(currentMusic)?.pause()
   currentMusic = next
@@ -49,6 +48,7 @@ function syncMusic() {
 }
 
 function resize() {
+  if (!game) return
   const { width, height } = canvas.getBoundingClientRect()
   game.resize(renderer.resize({ width, height, ratio: window.devicePixelRatio }))
 }
@@ -58,6 +58,7 @@ for (const [name, kind] of [
   ['pointercancel', 'cancel'], ['lostpointercapture', 'cancel'],
 ] as const) {
   canvas.addEventListener(name, event => {
+    if (!game) return
     if (kind === 'down') {
       if (event.button !== 0) return
       canvas.setPointerCapture(event.pointerId)
@@ -67,14 +68,17 @@ for (const [name, kind] of [
     const rect = canvas.getBoundingClientRect()
     const previousScene = game.scene
     game.contact({ kind, id: event.pointerId, point: renderer.point(event.clientX - rect.left, event.clientY - rect.top), ms: performance.now() })
-    if (kind === 'up' && game.scene !== previousScene) {
-      if (game.settings.effects) playSound('confirm')
-      syncMusic()
+    if (kind === 'up') {
+      if (game.saving) confirmationScene ??= previousScene
+      else if (game.scene !== previousScene) {
+        if (game.settings.effects) playSound('confirm')
+        syncMusic()
+      }
     }
   })
 }
 canvas.addEventListener('wheel', event => {
-  if (event.ctrlKey) return
+  if (!game || event.ctrlKey) return
   const rect = canvas.getBoundingClientRect()
   const point = renderer.point(event.clientX - rect.left, event.clientY - rect.top)
   const scale = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? gearEffectRowHeight : gearEffectList.h
@@ -83,20 +87,29 @@ canvas.addEventListener('wheel', event => {
 canvas.addEventListener('contextmenu', event => event.preventDefault())
 window.addEventListener('resize', resize)
 const hide = () => {
-  game.hide()
+  game?.hide()
   effects.stop()
   for (const song of songs.values()) song.pause()
   currentMusic = undefined
+  confirmationScene = undefined
   audioReady = false
 }
 window.addEventListener('blur', hide)
 document.addEventListener('visibilitychange', () => { if (document.hidden) hide() })
-resize()
 
 function frame(now: number) {
+  if (!game) return
   game.frame(now)
+  if (confirmationScene !== undefined && !game.saving) {
+    if (!game.error && game.scene !== confirmationScene && game.settings.effects) playSound('confirm')
+    confirmationScene = undefined
+  }
   syncMusic()
   if (shouldDraw(now)) renderer.draw(game)
   requestAnimationFrame(frame)
 }
-requestAnimationFrame(frame)
+void openWebStorage().then(storage => {
+  game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed, params.get('debug') === '1')
+  resize()
+  requestAnimationFrame(frame)
+})

@@ -113,6 +113,7 @@ export class Game {
   equipmentSlot: GearSlot = 'tap'
   practiceStatus?: string
   error?: string
+  saving = false
   private practiceRoom?: string
   private gearTrial?: GearTrial
   private presentationNow?: number
@@ -129,6 +130,7 @@ export class Game {
   private heldLoot?: { id: number; start: Point; scroll: number; moved: boolean; index?: number }
   private heldEffects?: { id: number; y: number; scroll: number }
   private pending?: () => void
+  private pauseAfterSave = false
   private commands: Command[] = []
   private gesture = new Gesture(command => this.commands.push(command), () => this.battle?.firstChargeMs)
   private clock = new FixedClock()
@@ -229,7 +231,7 @@ export class Game {
   }
 
   scrollEffects(delta: number, point: Point) {
-    if (!Number.isFinite(delta) || !delta || this.heldEffects || this.heldLoot || this.heldButton || !this.isEffectList(point)) return false
+    if (this.saving || !Number.isFinite(delta) || !delta || this.heldEffects || this.heldLoot || this.heldButton || !this.isEffectList(point)) return false
     this.setEffectScroll(this.effectScroll + delta)
     return true
   }
@@ -547,15 +549,16 @@ export class Game {
       this.sceneAge = Math.min(transitionMs, this.sceneAge + Math.max(0, now - this.presentationNow))
     }
     this.presentationNow = now
+    if (this.saving) return
     this.advanceConfirm(now)
-    if (!this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
+    if (this.saving || !this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
     this.gesture.advance(now)
     this.clock.advance(now, () => this.step())
   }
 
   /** This is also the input boundary for deterministic simulation tests. */
   step() {
-    if (!this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
+    if (this.saving || !this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
     const commands = this.commands
     this.commands = []
     const field = this.scene === 'field'
@@ -604,6 +607,7 @@ export class Game {
   }
 
   contact(event: Contact) {
+    if (this.saving) return
     if (this.heldEffects) {
       const touch = this.heldEffects
       if (event.id !== touch.id || event.kind === 'down') return
@@ -645,6 +649,7 @@ export class Game {
       if (event.kind === 'up' || event.kind === 'cancel') {
         const button = held.button
         if (event.kind === 'up' && within && button.hold) this.advanceConfirm(event.ms)
+        if (this.saving) return
         if (button.hold && this.inBattle) this.commands.push({ kind: 'cancel' })
         this.heldButton = undefined
         if (event.kind === 'up' && within && !button.hold) {
@@ -691,7 +696,8 @@ export class Game {
   }
 
   hide() {
-    if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
+    if (this.saving) this.pauseAfterSave = true
+    else if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
     this.presentationNow = undefined
     this.sceneChangedAt = undefined
     this.resetInput()
@@ -706,7 +712,7 @@ export class Game {
   }
 
   start(challenge = false, replaySeed?: number) {
-    if (this.error || this.run || challenge && !this.journal.data.profile.wins) return
+    if (this.saving || this.error || this.run || challenge && !this.journal.data.profile.wins) return
     const maxHp = challenge ? 1 : MAX_HP + this.journal.data.profile.lifeBonus
     const run: Run = { room: 'gate', campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT,
       seed: (replaySeed ?? this.seed()) >>> 0,
@@ -716,7 +722,7 @@ export class Game {
 
   resume() {
     const run = this.run
-    if (!run || this.error) return
+    if (!run || this.saving || this.error) return
     this.practiceRoom = undefined
     this.gearTrial = undefined
     this.notice = undefined
@@ -960,31 +966,43 @@ export class Game {
   private merchantPrice(price: number) { return Math.max(1, price - (this.battle?.stats.bargain ?? 0)) }
 
   private buy(index: number) {
-    if (this.scene !== 'shop' || !this.world || !this.battle || !this.run) return
+    const { battle, world, run } = this
+    if (this.saving || this.scene !== 'shop' || !world || !battle || !run) return
     const flag = 1 << index
     const price = this.merchantPrice(stock[index].price)
-    if (this.world.state.purchases & flag) return
+    if (world.state.purchases & flag) return
     if (this.fieldCoins < price) { this.notice = '羽币不足'; return }
-    const { player } = this.battle
-    const shop = this.world.props.find(prop => prop.kind === 'shop')!
-    if (index === 0 && player.hp === this.battle.maxHp || index === 1 && this.fieldEnergy === travel.maxEnergy) {
+    const { player } = battle
+    if (index === 0 && player.hp === battle.maxHp || index === 1 && this.fieldEnergy === travel.maxEnergy) {
       this.notice = index === 0 ? '生命已满' : '能量已满'
       return
     }
+    const field = world.snapshot()
     if (index === 2) {
-      const offers = buildOffers({ ...this.run, seed: (this.run.seed ^ 0x23ab9ef1) >>> 0 }, this.battle.room, 1, this.world.offers)
-      const offer = offers[this.run.seed % offers.length]
+      const offers = buildOffers({ ...run, seed: (run.seed ^ 0x23ab9ef1) >>> 0 }, battle.room, 1, world.offers)
+      const offer = offers[run.seed % offers.length]
       if (!offer) return
-      this.world.drop({ ...shop, id: 'shop-gear', kind: 'gear', offer })
+      const shop = world.props.find(prop => prop.kind === 'shop')!
+      const draft = new FieldActivity(world.room, run.seed, run.depth, isFinal(run), world.offers, field)
+      draft.drop({ ...shop, id: 'shop-gear', kind: 'gear', offer })
+      field.drops = draft.state.drops
     }
-    if (index === 0) player.hp = Math.min(this.battle.maxHp, player.hp + 2)
-    if (index === 1) this.grantResources(0, 35)
-    this.fieldCoins -= price
-    this.world.state.purchases |= flag
-    this.rememberField(() => {
+    field.purchases |= flag
+    const hp = index === 0 ? Math.min(battle.maxHp, player.hp + 2) : player.hp
+    const energy = index === 1 ? 35 : 0
+    const coins = this.fieldCoins - price
+    const purchase = () => {
+      world.state.drops = [...field.drops]
+      world.state.purchases = field.purchases
+      player.hp = hp
+      this.grantResources(0, energy)
+      this.fieldCoins = coins
       this.notice = index === 2 ? '装备已放在商店旁' : '购买成功'
       this.playEffect('pickup')
-    })
+    }
+    if (battle.result !== 'clear') { purchase(); return }
+    const expedition = { energy: Math.min(travel.maxEnergy, this.fieldEnergy + energy), sealed: false }
+    this.save({ ...this.journal.data, run: { ...this.fieldBase(run), phase: 'field', field, hp, coins, expedition } }, purchase)
   }
 
   private get shopPrice() {
@@ -1043,18 +1061,36 @@ export class Game {
   }
 
   private save(data: Save, then: () => void = () => {}) {
-    const commit = () => {
-      try {
-        this.journal.commit(data)
-      } catch {
-        this.error = '进度暂时无法写入'
-        this.pending = commit
-        this.resetInput()
-        return
-      }
+    const complete = () => {
+      this.saving = false
       this.error = undefined
       this.pending = undefined
       then()
+      if (!this.saving && this.pauseAfterSave) {
+        this.pauseAfterSave = false
+        if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
+      }
+    }
+    const fail = () => {
+      this.saving = false
+      this.error = '进度暂时无法写入'
+      this.pending = commit
+      this.resetInput()
+    }
+    const commit = () => {
+      if (this.saving) return
+      let write: void | Promise<void>
+      try {
+        write = this.journal.commit(data)
+      } catch {
+        fail()
+        return
+      }
+      if (write) {
+        this.saving = true
+        this.resetInput()
+        void write.then(complete, fail)
+      } else complete()
     }
     commit()
   }
