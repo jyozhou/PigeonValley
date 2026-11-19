@@ -12,23 +12,26 @@ export const pad = (r: Rect, radius: number): Rect =>
 
 /** Fraction along a segment where it first intersects a rectangle. */
 export function segmentRect(from: Point, to: Point, r: Rect): number {
+  const right = r.x + r.w, bottom = r.y + r.h
+  if ((from.x < r.x && to.x < r.x) || (from.x > right && to.x > right) ||
+      (from.y < r.y && to.y < r.y) || (from.y > bottom && to.y > bottom)) return Infinity
   let enter = 0
   let exit = 1
-  for (const [start, delta, min, max] of [
-    [from.x, to.x - from.x, r.x, r.x + r.w],
-    [from.y, to.y - from.y, r.y, r.y + r.h],
-  ]) {
-    if (delta === 0) {
-      if (start < min || start > max) return Infinity
-      continue
-    }
-    const a = (min - start) / delta
-    const b = (max - start) / delta
+  const dx = to.x - from.x
+  if (dx !== 0) {
+    const a = (r.x - from.x) / dx
+    const b = (right - from.x) / dx
     enter = Math.max(enter, Math.min(a, b))
     exit = Math.min(exit, Math.max(a, b))
-    if (enter > exit) return Infinity
   }
-  return enter
+  const dy = to.y - from.y
+  if (dy !== 0) {
+    const a = (r.y - from.y) / dy
+    const b = (bottom - from.y) / dy
+    enter = Math.max(enter, Math.min(a, b))
+    exit = Math.min(exit, Math.max(a, b))
+  }
+  return enter <= exit ? enter : Infinity
 }
 
 export function segmentCircle(from: Point, to: Point, center: Point, radius: number): number {

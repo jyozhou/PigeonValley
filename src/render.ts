@@ -8,7 +8,7 @@ import { clamp, distance, inside, randomSource, type Point, type Rect } from './
 import { drawBird, type BirdPose } from './pixel-art.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
-import { paintBoundaryResponse, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
+import { paintBoundaryResponse, paintJoinedTerrain, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
 import { paintRoomDepth } from './scene-depth.ts'
 
 export interface Viewport {
@@ -360,7 +360,8 @@ function potionIcon(ctx: Context, x: number, y: number) {
 
 function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
   const { bounds, room } = battle
-  paintRoomShell(ctx, bounds, room.platforms, hollow, room.contour)
+  if (room.contour && room.attachedPlatforms) paintJoinedTerrain(ctx, bounds, room.contour, room.attachedPlatforms, hollow)
+  else paintRoomShell(ctx, bounds, room.platforms, hollow, room.contour)
   if (!room.contour) platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
   for (const block of room.platforms) platform(ctx, block, hollow)
 }
@@ -439,7 +440,7 @@ function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hol
     const { layer, area } = art.shell
     ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
   } else terrainArt(ctx, battle, hollow)
-  paintBoundaryResponse(ctx, bounds, player, hollow, room.contour)
+  paintBoundaryResponse(ctx, bounds, player, hollow, room.contour, room.attachedPlatforms)
 }
 
 function chest(ctx: Context, x: number, y: number, open: boolean) {
@@ -913,7 +914,7 @@ function battleFooter(ctx: Context, game: Game, battle: Battle) {
 function debugBodies(ctx: Context, battle: Battle) {
   ctx.strokeStyle = '#76ffd280'
   ctx.lineWidth = 1
-  for (const solid of battle.room.contour ?? []) ctx.strokeRect(solid.x, solid.y, solid.w, solid.h)
+  for (const solid of battle.walls) ctx.strokeRect(solid.x, solid.y, solid.w, solid.h)
   for (const target of battle.targets) if (target.hp) ring(ctx, target.x, target.y, target.data.radius, '#76ffd2')
   for (const bullet of battle.bullets) ring(ctx, bullet.x, bullet.y, bullet.radius, '#76ffd2')
   ring(ctx, battle.player.x, battle.player.y, battle.player.radius, '#76ffd2')

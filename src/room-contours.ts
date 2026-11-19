@@ -3,6 +3,54 @@ import { randomSource, type Rect } from './math.ts'
 type Step = readonly [end: number, depth: number]
 type Shape = 'wide' | 'shaft' | 'compact' | 'boss'
 type Outline = { entry: readonly Step[]; far: readonly Step[]; floor: readonly Step[] }
+type ProfilePoint = { at: number; depth: number }
+type ProfileStyle = 'stepped' | 'rounded' | 'arch'
+
+function profileBands(length: number, steps: readonly Step[], style: ProfileStyle,
+    draw: (start: number, length: number, depth: number) => void) {
+  const edges = steps.map(([end, depth]) => ({ at: end === 1 ? length : Math.min(length, Math.round(length * end)), depth }))
+  if (style === 'stepped') {
+    let start = 0
+    for (const { at, depth } of edges) {
+      draw(start, at - start, depth)
+      start = at
+    }
+    return
+  }
+  const points: ProfilePoint[] = [{ at: 0, depth: edges[0].depth }]
+  for (let i = 0; i < edges.length - 1; i++) {
+    const { at, depth } = edges[i]
+    const previous = edges[i - 1]?.at ?? 0
+    const next = edges[i + 1]
+    if (style === 'arch') {
+      points.push({ at: Math.round((previous + at) / 2), depth })
+    } else if (depth !== next.depth) {
+      const radius = Math.floor(Math.min((at - previous) * .35, (next.at - at) * .35, 10 + Math.abs(depth - next.depth) * .46))
+      points.push({ at: at - radius, depth }, { at: at + radius, depth: next.depth })
+    }
+  }
+  const last = edges[edges.length - 1]
+  if (style === 'arch') points.push({ at: Math.round((edges.at(-2)!.at + last.at) / 2), depth: last.depth })
+  points.push(last)
+  let pending: { start: number; at: number; depth: number } | undefined
+  for (let i = 1; i < points.length; i++) {
+    const from = points[i - 1], to = points[i]
+    const span = to.at - from.at
+    const divisions = Math.max(1, Math.min(span, Math.ceil(Math.abs(to.depth - from.depth) / (style === 'arch' ? 4 : 6))))
+    for (let j = 0; j < divisions; j++) {
+      const start = from.at + Math.round(span * j / divisions)
+      const at = from.at + Math.round(span * (j + 1) / divisions)
+      if (at <= start) continue
+      const depth = Math.round(from.depth + (to.depth - from.depth) * (j + .5) / divisions)
+      if (pending?.depth === depth) pending.at = at
+      else {
+        if (pending) draw(pending.start, pending.at - pending.start, pending.depth)
+        pending = { start, at, depth }
+      }
+    }
+  }
+  if (pending) draw(pending.start, pending.at - pending.start, pending.depth)
+}
 
 // Each run of strips shares endpoints. Depth is measured inward from the
 // corresponding outside face, and floor shoulders stay beyond the entrance lane.
@@ -64,7 +112,7 @@ const arch: Record<Shape, readonly Step[]> = {
 }
 
 export function roomContour(bounds: Rect, kind: 'training' | 'combat' | 'boss', hollow: boolean,
-    seed: number, entryOnRight: boolean): Rect[] {
+    seed: number, entryOnRight: boolean, rounded = false): Rect[] {
   const { x, y, w, h } = bounds
   const shape = kind === 'boss' ? 'boss' : w >= 700 ? 'wide' : h >= 790 ? 'shaft' : 'compact'
   const outline = (hollow ? furnaceWalls : cliffs)[shape]
@@ -76,17 +124,10 @@ export function roomContour(bounds: Rect, kind: 'training' | 'combat' | 'boss', 
       solids.push({ x: x + (entryOnRight ? w - left - width : left), y: y + top, w: width, h: height })
     }
   }
-  const run = (axisLength: number, steps: readonly Step[], draw: (start: number, length: number, depth: number) => void) => {
-    let start = 0
-    for (const [end, depth] of steps) {
-      const finish = end === 1 ? axisLength : Math.min(axisLength, Math.round(axisLength * end))
-      draw(start, finish - start, depth)
-      start = finish
-    }
-  }
+  const style = rounded ? 'rounded' : 'stepped'
   for (const side of ['entry', 'far'] as const) {
     const scale = .93 + roll() * .12
-    run(h, outline[side], (top, height, depth) => {
+    profileBands(h, outline[side], style, (top, height, depth) => {
       const width = Math.round(Math.min(65, w * .13, depth * scale))
       place(side === 'entry' ? 0 : w - width, top, width, height)
     })
@@ -94,13 +135,13 @@ export function roomContour(bounds: Rect, kind: 'training' | 'combat' | 'boss', 
   const floorScale = .94 + roll() * .12
   // Leave the training flight toward the third bell level across the middle.
   const floor = kind === 'training' ? [[.09, 47], [.92, 14], [1, 42]] as const : outline.floor
-  run(w, floor, (left, width, depth) => {
+  profileBands(w, floor, style, (left, width, depth) => {
     const height = Math.round(depth * floorScale)
     place(left, h - height, width, height)
   })
   if (hollow) {
     const riseScale = .95 + roll() * .12
-    run(w, arch[shape], (left, width, depth) => {
+    profileBands(w, arch[shape], rounded ? 'arch' : 'stepped', (left, width, depth) => {
       place(left, 0, width, Math.round(depth * riseScale))
     })
   } else {
@@ -109,10 +150,69 @@ export function roomContour(bounds: Rect, kind: 'training' | 'combat' | 'boss', 
     const shoulder = Math.min(110, Math.round(w * (shape === 'shaft' ? .19 : .15)))
     const high = shape === 'wide' ? 42 : shape === 'shaft' ? 63 : 50
     const split = Math.round(shoulder * (.54 + roll() * .10))
-    place(0, 0, split, high)
-    place(split, 0, shoulder - split, Math.round(high * .45))
     const far = Math.round(shoulder * .80)
-    place(w - far, 0, far, Math.round(high * .60))
+    if (rounded) {
+      profileBands(w, [[split / w, high], [shoulder / w, Math.round(high * .45)], [(w - far) / w, 0],
+        [1, Math.round(high * .60)]], 'rounded', (left, width, depth) => place(left, 0, width, depth))
+    } else {
+      place(0, 0, split, high)
+      place(split, 0, shoulder - split, Math.round(high * .45))
+      place(w - far, 0, far, Math.round(high * .60))
+    }
   }
   return solids
+}
+
+function sharesFace(a: Rect, b: Rect) {
+  const x = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+  const y = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+  return x >= 0 && y >= 0 && (x > 0 || y > 0)
+}
+
+export function joinWallPlatforms(bounds: Rect, contour: readonly Rect[], original: readonly Rect[]) {
+  const joined: Rect[] = []
+  const platforms = [...original]
+  // Follow touching blocks so the body below a shelf shares the wall's material as well.
+  const connected = [...contour]
+  for (let pass = 0; pass < platforms.length;) {
+    const block = platforms[pass]
+    if (connected.some(other => sharesFace(block, other))) {
+      platforms.splice(pass, 1)
+      joined.push(block)
+      connected.push(block)
+      pass = 0
+    } else pass++
+  }
+  const attachedPlatforms = joined.flatMap(block => {
+    const fromRight = block.x + block.w / 2 > bounds.x + bounds.w / 2
+    const anchor = fromRight ? block.x + block.w : block.x
+    if (block.h < 9 || block.w < 22 || Math.min(block.x - bounds.x, bounds.x + bounds.w - block.x - block.w) > 74) {
+      return [block]
+    }
+    const parent = joined.find(other => other !== block && other.y + other.h === block.y && other.w > block.w + 10 &&
+      (fromRight ? other.x + other.w : other.x) === anchor)
+    const strips: Rect[] = []
+    const add = (top: number, height: number, width: number) => {
+      strips.push({ x: fromRight ? anchor - width : anchor, y: block.y + top, w: width, h: height })
+    }
+    if (parent) {
+      // Preserve the landing surface on the ledge; the solid corbel sweeps back into the wall below.
+      const retreat = Math.min(26, Math.round(block.w * .28))
+      const parts = Math.ceil(retreat / 6)
+      for (let i = 0; i < parts; i++) {
+        const top = Math.round(block.h * i / parts)
+        const end = Math.round(block.h * (i + 1) / parts)
+        const t = (i + .5) / parts
+        add(top, end - top, block.w - Math.round(retreat * t * t))
+      }
+    } else {
+      const tip = Math.min(8, Math.round(block.w * .055))
+      add(0, 2, block.w - Math.ceil(tip / 2))
+      add(2, block.h - 6, block.w)
+      add(block.h - 4, 2, block.w - Math.ceil(tip / 2))
+      add(block.h - 2, 2, block.w - tip)
+    }
+    return strips
+  })
+  return { platforms, attachedPlatforms }
 }

@@ -89,12 +89,29 @@ function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, 
   return hit
 }
 
-function flightWaypoint(from: Point, destination: Point, walls: readonly Rect[], space: Rect): Point | undefined {
+type FlightSpace = { walls: readonly Rect[]; space: Rect; corners?: Point[]; cornerLinks?: Uint8Array }
+
+function flightWaypoint(from: Point, destination: Point, map: FlightSpace): Point | undefined {
+  const { walls, space } = map
   const open = (p: Point) => inside(p, space) && walls.every(wall => !inside(p, wall))
-  const corners = walls.flatMap(({ x, y, w, h }) => [
-    { x: x - 5, y: y - 5 }, { x: x + w + 5, y: y - 5 },
-    { x: x - 5, y: y + h + 5 }, { x: x + w + 5, y: y + h + 5 },
-  ]).filter(open)
+  if (!map.corners) {
+    const samples = new Set<number>()
+    const buckets = Math.ceil(space.w / 16) + 1
+    map.corners = walls.flatMap(({ x, y, w, h }) => [
+      { x: x - 5, y: y - 5 }, { x: x + w + 5, y: y - 5 },
+      { x: x - 5, y: y + h + 5 }, { x: x + w + 5, y: y + h + 5 },
+    ]).filter(point => {
+      if (!open(point)) return false
+      // Keep one corner per small area. Every proposed flight segment still tests the full terrain.
+      const cell = Math.floor((point.x - space.x) / 16) + Math.floor((point.y - space.y) / 16) * buckets
+      if (samples.has(cell)) return false
+      samples.add(cell)
+      return true
+    })
+    map.cornerLinks = new Uint8Array(map.corners.length ** 2)
+  }
+  const { corners } = map
+  const links = map.cornerLinks!
   const goal = { x: clamp(destination.x, space.x, space.x + space.w), y: clamp(destination.y, space.y, space.y + space.h) }
   const goals = open(goal) ? [goal] : Array.from({ length: 8 }, (_, i) => {
     const dir = direction(i * Math.PI / 4)
@@ -104,22 +121,29 @@ function flightWaypoint(from: Point, destination: Point, walls: readonly Rect[],
   const nodes = [from, ...corners, ...goals]
   const firstGoal = 1 + corners.length
   const distanceTo = nodes.map((_, i) => i === 0 ? 0 : Infinity)
+  const estimate = nodes.map(point => Math.min(...goals.map(goal => distance(point, goal))))
   const next = new Array<number>(nodes.length)
   const visited = new Set<number>()
-  // Only obstacle corners are needed to route a flying enemy around rectangular cover.
+  const linked = (a: number, b: number) => {
+    if (a === 0 || b >= firstGoal) return walls.every(wall => segmentRect(nodes[a], nodes[b], wall) === Infinity)
+    const index = (Math.min(a, b) - 1) * corners.length + Math.max(a, b) - 1
+    if (!links[index]) links[index] = walls.some(wall => segmentRect(nodes[a], nodes[b], wall) !== Infinity) ? 1 : 2
+    return links[index] === 2
+  }
   for (;;) {
     let current = -1
     let nearest = Infinity
     for (let i = 0; i < nodes.length; i++) {
-      if (!visited.has(i) && distanceTo[i] < nearest) { current = i; nearest = distanceTo[i] }
+      const priority = distanceTo[i] + estimate[i]
+      if (!visited.has(i) && priority < nearest) { current = i; nearest = priority }
     }
     if (current < 0) return
     if (current >= firstGoal) return nodes[next[current]]
     visited.add(current)
     for (let i = 1; i < nodes.length; i++) {
       if (visited.has(i)) continue
-      const cost = nearest + distance(nodes[current], nodes[i])
-      if (cost >= distanceTo[i] || walls.some(wall => segmentRect(nodes[current], nodes[i], wall) !== Infinity)) continue
+      const cost = distanceTo[current] + distance(nodes[current], nodes[i])
+      if (cost >= distanceTo[i] || !linked(current, i)) continue
       distanceTo[i] = cost
       next[i] = current === 0 ? i : next[current]
     }
@@ -160,7 +184,7 @@ export class Battle {
   private volley: { tick: number; angle: number; shot: Shot; charged: boolean; color: string; payload: Payload }[] = []
   private ammoProgress = 0
   private bulletWalls: Record<number, Rect[]>
-  private readonly flightWalls = new Map<number, Rect[]>()
+  private readonly flightSpaces = new Map<number, FlightSpace>()
   private previousPlayer: Point = { x: 0, y: 0 }
 
   constructor(readonly room: Room, gear: Instrument | Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0) {
@@ -628,17 +652,17 @@ export class Battle {
 
   private skimmerDestination(target: Target): Point {
     const radius = target.data.radius
-    let walls = this.flightWalls.get(radius)
-    if (!walls) {
-      walls = this.walls.map(rect => pad(rect, radius - .1))
-      this.flightWalls.set(radius, walls)
+    let map = this.flightSpaces.get(radius)
+    if (!map) {
+      map = { walls: this.walls.map(rect => pad(rect, radius - .1)), space: pad(this.bounds, -radius) }
+      this.flightSpaces.set(radius, map)
     }
-    if (walls.every(wall => segmentRect(target, this.player, wall) === Infinity)) {
+    if (map.walls.every(wall => segmentRect(target, this.player, wall) === Infinity)) {
       target.waypoint = undefined
       return this.player
     }
     if (this.tick >= (target.replanAt ?? 0) || target.waypoint && distance(target, target.waypoint) < 4) {
-      target.waypoint = flightWaypoint(target, this.player, walls, pad(this.bounds, -radius))
+      target.waypoint = flightWaypoint(target, this.player, map)
       target.replanAt = this.tick + 24
     }
     return target.waypoint ?? this.player

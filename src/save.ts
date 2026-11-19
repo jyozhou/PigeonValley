@@ -107,7 +107,8 @@ function validRun(value: unknown): value is Run | null {
   const position = { seed, campaign, depth, room }
   if (!hasRoomAt(position, room)) return false
   const layout = value.layout
-  if (layout !== undefined && (layout !== 2 && layout !== 3 && layout !== 4 && layout !== ROOM_LAYOUT || campaign !== SHOWCASE_CAMPAIGN)) return false
+  if (layout !== undefined && (layout !== 2 && layout !== 3 && layout !== 4 && layout !== 5 && layout !== ROOM_LAYOUT ||
+      campaign !== SHOWCASE_CAMPAIGN)) return false
   const expedition = value.expedition
   if (expedition !== undefined && (!object(expedition) || campaign !== SHOWCASE_CAMPAIGN ||
       !count(expedition.energy) || expedition.energy > 100 || typeof expedition.sealed !== 'boolean')) return false
@@ -115,7 +116,8 @@ function validRun(value: unknown): value is Run | null {
   const field = value.field
   const geometry = layout && field !== undefined ? seededRoom(roomById(room)!, seed, depth, layout) : undefined
   const bounds = geometry?.bounds ?? FIELD
-  if (phase === 'field') return !isFinal(position) && expedition !== undefined && validField(field, bounds, geometry?.contour)
+  const shell = geometry?.contour && geometry.attachedPlatforms ? [...geometry.contour, ...geometry.attachedPlatforms] : geometry?.contour
+  if (phase === 'field') return !isFinal(position) && expedition !== undefined && validField(field, bounds, shell)
   if (isFinal(position) || !Array.isArray(choices) || choices.length < 1 || choices.length > 2 ||
       new Set(choices).size !== choices.length || !choices.every(id =>
         typeof id === 'string' && hasRoomAt({ ...position, depth: depth + 1 }, id))) return false
@@ -124,7 +126,7 @@ function validRun(value: unknown): value is Run | null {
     offers.length >= (field === undefined ? 1 : 0) && offers.length <= (field === undefined ? 2 : maxFieldDrops) &&
     (field !== undefined || new Set(offers.map(offer => object(offer) && `${offer.slot}/${offer.id}`)).size === offers.length) &&
     offers.every(offer => validOffer(offer, campaign, loadout.tap)) &&
-    (field === undefined || expedition !== undefined && validField(field, bounds, geometry?.contour) && Array.isArray(value.lootIds) &&
+    (field === undefined || expedition !== undefined && validField(field, bounds, shell) && Array.isArray(value.lootIds) &&
       value.lootIds.length === offers.length && new Set(value.lootIds).size === offers.length &&
       value.lootIds.every((id, index) => typeof id === 'string' && (field as FieldState).drops.some(drop =>
         drop.kind === 'gear' && drop.id === id && drop.offer.id === offers[index].id && drop.offer.slot === offers[index].slot &&

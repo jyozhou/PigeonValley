@@ -1,12 +1,12 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
-import { roomContour } from './room-contours.ts'
+import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
-export const ROOM_LAYOUT = 5
-export type RoomLayout = 2 | 3 | 4 | typeof ROOM_LAYOUT
+export const ROOM_LAYOUT = 6
+export type RoomLayout = 2 | 3 | 4 | 5 | typeof ROOM_LAYOUT
 export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
 export type Prop = Point & { kind: PropKind }
 export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
@@ -261,11 +261,12 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
 
 export function seededRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout = ROOM_LAYOUT): Room {
   const room = interiorRoom(template, seed, depth, layout)
-  if (layout !== ROOM_LAYOUT) return room
+  if (layout < 5) return room
   const bounds = room.bounds ?? FIELD
   const contour = roomContour(bounds, room.kind, room.region === 'hollow', seed ^ Math.imul(depth + 1, 0x77eb5421),
-    room.start.x > bounds.x + bounds.w / 2)
-  return { ...room, bounds, contour }
+    room.start.x > bounds.x + bounds.w / 2, layout === ROOM_LAYOUT)
+  return layout === ROOM_LAYOUT ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
+    { ...room, bounds, contour }
 }
 
 function restingY(bounds: Rect, solids: readonly Rect[], x: number, from: number, margin: number, clearance: number) {

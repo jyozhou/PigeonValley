@@ -216,6 +216,16 @@ function foundation(ctx: Context, width: number, hollow: boolean, roll: () => nu
 
 type RimFace = { axis: 'x' | 'y'; at: number; low: number; high: number; side: -1 | 1 }
 const contourFaces = new WeakMap<readonly Rect[], RimFace[]>()
+const joinedContours = new WeakMap<readonly Rect[], { joined: readonly Rect[]; solids: readonly Rect[] }>()
+
+function terrainUnion(contour: readonly Rect[], joined?: readonly Rect[]): readonly Rect[] {
+  if (!joined?.length) return contour
+  const cached = joinedContours.get(contour)
+  if (cached?.joined === joined) return cached.solids
+  const solids = [...contour, ...joined]
+  joinedContours.set(contour, { joined, solids })
+  return solids
+}
 
 function rims(bounds: Rect, contour: readonly Rect[]): RimFace[] {
   const cached = contourFaces.get(contour)
@@ -281,29 +291,34 @@ function contourSilhouette(ctx: Context, bounds: Rect, contour: readonly Rect[],
   for (const block of contour) ctx.rect(block.x, block.y, block.w, block.h)
 }
 
-function weatheredBlocks(ctx: Context, bounds: Rect, area: Rect, hollow: boolean, roll: () => number) {
+function weatheredBlocks(ctx: Context, bounds: Rect, area: Rect, joined: readonly Rect[], hollow: boolean, roll: () => number) {
   const roof = hollow ? 143 : 0
   const paintTile = hollow
     ? (x: number, y: number, depth: number, height: number) => {
-      fill(ctx, x + 1, y + 1, depth - 2, height - 1.5, roll() < .38 ? '#644a58' : '#4f3749')
-      fill(ctx, x + 3, y + 2, depth - 7, 1.15, '#98675a4f')
+      fill(ctx, x + 1, y + 1, depth - 2, height - 1.5, roll() < .38 ? '#654a55' : '#503848')
+      fill(ctx, x + 3, y + 2, depth - 7, 1.15, '#9a71574f')
       fill(ctx, x + 6, y + height - 4, 4 + roll() * 13, 1.2, '#28233180')
     }
     : (x: number, y: number, depth: number, height: number) => {
-      const slope = 4 + roll() * 11
-      const reach = depth * (.37 + roll() * .28)
-      const color = roll() < .33 ? '#47727474' : '#183b4e4f'
-      polygon(ctx, color, [x, y + slope, x + reach, y + 1, x + depth - 6, y + 4, x + depth, y + height - 3,
-        x + reach * .65, y + height, x + 5, y + height - 2])
-      trace(ctx, '#72998470', 1.2, [x + 12, y + slope + 2, x + reach, y + 3, x + depth * .8, y + 4])
-      trace(ctx, '#142b3b57', 1.15, [x + reach, y + 11, x + reach + 8, y + height * .56, x + reach + 6, y + height - 5])
+      const rise = 3 + roll() * 12
+      const bend = depth * (.24 + roll() * .36)
+      const color = roll() < .42 ? '#58847d59' : '#1c3a4e57'
+      polygon(ctx, color, [x, y + rise, x + bend, y + 3, x + depth * .83, y, x + depth, y + rise * .37,
+        x + depth * .77, y + height * .49, x + bend, y + height * .69, x - 5, y + height])
+      trace(ctx, '#87aa8d43', 1.25, [x + 3, y + rise + 2, x + bend, y + 4, x + depth * .83, y + 1])
+      if (roll() < .61) {
+        trace(ctx, '#142b3b53', 1.15, [x + bend + 6, y + 5, x + bend - 3, y + height * .48,
+          x + bend + 1, y + height * .61, x + bend - 8, y + height * .79])
+      }
     }
   for (let row = 0, y = area.y; y < area.y + area.h; row++) {
-    const height = hollow ? 17 : 23 + roll() * 12
+    const height = hollow ? 17 : 19 + roll() * 19
     for (let x = area.x - (row % 2 ? 15 : 0); x < area.x + area.w;) {
-      const width = hollow ? 31 + Math.round(roll() * 15) : 39 + roll() * 32
+      const width = hollow ? 31 + Math.round(roll() * 15) : 48 + roll() * 39
       if (x < bounds.x + 111 || x + width > bounds.x + bounds.w - 111 ||
-          y <= bounds.y + roof || y + height > bounds.y + bounds.h - 68) {
+          y <= bounds.y + roof || y + height > bounds.y + bounds.h - 68 ||
+          joined.some(block => x < block.x + block.w && x + width > block.x &&
+            y < block.y + block.h && y + height > block.y)) {
         paintTile(x, y, width, height)
       }
       x += width
@@ -312,13 +327,46 @@ function weatheredBlocks(ctx: Context, bounds: Rect, area: Rect, hollow: boolean
   }
 }
 
-function drawContour(ctx: Context, bounds: Rect, contour: readonly Rect[], hollow: boolean, roll: () => number) {
+function vaultCourse(ctx: Context, { x, y, w, h }: Rect, contour: readonly Rect[]) {
+  const roof = contour.filter(block => block.y === y && block.h < h * .27)
+    .sort((a, b) => a.x - b.x)
+  if (!roof.length) return
+  const center = x + w / 2
+  const points = roof.map(block => ({ x: block.x + block.w / 2, y: block.y + block.h - 11 }))
+  ctx.beginPath()
+  ctx.moveTo(points[0].x, points[0].y)
+  for (let i = 1; i < points.length - 1; i++) {
+    const point = points[i]
+    const next = points[i + 1]
+    ctx.quadraticCurveTo(point.x, point.y, (point.x + next.x) / 2, (point.y + next.y) / 2)
+  }
+  const end = points[points.length - 1]
+  ctx.lineTo(end.x, end.y)
+  ctx.strokeStyle = '#3d2939b5'
+  ctx.lineWidth = 13
+  ctx.stroke()
+  ctx.strokeStyle = '#9b6e6166'
+  ctx.lineWidth = 1.4
+  ctx.stroke()
+  let previous = -Infinity
+  for (const point of points) {
+    if (point.x - previous < 24) continue
+    const slope = (center - point.x) / (w * .5)
+    trace(ctx, '#251d2a8f', 1.6, [point.x - 5 * slope, point.y - 8, point.x + 5 * slope, point.y + 5])
+    previous = point.x
+  }
+}
+
+function drawContour(ctx: Context, bounds: Rect, contour: readonly Rect[], joined: readonly Rect[],
+    hollow: boolean, roll: () => number) {
   const area = shellArea(bounds)
+  const solids = terrainUnion(contour, joined)
   ctx.save()
-  contourSilhouette(ctx, bounds, contour, hollow)
+  contourSilhouette(ctx, bounds, solids, hollow)
   ctx.clip()
-  fill(ctx, area.x, area.y, area.w, area.h, hollow ? '#352a39' : '#36545d')
-  weatheredBlocks(ctx, bounds, area, hollow, roll)
+  fill(ctx, area.x, area.y, area.w, area.h, hollow ? '#352a39' : '#36535b')
+  weatheredBlocks(ctx, bounds, area, joined, hollow, roll)
+  if (hollow) vaultCourse(ctx, bounds, contour)
   const shade = hollow ? forgeShadow : stoneShadow
   for (const [from, to] of [[area.x, bounds.x - 27], [area.x + area.w, bounds.x + bounds.w + 27]]) {
     const mineral = ctx.createLinearGradient(from, 0, to, 0)
@@ -335,22 +383,28 @@ function drawContour(ctx: Context, bounds: Rect, contour: readonly Rect[], hollo
     ctx.fillStyle = fade
     ctx.fillRect(area.x, Math.min(from, to), area.w, Math.abs(from - to))
   }
-  for (const face of rims(bounds, contour)) {
+  // Edge accents belong only to air-facing surfaces of the fused terrain.
+  for (const face of rims(bounds, solids)) {
     const half = (face.high - face.low) / 2
     const floor = face.axis === 'y' && face.side < 0
+    if (half < 5 && !floor) continue
     ctx.save()
     attachToRim(ctx, face, (face.low + face.high) / 2)
-    fill(ctx, -half, -7, half * 2, 7, hollow ? '#49333f' : '#2f4b50')
     if (hollow) {
-      fill(ctx, -half, -3, half * 2, 3, floor ? '#b4876d' : '#936d66')
-      for (let x = -half + 10; x < half - 5; x += 21) {
-        fill(ctx, x, -5.5, 2.2, 2.5, '#d5a781a6')
+      fill(ctx, -half, -5, half * 2, 5, '#49313f67')
+      fill(ctx, -half, -1.45, half * 2, 1.45, floor ? '#c291746f' : '#b4867760')
+      if (floor && half > 18) {
+        for (let x = -half + 10; x < half - 5; x += 28) {
+          fill(ctx, x, -4.5, 2.2, 2.5, '#d5a78166')
+        }
       }
     } else {
-      fill(ctx, -half, -2.1, half * 2, 2.1, floor ? '#8caa87' : '#577c77')
-      for (let x = -half + 7; x < half - 6; x += 9 + roll() * 17) {
-        const width = Math.min(half - x, 4 + roll() * 10)
-        fill(ctx, x, -3 - roll() * 3, width, 2, floor ? '#a1b68b' : '#6a8880')
+      fill(ctx, -half, -3, half * 2, 3, floor ? '#809c7963' : '#60857b36')
+      if (floor) for (let x = -half + 3; x < half - 5; x += 6 + roll() * 15) {
+        const width = Math.min(half - x, 6 + roll() * 16)
+        const dip = 2 + roll() * 5
+        polygon(ctx, '#a3b58b8d', [x, -1, x + width * .58, 0, x + width, -1.1,
+          x + width * .82, -dip * .44, x + width * .34, -dip, x + 1, -dip * .45])
       }
     }
     ctx.restore()
@@ -358,14 +412,20 @@ function drawContour(ctx: Context, bounds: Rect, contour: readonly Rect[], hollo
   ctx.restore()
 }
 
+export function paintJoinedTerrain(ctx: Context, bounds: Rect, contour: readonly Rect[], joined: readonly Rect[], hollow: boolean) {
+  const { y, w, h } = bounds
+  const roll = randomSource((w * 73856093) ^ (h * 19349663) ^ y)
+  drawContour(ctx, bounds, contour, joined, hollow, roll)
+}
+
 export function paintRoomShell(ctx: Context, bounds: Rect, platforms: readonly Rect[], hollow: boolean,
     contour?: readonly Rect[]) {
   const { x, y, w, h } = bounds
-  const roll = randomSource((w * 73856093) ^ (h * 19349663) ^ y)
   if (contour?.length) {
-    drawContour(ctx, bounds, contour, hollow, roll)
+    paintJoinedTerrain(ctx, bounds, contour, [], hollow)
     return
   }
+  const roll = randomSource((w * 73856093) ^ (h * 19349663) ^ y)
   ctx.save()
   ctx.translate(x, y)
   if (hollow) forgeCeiling(ctx, w)
@@ -389,12 +449,12 @@ export function paintRoomShell(ctx: Context, bounds: Rect, platforms: readonly R
 }
 
 export function paintBoundaryResponse(ctx: Context, bounds: Rect, player: Point, hollow: boolean,
-    contour?: readonly Rect[]) {
+    contour?: readonly Rect[], joined?: readonly Rect[]) {
   if (contour?.length) {
     let closest: RimFace | undefined
     let distance = 26
     let anchor = 0
-    for (const face of rims(bounds, contour)) {
+    for (const face of rims(bounds, terrainUnion(contour, joined))) {
       const across = face.axis === 'x' ? player.x : player.y
       if ((across - face.at) * face.side < 0) continue
       const along = face.axis === 'x' ? player.y : player.x

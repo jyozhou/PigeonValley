@@ -193,10 +193,10 @@ export class Game {
         option.bonusRewards ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
       const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth) : undefined
       if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
-      const { bounds, platforms, contour, start, spawns } = generated
+      const { bounds, platforms, contour, attachedPlatforms, start, spawns } = generated
       const shape = room.kind === 'boss' ? '首领场' : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
       return { id, name: room.name, detail: `${shape} · ${spawns.length} 敌`, risk, reward,
-        map: { bounds, platforms, contour, start } }
+        map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour, start } }
     })
     this.plannedRoutes = { run, field, entries }
     return entries
