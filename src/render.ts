@@ -588,82 +588,137 @@ function telegraph(ctx: Context, battle: Battle, target: Target) {
 }
 
 function wingedFoe(ctx: Context, target: Target, color: string, core: string, tick: number, reduced: boolean) {
-  const id = target.data.id
-  const rise = reduced ? 0 : Math.round(Math.sin(tick / (id === 'cinder-moth' ? 4 : 8)) * 4)
-  const reach = id === 'sail-ray' ? 23 : id === 'weaver' ? 20 : 18
-  const ember = id === 'cinder-moth'
-  const glaze = ember ? '#864d59' : '#36546d'
-  for (const side of [-1, 1]) {
-    const outer = -7 + rise
-    path(ctx, [side * 3, -4, side * 9, outer - 4, side * reach, outer - 3, side * (reach - 3), outer + 4,
-      side * (reach - 6), outer + 4, side * (reach - 8), outer + 8, side * 8, 8, side * 3, 4], '#23364e', color)
-    path(ctx, [side * 6, -2, side * 11, outer - 1, side * (reach - 3), outer, side * 10, 4], glaze)
-    for (let i = 0; i < 3; i++) line(ctx, side * (8 + i * 2), outer + i, side * (12 + i * 2), outer + i, color)
-    if (ember || id === 'weaver') {
-      line(ctx, side * 3, -7, side * 7, -13, color)
-      sparkle(ctx, side * 8, -14, 2.5, core)
+  const { id } = target.data
+  const warning = target.telegraph
+  const lit = warning ? core : color
+  const rise = reduced ? 0 : warning ? -4 : Math.round(Math.sin(tick / (id === 'cinder-moth' ? 5 : 9)) * 2.5)
+  const ink = '#1c253e'
+  if (id === 'sail-ray') {
+    for (const side of [-1, 1]) {
+      path(ctx, [side * 3, -8, side * 10, -7, side * 22, -9 + rise, side * 20, -2 + rise,
+        side * 16, 2 + rise, side * 11, 3, side * 7, 9, side * 3, 7], '#244e60', ink)
+      path(ctx, [side * 6, -6, side * 11, -5, side * 21, -8 + rise, side * 18, -3 + rise,
+        side * 14, -1, side * 9, 3], color)
+      line(ctx, side * 9, 0, side * 17, -4 + rise, '#e1f1d2', 1.3)
     }
+    path(ctx, [-5, -8, 0, -11, 5, -8, 7, -2, 4, 8, 1, 11, 1, 15, -1, 15, -2, 9, -5, 7, -7, -2],
+      '#3b7382', ink)
+    path(ctx, [-5, -2, -2, -4, 2, -4, 5, -2, 3, 1, -3, 1], ink)
+    rect(ctx, -4, -2, 2.5, 1.5, lit)
+    rect(ctx, 1.5, -2, 2.5, 1.5, lit)
+    diamond(ctx, 0, 5, warning ? 3.5 : 2, 2.3, lit)
+    return
   }
-  const face = target.x < target.previous.x ? -1 : 1
-  path(ctx, [-6, -6, -3, -10, 4, -10, 8, -5, 7, 5, 3, 10, -3, 10, -7, 6], glaze, color)
-  if (id === 'skimmer') {
-    path(ctx, [face * 5, -4, face * 12, -1, face * 5, 1], '#f5c791')
-    rect(ctx, face * 2 - 1, -5, 2, 2, '#fff4d8')
-  } else {
-    rect(ctx, -4, -4, 8, 4, '#192a40')
-    rect(ctx, -3, -3, 2, 2, '#fff4d8')
-    rect(ctx, 2, -3, 2, 2, '#fff4d8')
+  if (id === 'cinder-moth') {
+    for (const side of [-1, 1]) {
+      path(ctx, [side * 3, -6, side * 8, -12 + rise, side * 17, -12 + rise, side * 16, -3 + rise,
+        side * 11, 1, side * 13, 6, side * 8, 11, side * 4, 5], '#7a4655', ink)
+      path(ctx, [side * 5, -4, side * 9, -10 + rise, side * 15, -10 + rise, side * 14, -5 + rise,
+        side * 10, -2, side * 12, 4, side * 8, 8, side * 6, 3], color)
+      line(ctx, side * 7, -2, side * 12, -7 + rise, '#b26963', 1.6)
+      line(ctx, side * 2, -7, side * (warning ? 7 : 5), -15, '#d9b079', 1.45)
+      diamond(ctx, side * (warning ? 7 : 5), -15, 1.7, 2.1, lit)
+    }
+    path(ctx, [-4, -8, 0, -10, 4, -8, 6, -2, 4, 6, 0, 11, -4, 6, -6, -2], '#5d3a4b', ink)
+    rect(ctx, -3, -5, 2, 2, '#fff1cf')
+    rect(ctx, 1, -5, 2, 2, '#fff1cf')
+    diamond(ctx, 0, 3, 2.5, warning ? 5.3 : 3.4, lit)
+    return
   }
-  sparkle(ctx, 0, 3, 4, core)
-  if (id === 'sail-ray' || ember) {
-    line(ctx, -3, 10, -7, 14 + rise, color)
-    line(ctx, 3, 10, 7, 14 + rise, color)
+  if (id === 'weaver') {
+    for (const side of [-1, 1]) {
+      path(ctx, [side * 3, -6, side * 9, -10, side * 19, -15 + rise, side * 16, -5 + rise,
+        side * 10, 0, side * 11, 6, side * 7, 8, side * 4, 4], '#515272', ink)
+      path(ctx, [side * 5, -5, side * 17, -13 + rise, side * 14, -6 + rise, side * 10, -3, side * 8, 2], color)
+      const end = side * (warning ? 10 : 7)
+      path(ctx, [side * 5, 4, side * 8, 6, end, 12 + rise, end - 2 * side, 15 + rise, side * 6, 12 + rise], '#846b9a', color)
+      diamond(ctx, end - side, 13 + rise, 1.6, 2.2, lit)
+    }
+    path(ctx, [0, -13, 6, -8, 7, 0, 4, 7, 0, 12, -4, 7, -7, 0, -6, -8], '#6d547c', ink)
+    diamond(ctx, 0, -1, 4.4, 7, '#362744')
+    diamond(ctx, 0, -1, warning ? 3.3 : 2.3, 4.9, lit)
+    line(ctx, -1, -2, 1, -2, '#fff1dc', 1.4)
+    return
   }
+  const heading = warning?.directions[Math.floor(warning.directions.length / 2)]
+  const face = heading === undefined ? (target.x < target.previous.x ? -1 : 1) : Math.cos(heading) < 0 ? -1 : 1
+  path(ctx, [face * -4, -4, face * -8, -9, face * -16, -5 + rise, face * -14, 0 + rise,
+    face * -18, 4 + rise, face * -10, 7 + rise, face * -4, 5], '#37596a', ink)
+  path(ctx, [face * -5, -3, face * -14, -4 + rise, face * -12, -1 + rise,
+    face * -15, 3 + rise, face * -9, 4 + rise], color)
+  path(ctx, [face * -6, -5, face * -3, -10, face * 4, -10, face * 7, -7, face * 9, 0,
+    face * 5, 6, face * -1, 9, face * -7, 3], '#457986', ink)
+  path(ctx, [face * -5, -6, face * -3, -9, face * 4, -9, face * 7, -6, face * 4, -5, face * 1, -6], color)
+  path(ctx, [face * 6, -4, face * (warning ? 16 : 12), 0, face * 6, 2], warning ? lit : '#dbc38b', ink)
+  rect(ctx, face * 3 - 1.8, -5, 3.6, 2.8, '#253149')
+  rect(ctx, face * 3 - .8, -4.5, 1.6, 1.5, '#fff2d6')
 }
 
-function stationaryFoe(ctx: Context, id: string, color: string, core: string, tick: number) {
+function stationaryFoe(ctx: Context, target: Target, color: string, core: string, tick: number, reduced: boolean) {
+  const { id } = target.data
+  const warning = target.telegraph
+  const lit = warning ? core : color
+  const ink = '#241f35'
+  const lift = !reduced && warning ? 2 : 0
   if (id === 'drummer') {
-    path(ctx, [-15, -8, -9, -13, 9, -13, 15, -8, 12, 7, 6, 11, -6, 11, -12, 7], '#241b32', color)
-    path(ctx, [-13, -7, -9, -2, 9, -2, 13, -7, 10, 6, 6, 9, -6, 9, -10, 6], '#704054')
-    for (const x of [-9, -3, 3, 9]) line(ctx, x, 0, x * .68, 6, '#e2b281')
-    path(ctx, [-12, -8, -7, -12, 7, -12, 12, -8, 7, -4, -7, -4], '#997389', '#e0b39f')
-    sparkle(ctx, 0, -8, 4, core)
+    path(ctx, [-14, -6, -10, -12, 10, -12, 14, -6, 10, 8, 5, 11, -5, 11, -10, 8], '#8b5261', ink)
+    path(ctx, [-12, -5, -6, -3, 6, -3, 12, -5, 8, 7, 5, 9, -5, 9, -8, 7], '#a56669')
+    for (const x of [-9, -3, 3, 9]) line(ctx, x, -3, x * .71, 8, '#f1bd8b', 1.55)
+    path(ctx, [-13, -6, -9, -11 - lift, 9, -11 - lift, 13, -6, 8, -3, -8, -3], '#714560', ink)
+    path(ctx, [-10, -6, -7, -9 - lift, 7, -9 - lift, 10, -6, 7, -4, -7, -4], lit)
+    diamond(ctx, 0, -6 - lift, warning ? 6 : 3, 2, '#fff0d2')
     return
   }
   if (id === 'wind-knot') {
-    ring(ctx, 0, 0, 13, '#597972', 2)
-    path(ctx, [-11, -4, -3, -10, 6, -7, 10, 4, 2, 10, -7, 7], '#27444d', color)
+    const spin = reduced ? 0 : tick / (warning ? 37 : 65)
+    circle(ctx, 0, 0, 10, '#33454b')
+    ring(ctx, 0, 0, 12 + lift, '#5a7779', 1.5)
     for (let i = 0; i < 3; i++) {
-      const angle = tick / 54 + i * Math.PI * 2 / 3
-      sparkle(ctx, Math.round(Math.cos(angle) * 13), Math.round(Math.sin(angle) * 13), 3.4, color)
+      ctx.save()
+      ctx.rotate(spin + i * Math.PI * 2 / 3)
+      path(ctx, [-3, -6, 3, -8, 5, -11 - lift, 1, -13 - lift, -5, -12 - lift, -7, -9 - lift, -6, -6],
+        '#607d76', ink)
+      path(ctx, [-6, -9 - lift, -4, -11 - lift, 1, -12 - lift, 3, -10 - lift, -2, -9, -4, -7], lit)
+      ctx.restore()
     }
-    sparkle(ctx, 0, 0, 6, core)
+    diamond(ctx, 0, 0, 4.6, 5.6, '#283849', '#88a78a')
+    sparkle(ctx, 0, 0, warning ? 3.8 : 2.8, lit)
     return
   }
   if (id === 'needle') {
-    path(ctx, [0, -18, 6, -8, 6, -4, 12, 2, 7, 3, 3, 11, 0, 17, -3, 11, -7, 3, -12, 2, -6, -4, -6, -8], '#283454', color)
-    path(ctx, [0, -16, 4, -7, 3, 0, 0, 12, -2, 0, -4, -7], '#7385bf')
-    diamond(ctx, 0, -1, 3.6, 7, '#4c5786')
-    diamond(ctx, 0, -2, 2, 4.7, core)
+    path(ctx, [0, -17, 6, -8, 6, -4, 11, 2, 7, 3, 3, 11, 0, 17, -3, 11, -7, 3, -11, 2, -6, -4, -6, -8],
+      '#354265', ink)
+    path(ctx, [0, -15, 4, -7, 3, 0, 0, 13, -2, 0, -4, -7], color)
+    diamond(ctx, 0, 0, 4.4, 6, '#453753')
+    if (warning) {
+      ctx.save()
+      ctx.rotate(warning.directions[Math.floor(warning.directions.length / 2)] ?? 0)
+      path(ctx, [-6, -2, 2, -4, 8 + lift, 0, 2, 4, -6, 2], '#5d495e', ink)
+      path(ctx, [-4, -1, 2, -2, 6 + lift, 0, 2, 2, -4, 1], lit)
+      ctx.restore()
+    } else diamond(ctx, 0, -1, 2, 3.7, '#e2dfeb')
     return
   }
   if (id === 'lantern') {
-    ring(ctx, 0, -13, 3, color)
-    path(ctx, [-6, -11, 6, -11, 12, -5, 9, 8, 5, 11, -5, 11, -9, 8, -12, -5], '#3b2b3e', color)
-    path(ctx, [-5, -7, 5, -7, 8, -4, 6, 6, -6, 6, -8, -4], '#92595d', '#d99471')
-    path(ctx, [-2, 5, -4, 1, 0, -6, 3, -1, 4, 2, 2, 5], core)
-    rect(ctx, -5, 9, 10, 2, '#9f6e60')
+    const swing = reduced || warning ? 0 : Math.round(Math.sin(tick / 14) * 2)
+    ring(ctx, swing, -13 - lift, 3, '#d2a37a', 1.5)
+    path(ctx, [-7, -10, 7, -10, 11, -4, 9, 8, 5, 11, -5, 11, -9, 8, -11, -4], '#654657', ink)
+    path(ctx, [-6, -7, 6, -7, 8, -3, 6, 7, -6, 7, -8, -3], '#3b314b')
+    path(ctx, [-4, 6, -6, 0, -1, -7 - lift, 2, -3, 5, -1, 5, 4, 2, 7], lit)
+    path(ctx, [-2, 5, 0, -1 - lift, 2, 1, 3, 4, 1, 6], '#fff2c6')
+    line(ctx, -7, -5, -5, 7, '#c39972', 1.4)
+    line(ctx, 7, -5, 5, 7, '#c39972', 1.4)
+    rect(ctx, -6, 7, 12, 2.4, color)
     return
   }
-  for (const side of [-1, 1]) {
-    path(ctx, [side * 4, -4, side * 8, -7, side * 16, -9, side * 12, -1,
-      side * 15, -2, side * 10, 4, side * 8, 5, side * 4, 1], '#354461', '#8293af')
-    line(ctx, side * 7, -3, side * 12, -6, '#d3bcdb')
-  }
-  path(ctx, [-8, -7, -4, -11, 0, -10, 4, -11, 8, -7, 9, 2, 5, 9, 0, 12, -5, 9, -9, 2], '#302b46', color)
-  path(ctx, [-7, -4, 0, -7, 7, -4, 4, 3, 0, 5, -4, 3], '#6b688d')
-  diamond(ctx, 0, -2, 2.7, 4.5, core)
-  rect(ctx, -2, 7, 4, 1, color)
+  path(ctx, [-10, -9, -6, -12, 0, -9, 6, -12, 10, -9, 13, -1, 10, 7, 6, 9, 5, 12, -5, 12, -6, 9, -10, 7, -13, -1],
+    '#595578', ink)
+  path(ctx, [-10, -7, -6, -9, 0, -6, 6, -9, 10, -7, 8, -1, 4, 2, 0, 1, -4, 2, -8, -1], color)
+  path(ctx, [-8, -5, -4, -4, 0, -2, 4, -4, 8, -5, 6, -1, 0, 1, -6, -1], '#352a46')
+  rect(ctx, -5, -3, 2.3, 1.6, lit)
+  rect(ctx, 2.7, -3, 2.3, 1.6, lit)
+  diamond(ctx, 0, 5, warning ? 4 : 2.3, warning ? 3.7 : 2.1, lit)
+  line(ctx, -5, 9, 5, 9, '#bf99a4', 1.2)
 }
 
 type BossPose = {
@@ -850,7 +905,7 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
     else bellKeeper(ctx, pose)
   }
   else if (data.behavior === 'skimmer' || data.behavior === 'weave') wingedFoe(ctx, target, color, core, tick, reduced)
-  else stationaryFoe(ctx, data.id, color, core, reduced ? 0 : tick)
+  else stationaryFoe(ctx, target, color, core, tick, reduced)
   ctx.restore()
   if (boss) return
   if (data.hp > 1) {

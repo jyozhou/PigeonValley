@@ -88,11 +88,88 @@ const motifs = {
   'tide-echo': [note('chime', 69, 0, .56, .91), note('chime', 76, .26, .71, 1.08), note('harp', 76, .47, .50, .24)],
 }
 
-const melodies = {
-  title: { notes: [62, 69, 71, 66, 62, 69, 74, 76, 71, 69, 66, 64], bass: [50, 47, 43, 45], beat: .62 },
-  valley: { notes: [64, 67, 69, 71, 74, 71, 69, 67, 69, 71, 67, 64], bass: [52, 48, 55, 50], beat: .45 },
-  hollow: { notes: [57, 60, 64, 67, 64, 60, 55, 57, 62, 65, 64, 60], bass: [45, 41, 43, 40], beat: .56 },
-  tidal: { notes: [69, 76, 74, 71, 66, 69, 64, 71, 72, 76, 74, 66], bass: [45, 42, 40, 47], beat: .72, voice: 'bell' },
+// Each measure pairs chord pitches with melody entries in beats, MIDI pitch, length and optional accent.
+const scores = {
+  title: {
+    beat: .425, meter: 4,
+    lead: { voice: 'harp', gain: .59, attack: .008, tail: .16, echo: { delay: .72, gain: .23 } },
+    bass: { voice: 'horn', gain: .27, attack: .11, pattern: [[0, 0, 2.2], [2.48, 0, 1.08, .51]] },
+    backing: { voice: 'harp', gain: .29, attack: .019, pattern: [[.46, 1, 1.49], [1.22, 2, 1.7, .7], [2.85, 3, 1.15, .68]] },
+    phrases: [
+      [
+        [[50, 57, 66, 69], [[0, 74, 1.02], [1.05, 69, .63, .77], [1.82, 71, .52], [2.52, 66, 1.21, .88]]],
+        [[47, 62, 66, 69], [[.18, 74, .88], [1.38, 78, .63], [2.23, 81, .69], [3.16, 76, .82, .75]]],
+        [[43, 59, 62, 69], [[0, 74, 1.03], [1.19, 71, .72], [2.07, 67, 1.08, .86], [3.46, 69, .42, .67]]],
+        [[45, 57, 64, 73], [[0, 76, .72], [.93, 73, .78], [2.03, 71, 1.5, .69]]],
+      ],
+      [
+        [[43, 59, 62, 66], [[0, 71, .88], [1.18, 74, .67], [2.2, 79, 1.04], [3.41, 78, .55, .69]]],
+        [[42, 57, 62, 69], [[0, 76, .49, .82], [.94, 78, .94], [2.42, 69, 1.31, .83]]],
+        [[40, 55, 59, 62], [[.22, 67, .67], [1.01, 71, .69], [1.86, 74, 1.12], [3.11, 71, .62, .69]]],
+        [[45, 57, 64, 66], [[0, 73, 1.1], [1.61, 76, .82, .76], [2.81, 69, 1.44, .68]]],
+      ],
+    ],
+  },
+  valley: {
+    beat: .381, meter: 4,
+    lead: { voice: 'reed', gain: .61, attack: .043, tail: .06, echo: { delay: .67, gain: .15 } },
+    bass: { voice: 'harp', gain: .32, attack: .025, pattern: [[0, 0, 1.38], [2, 0, 1.22, .75], [3.48, 1, .5, .4]] },
+    backing: { voice: 'zither', gain: .22, attack: .012, pattern: [[.52, 1, .97], [1.5, 3, .84, .68], [2.5, 2, .84], [3.3, 3, .9, .64]] },
+    phrases: [
+      [
+        [[43, 55, 59, 62], [[0, 67, .82], [1, 71, .34, .86], [1.5, 74, .87], [2.63, 76, .45], [3.32, 74, .55, .7]]],
+        [[40, 55, 59, 62], [[.14, 71, .77], [1.13, 67, .56], [1.93, 69, 1.17], [3.39, 71, .48, .68]]],
+        [[48, 55, 60, 64], [[0, 72, .89], [1.19, 76, .62], [2.12, 74, .47, .74], [2.83, 72, .87]]],
+        [[50, 57, 62, 66], [[.12, 69, 1.16], [1.53, 66, .75], [2.7, 74, .93, .83]]],
+      ],
+      [
+        [[48, 55, 60, 64], [[0, 76, .81], [1.12, 79, .64], [1.97, 81, .69], [2.96, 79, .38, .77], [3.5, 76, .44]]],
+        [[47, 55, 62, 67], [[.16, 74, 1.43], [1.89, 71, .57], [2.68, 67, 1.19, .84]]],
+        [[45, 55, 60, 64], [[.38, 69, .62], [1.32, 72, 1.08], [2.53, 71, .53, .73], [3.28, 69, .65, .9]]],
+        [[50, 57, 62, 71], [[0, 66, .79], [1, 69, .55], [1.86, 74, 1.1], [3.16, 69, .8, .81]]],
+      ],
+    ],
+  },
+  hollow: {
+    beat: .528, meter: 3,
+    lead: { voice: 'chime', gain: .77, attack: .025, tail: .25, echo: { delay: .89, gain: .27 } },
+    bass: { voice: 'horn', gain: .29, attack: .14, pattern: [[0, 0, 2.83]] },
+    backing: { voice: 'drum', gain: .23, attack: .011, pattern: [[.48, 1, .69], [1.63, 2, .7, .51], [2.51, 1, .62, .72]] },
+    phrases: [
+      [
+        [[45, 52, 57, 60], [[0, 57, 1.4], [1.66, 60, .62], [2.58, 64, .51, .7]]],
+        [[43, 52, 55, 59], [[.1, 67, 1.12], [1.48, 64, .63], [2.47, 59, .56, .73]]],
+        [[41, 48, 53, 57], [[.34, 60, 1.46], [2.1, 65, .87]]],
+        [[40, 47, 52, 56], [[0, 64, .85, .8], [1.1, 59, .59], [2.02, 56, .85, .84]]],
+      ],
+      [
+        [[38, 45, 53, 57], [[0, 62, 1.03], [1.23, 65, .81], [2.33, 69, .88]]],
+        [[41, 48, 53, 57], [[.28, 72, 1.38], [1.88, 67, .42, .75], [2.56, 65, .59, .71]]],
+        [[40, 45, 52, 57], [[.14, 64, .72], [1.1, 60, 1.28], [2.56, 57, .63, .7]]],
+        [[40, 47, 52, 56], [[0, 59, .86], [1.09, 64, 1.28, .88], [2.46, 56, .61, .67]]],
+      ],
+    ],
+  },
+  tidal: {
+    beat: .565, meter: 3,
+    lead: { voice: 'chime', gain: .59, attack: .046, tail: .38, echo: { delay: 1.33, gain: .33 } },
+    bass: { voice: 'reed', gain: .22, attack: .2, pattern: [[0, 0, 3.14]] },
+    backing: { voice: 'harp', gain: .24, attack: .032, pattern: [[.61, 1, 1.46], [1.43, 3, 1.55, .76], [2.33, 2, 1.52, .64]] },
+    phrases: [
+      [
+        [[45, 57, 61, 64], [[.07, 69, 1.48], [1.91, 76, 1.2, .86]]],
+        [[42, 54, 57, 61], [[.15, 73, 1.05], [1.71, 69, 1.19, .73]]],
+        [[38, 54, 57, 61], [[.42, 74, 1.12], [1.96, 71, 1.01]]],
+        [[47, 54, 57, 62], [[.08, 66, 1.26], [1.62, 69, 1.61, .79]]],
+      ],
+      [
+        [[38, 54, 61, 64], [[0, 74, 1.1], [1.48, 78, 1.65], [2.83, 76, .65, .53]]],
+        [[40, 59, 61, 66], [[.22, 71, 1.57], [1.93, 73, 1.04, .81]]],
+        [[49, 56, 59, 64], [[.32, 76, 1.17], [1.79, 68, 1.16, .72]]],
+        [[40, 57, 59, 66], [[.08, 71, 1.24], [1.61, 66, 1.69, .72]]],
+      ],
+    ],
+  },
 }
 
 function wave(duration, sample) {
@@ -119,7 +196,6 @@ function wave(duration, sample) {
 
 function timbre(voice, phase, time) {
   if (voice === 'bell') return Math.sin(phase) + .32 * Math.sin(phase * 2.38) * Math.exp(-13 * time)
-  if (voice === 'wind') return Math.sin(phase + .11 * Math.sin(32 * time)) + .18 * Math.sin(phase * 3) + .024 * Math.sin(11638 * time)
   return Math.sin(phase) + .37 * Math.sin(phase * 2.008) * Math.exp(-8 * time) + .12 * Math.sin(phase * 3)
 }
 
@@ -128,8 +204,8 @@ function cueWave(id, { from, to, duration, gain, voice }) {
   return wave(duration, time => {
     const step = time / duration
     const hz = id === 'clear' ? (step < .26 ? from : step < .49 ? 659 : to) : from + (to - from) * step
-    const attack = Math.min(1, time / (voice === 'wind' ? .02 : .004))
-    const decay = (1 - step) ** (voice === 'wind' ? 1.6 : 2.2)
+    const attack = Math.min(1, time / .004)
+    const decay = (1 - step) ** 2.2
     phase += tau * hz / rate
     return gain * attack * decay * timbre(voice, phase, time)
   })
@@ -137,21 +213,28 @@ function cueWave(id, { from, to, duration, gain, voice }) {
 
 const pitch = midi => 440 * 2 ** ((midi - 69) / 12)
 
-function arrangementWave(notes) {
-  const duration = Math.max(...notes.map(note => note.time + note.length))
-  const parts = notes.map(({ voice, midi, time, length, gain, drive }) => ({
-    ...voices[voice], frequency: pitch(midi) * tau, start: time, length, level: gain * voices[voice].gain, drive,
-  }))
-  return wave(duration, time => {
-    let mix = 0
-    for (const { frequency, start, attack, decay, length, level, drive, tone } of parts) {
-      const age = time - start
+function arrangementWave(notes, loopDuration) {
+  const duration = loopDuration ?? Math.max(...notes.map(note => note.time + note.length))
+  const samples = new Float64Array(Math.round(duration * rate))
+  for (const part of notes) {
+    const { voice, midi, time: start, length, gain, drive } = part
+    const { decay, tone } = voices[voice]
+    const attack = part.attack ?? voices[voice].attack
+    const level = gain * voices[voice].gain
+    const frequency = pitch(midi) * tau
+    const first = Math.ceil(start * rate)
+    const end = Math.ceil((start + length) * rate)
+    for (let frame = first; frame < end; frame++) {
+      const age = frame / rate - start
       if (age < 0 || age >= length) continue
       const edge = Math.min(1, age / attack, (length - age) / .026)
-      mix += level * edge * Math.exp(-decay * age / length) * tone(age * frequency, age, drive)
+      // A held note or echo can carry across the end of a looping score.
+      const index = loopDuration ? frame % samples.length : frame
+      if (index >= samples.length) break
+      samples[index] += level * edge * Math.exp(-decay * age / length) * tone(age * frequency, age, drive)
     }
-    return mix
-  })
+  }
+  return wave(duration, time => samples[Math.round(time * rate)])
 }
 
 function shotWave(voice, { extra, drive, gain, harmonies }) {
@@ -161,21 +244,27 @@ function shotWave(voice, { extra, drive, gain, harmonies }) {
   return arrangementWave([note(voice, midi, 0, length, gain, drive), ...notes])
 }
 
-function motifWave({ notes, bass, beat, voice = 'pluck' }) {
-  const duration = beat * notes.length
-  const noteHz = notes.map(pitch)
-  const bassHz = bass.map(pitch)
-  return wave(duration, time => {
-    const n = Math.floor(time / beat)
-    const t = time % beat
-    const anchor = Math.floor(n / 3)
-    const lowT = time % (beat * 3)
-    const fade = Math.min(1, time / .035, (duration - time) / .065)
-    const high = timbre(voice, tau * t * noteHz[n], t) * Math.min(1, t / .013) * Math.exp(-7 * t)
-    const low = Math.sin(tau * lowT * bassHz[anchor]) * Math.min(1, lowT / .15) * Math.exp(-1.9 * lowT)
-    const echo = Math.sin(tau * (t + beat) * noteHz[(n + noteHz.length - 1) % noteHz.length]) * Math.exp(-7 * (t + beat))
-    return fade * (.108 * high + .068 * low + .053 * echo)
-  })
+function scoreWave({ phrases, meter, beat, lead, bass, backing }) {
+  const notes = []
+  const measures = phrases.flat()
+  for (const [measure, [chord, melody]] of measures.entries()) {
+    const time = measure * meter * beat
+    for (const [offset, midi, beats, accent = 1] of melody) {
+      const start = time + offset * beat
+      const length = beats * beat + lead.tail
+      const gain = lead.gain * accent
+      notes.push({ ...note(lead.voice, midi, start, length, gain), attack: lead.attack })
+      const echo = note(lead.voice, midi, start + lead.echo.delay * beat, length + .14, gain * lead.echo.gain)
+      notes.push({ ...echo, attack: Math.max(.036, lead.attack) })
+    }
+    for (const layer of [bass, backing]) {
+      for (const [offset, chordTone, beats, accent = 1] of layer.pattern) {
+        const part = note(layer.voice, chord[chordTone], time + offset * beat, beats * beat, layer.gain * accent)
+        notes.push({ ...part, attack: layer.attack })
+      }
+    }
+  }
+  return arrangementWave(notes, measures.length * meter * beat)
 }
 
 export async function writeSounds(path) {
@@ -185,6 +274,6 @@ export async function writeSounds(path) {
     ...Object.keys(voices).flatMap(voice => shotTiers.map((tier, index) =>
       writeFile(`${path}/shot-${voice}-${index}.wav`, shotWave(voice, tier)))),
     ...Object.entries(motifs).map(([id, notes]) => writeFile(path + '/' + id + '.wav', arrangementWave(notes))),
-    ...Object.entries(melodies).map(([id, melody]) => writeFile(path + '/music-' + id + '.wav', motifWave(melody))),
+    ...Object.entries(scores).map(([id, score]) => writeFile(path + '/music-' + id + '.wav', scoreWave(score))),
   ])
 }
