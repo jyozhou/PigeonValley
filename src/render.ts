@@ -2391,14 +2391,16 @@ export class Renderer {
     if (!battle || battle.tick <= this.renderedTick) return
     for (const event of battle.visuals) {
       if (event.tick <= this.renderedTick || event.kind === 'windup') continue
-      if (event.amount) {
-        const recent = this.effects.find(effect => effect.kind === 'hit' && effect.subject === event.subject &&
-          effect.amount && now - effect.began < 115)
-        if (recent) {
-          recent.amount! += event.amount
-          if (!recent.critical || event.critical) recent.color = event.color
-          recent.critical ||= event.critical
-          continue
+      if (event.kind === 'hit' && event.amount && event.subject !== undefined) {
+        const previous = this.effects.find(effect => effect.kind === 'hit' && effect.subject === event.subject && effect.amount)
+        if (previous?.amount) {
+          if (now - previous.began < 115) {
+            previous.amount += event.amount
+            if (!previous.critical || event.critical) previous.color = event.color
+            previous.critical ||= event.critical
+            continue
+          }
+          previous.amount = undefined
         }
       }
       const duration = event.amount ? 560 : event.end ? 145 : event.kind === 'element' ? 315 :
