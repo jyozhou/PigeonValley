@@ -236,7 +236,8 @@ export class Battle {
         visible = !obstructed
       }
     }
-    return { angle: best ? angleTo(this.player, best) : this.player.face, hasTarget: best !== undefined, near: visible && bestScore <= 90 }
+    return { angle: best ? angleTo(this.player, best) : this.player.face, target: best, visible,
+      hasTarget: best !== undefined, near: visible && bestScore <= 90 }
   }
 
   get isAiming() { return this.activeAim !== undefined }
@@ -246,7 +247,8 @@ export class Battle {
   }
   get stompProtected() { return this.tick < this.stompUntil }
   get aimAngle() { return this.activeAim?.angle }
-  get aim() { return this.aimAngle ?? this.findTarget(4).angle }
+  get automaticAim() { return this.findTarget(4) }
+  get aim() { return this.aimAngle ?? this.automaticAim.angle }
   get charge() { return clamp((this.activeAim?.heldMs ?? 0) / this.stats.chargeTimes[this.maxCharge - 1], 0, 1) }
   get chargeLevel() { return this.chargeLevelAt(this.activeAim?.heldMs ?? 0) }
   get nextChargeProgress() {

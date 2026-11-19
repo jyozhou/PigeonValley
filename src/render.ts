@@ -1325,7 +1325,9 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   }
   for (const bullet of battle.bullets) if (!bullet.hostile) projectile(ctx, bullet, reduced)
   hitEffects(ctx, effects, now, reduced)
-  const face = battle.isAiming ? battle.aim : player.face
+  const manualAim = battle.aimAngle
+  const automatic = battle.isAiming && manualAim === undefined ? battle.automaticAim : undefined
+  const face = manualAim ?? automatic?.angle ?? player.face
   if (battle.isAiming) {
     const level = battle.chargeLevel, stages = battle.maxCharge
     const recovery = battle.chargeRecovery
@@ -1334,10 +1336,34 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     const aimColor = recovery > 0 ? '#b4b4c5' : full ? gold : level > 0 ? battle.stats.charge.color : mint
     const unitX = Math.cos(face)
     const unitY = Math.sin(face)
-    const marker = 34 + battle.charge * 27
     const radius = full ? 23 : level > 0 ? 20 : 18
-    line(ctx, player.x + 19 * unitX, player.y + 19 * unitY, player.x + marker * unitX, player.y + marker * unitY, aimColor, 1.5)
-    diamond(ctx, player.x + marker * unitX, player.y + marker * unitY, full ? 4 : 3, full ? 4 : 3, aimColor, '#203445')
+    if (manualAim !== undefined) {
+      ctx.save()
+      ctx.translate(player.x - unitX * 32, player.y - unitY * 32)
+      ctx.rotate(face + Math.PI)
+      path(ctx, [-8, -6, -1, 0, -8, 6, -4, 6, 3, 0, -4, -6], '#a1dcce9e')
+      path(ctx, [2, -5, 8, 0, 2, 5, 5, 5, 11, 0, 5, -5], '#d0efe1')
+      ctx.restore()
+    }
+    if (battle.stats.charge.mode !== 'guard' && (level > 0 || automatic?.target)) {
+      const marker = 31 + battle.charge * 27
+      const color = automatic?.target && !automatic.visible ? '#a7b3c59c' : level === 0 ? '#add98abb' : aimColor
+      line(ctx, player.x + 19 * unitX, player.y + 19 * unitY, player.x + marker * unitX, player.y + marker * unitY, color, level === 0 ? .95 : 1.5)
+      if (level) diamond(ctx, player.x + marker * unitX, player.y + marker * unitY, full ? 4 : 3, full ? 4 : 3, color, '#203445')
+      if (automatic?.target) {
+        const { x, y, data } = automatic.target
+        const reach = data.radius + 6
+        ctx.beginPath()
+        for (let corner = 0; corner < 4; corner++) {
+          const heading = (corner + .25) * Math.PI / 2
+          ctx.moveTo(x + Math.cos(heading) * reach, y + Math.sin(heading) * reach)
+          ctx.arc(x, y, reach, heading, heading + .48)
+        }
+        ctx.lineWidth = 1.35
+        ctx.strokeStyle = color
+        ctx.stroke()
+      }
+    }
     const rim = recovery > 0 ? '#9395ae8e' : full ? '#f7d38dcd' : '#9fd9d574'
     ring(ctx, player.x, player.y, radius, rim, full && recovery === 0 ? 1.9 : .9)
     if (next > 0) {
