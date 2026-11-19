@@ -341,11 +341,18 @@ export interface BirdPose {
   diving?: boolean
 }
 
-export function drawBird(ctx: Context, x: number, y: number, scale: number, { pose, frame, facing, voice, wind, diving }: BirdPose) {
+function appearance({ pose, frame, facing, voice, wind, diving }: BirdPose) {
   const sequence = frames[pose]
   const loop = pose === 'idle' || pose === 'lift' || pose === 'glide' || pose === 'fall' || pose === 'hover' || pose === 'charge'
-  const [wing, leg, lean, dip, hand] = sequence[loop ? frame % sequence.length : Math.min(frame, sequence.length - 1)]
-  const mirror = Math.cos(facing) < 0 ? -1 : 1
+  const index = loop ? frame % sequence.length : Math.min(frame, sequence.length - 1)
+  return { index, parts: sequence[index], mirror: Math.cos(facing) < 0 ? -1 : 1, diving,
+    blink: pose === 'hurt' || (pose === 'idle' && frame % 43 > 40), focused: pose === 'charge' || pose === 'release',
+    pitch: pose === 'shot' || pose === 'release' || pose === 'charge' ? Math.round(Math.sin(facing) * 3) : 0,
+    instrument: pose === 'hurt' ? undefined : voice ?? (wind ? 'reed' : 'harp') }
+}
+
+function paintBird(ctx: Context, x: number, y: number, scale: number, view: ReturnType<typeof appearance>) {
+  const { parts: [wing, leg, lean, dip, hand], mirror, blink, focused, instrument, pitch, diving } = view
   const left = Math.round(x)
   const top = Math.round(y)
   const draw = (sprite: Paint[], dx: number, dy: number) =>
@@ -358,12 +365,9 @@ export function drawBird(ctx: Context, x: number, y: number, scale: number, { po
   draw(coat, -8 + lean, -11 + dip)
   draw(head, -13 + lean, -30 + dip)
   draw(collar, -5 + lean, -8 + dip)
-  const blink = pose === 'hurt' || (pose === 'idle' && frame % 43 > 40)
-  const focused = pose === 'charge' || pose === 'release'
   draw(blink ? shutEyes : focused ? aimEyes : eyes, 2 + lean, -15 + dip)
-  if (pose !== 'hurt') {
-    const pitch = pose === 'shot' || pose === 'release' || pose === 'charge' ? Math.round(Math.sin(facing) * 3) : 0
-    const [sprite, dx, dy, grip] = instruments[voice ?? (wind ? 'reed' : 'harp')]
+  if (instrument) {
+    const [sprite, dx, dy, grip] = instruments[instrument]
     draw(sprite, lean + hand + dx, dip + pitch + dy)
     draw(hand > 2 ? armExtend : armClose, lean + hand, -9 + dip + pitch + grip)
   }
@@ -371,5 +375,50 @@ export function drawBird(ctx: Context, x: number, y: number, scale: number, { po
     ctx.fillStyle = palette.g
     ctx.fillRect(left - 6 * scale, top + 13 * scale, 12 * scale, scale)
     ctx.fillRect(left - 3 * scale, top + 15 * scale, 6 * scale, scale)
+  }
+}
+
+export function drawBird(ctx: Context, x: number, y: number, scale: number, pose: BirdPose) {
+  paintBird(ctx, x, y, scale, appearance(pose))
+}
+
+type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
+
+export function makeBirdPainter(makeLayer?: () => Layer): typeof drawBird {
+  if (!makeLayer) return drawBird
+  const columns = 8, rows = 8, width = 64, height = 56
+  const anchorX = 32, anchorY = 36
+  const slots = new Map<string, number>()
+  const occupants: string[] = []
+  let next = 0
+  let canvas: Layer | undefined
+  let ink: Context | null = null
+  return (ctx, x, y, scale, pose) => {
+    const view = appearance(pose)
+    if (!canvas) {
+      canvas = makeLayer()
+      canvas.width = columns * width
+      canvas.height = rows * height
+      ink = canvas.getContext('2d')
+    }
+    if (!ink) {
+      paintBird(ctx, x, y, scale, view)
+      return
+    }
+    const key = `${pose.pose}/${view.index}/${view.mirror}/${Number(view.blink)}/${view.pitch}/${view.instrument}/${Number(!!view.diving)}`
+    const saved = slots.get(key)
+    const slot = saved ?? next
+    const left = slot % columns * width, top = Math.floor(slot / columns) * height
+    if (saved === undefined) {
+      const previous = occupants[slot]
+      if (previous !== undefined) slots.delete(previous)
+      slots.set(key, slot)
+      occupants[slot] = key
+      next = (next + 1) % (columns * rows)
+      ink.clearRect(left, top, width, height)
+      paintBird(ink, left + anchorX, top + anchorY, 1, view)
+    }
+    ctx.drawImage(canvas as unknown as CanvasImageSource, left, top, width, height,
+      Math.round(x) - anchorX * scale, Math.round(y) - anchorY * scale, width * scale, height * scale)
   }
 }

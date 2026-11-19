@@ -16,7 +16,7 @@ import { affixById, elementArt, elements, type Element } from './gear-effects.ts
 import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, slotLabels } from './loot.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
-import { drawBird, type BirdPose } from './pixel-art.ts'
+import { drawBird, makeBirdPainter, type BirdPose } from './pixel-art.ts'
 import type { RoomCard } from './room-cards.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
@@ -1388,7 +1388,7 @@ function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect,
 }
 
 function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect, animation: PlayerAnimation,
-    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork) {
+    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: typeof drawBird) {
   const { player } = battle
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
@@ -1535,7 +1535,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     }
     const start = oneShot && cue ? cue.began : animation.since
     const frame = reduced ? 0 : Math.floor(Math.max(0, now - start) / (oneShot ? 38 : 72))
-    drawBird(ctx, player.x, player.y, .87, { pose, frame, diving: battle.isDiving, facing: face,
+    playerPainter(ctx, player.x, player.y, .87, { pose, frame, diving: battle.isDiving, facing: face,
       voice: battle.stats[battle.isAiming || pose === 'release' ? 'charge' : 'tap'].voice })
     ctx.globalAlpha = 1
     if (battle.stompProtected) ring(ctx, player.x, player.y, 21, '#ffe39d9e')
@@ -2280,9 +2280,12 @@ export class Renderer {
   private readonly artwork = new Map<ArtKey, Artwork>()
   private readonly requestedArt = new Set<ArtKey>()
   private scenery?: { room: Battle['room']; art: RoomArtwork }
+  private readonly playerPainter: typeof drawBird
 
   constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
-      private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {}
+      private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {
+    this.playerPainter = makeBirdPainter(makeLayer)
+  }
 
   resize({ width, height, ratio, safe, hudTop }: Viewport) {
     this.width = width
@@ -2345,7 +2348,7 @@ export class Renderer {
     const trainingArt = game.scene === 'practice' ? game.practiceRooms.map(arena => this.bossPortrait(arena.id)) : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
     if (battle) combat(ctx, game, battle, this.camera, view, this.animation, this.effects, now,
-      enclosed, this.roomArtwork(battle, enclosed))
+      enclosed, this.roomArtwork(battle, enclosed), this.playerPainter)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
       overlay(ctx, game, view, illustratedEnding, portrait, boss)
