@@ -1702,7 +1702,9 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
   line(ctx, x + 12, y + 52, x + w - 12, y + 52, '#6f82978c')
   gear.attributes.forEach((value, index) => text(ctx, value, x + 12, y + 64 + index * 14, 11, accent, 'left', false, w - 24))
   const detailY = y + 64 + gear.attributes.length * 14
-  gearText(ctx, gear.detail, x + 12, detailY, w - 24, ink, gear.attributes.length ? 2 : 4)
+  const detailBottom = y + h - (gear.affixes.length ? 42 : 13)
+  const detailLines = Math.min(5, Math.max(1, 1 + Math.floor((detailBottom - detailY) / 13)))
+  gearText(ctx, gear.detail, x + 12, detailY, w - 24, ink, detailLines)
   gear.affixes.forEach((value, index) => {
     const row = y + h - 25 + index * 15
     const color = changed?.[index] ? candidate ? gained : threat : gold

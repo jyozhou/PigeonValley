@@ -1,5 +1,5 @@
-import { CHARGE_STAGES, FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
-import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, solidTerrain, STARTER_LOADOUT,
+import { FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
+import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, STARTER_LOADOUT,
   type AttackKind, type Instrument, type Loadout, type Room, type Shot } from './content.ts'
 import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
@@ -591,10 +591,8 @@ export class Battle {
     }
     const critical = this.criticalReady(ammoBefore) || (this.stats.critChance > 0 && this.roll() < this.stats.critChance)
     if (this.criticalNotes > 0) this.criticalNotes--
-    const bonus = charged ? CHARGE_STAGES[Math.min(level, CHARGE_STAGES.length) - 1].bonusDamage + Math.floor(Math.max(0, level - 3) / 2) : 0
-    const extra = charged ? (this.stats.charge.notesPerTier ?? 0) * (level - 1) : 0
-    const shot = { ...base, count: Math.min(24, base.count + extra),
-      damage: (base.damage + bonus) * (critical ? this.stats.critPower : 1) }
+    const { count, damage } = shotOutput(base, level, this.stats.charge.notesPerTier)
+    const shot = { ...base, count, damage: damage * (critical ? this.stats.critPower : 1) }
     const wind = family === '管乐'
     const form = wind ? 'pipe' : family === '击乐' ? 'chime' : 'pluck'
     const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical, form } as const

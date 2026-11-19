@@ -1,7 +1,7 @@
 import { expeditionGearIds } from './armory-additions.ts'
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { feel, TICK_MS } from './config.ts'
-import { accessories, chargeAttacks, chargeById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
+import { accessories, chargeAttacks, chargeById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
 import { affixById, affixes, elementArt } from './gear-effects.ts'
 import { randomSource } from './math.ts'
 import { EXPEDITION_LAYOUT } from './room-cards.ts'
@@ -72,6 +72,7 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
     stats.accessory.critical && critical[stats.accessory.critical],
     stats.accessory.trait === 'near-note' && '近敌点射增伤', stats.accessory.trait === 'turn-chime' && '转向后蓄射贯穿',
     stats.charge.mode === 'ring' && '蓄射环射', stats.charge.mode === 'orbit' && '蓄射环绕',
+    stats.charge.notesPerTier && `满蓄最多 ${shotOutput(stats.charge.shot, stats.chargeTimes.length, stats.charge.notesPerTier).count} 枚音弹`,
     stats.tap.shot.splash && `点射震击 ${decimal(stats.tap.shot.damage * stats.tap.shot.splash.scale)}`,
     stats.tap.shot.mirrorCurve && '点射双弧', stats.tap.shot.spread === 360 && '点射环射',
     stats.charge.shot.splash && `蓄射震击 ${decimal(stats.charge.shot.damage * stats.charge.shot.splash.scale)}`,

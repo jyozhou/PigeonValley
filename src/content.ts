@@ -89,6 +89,12 @@ export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost
 export interface ChargeAttack extends Gear {
   shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
 }
+
+export function shotOutput(shot: Shot, level: number, notesPerTier = 0) {
+  const stages = CHARGE_STAGES.length
+  const bonus = level ? CHARGE_STAGES[Math.min(level, stages) - 1].bonusDamage + Math.floor(Math.max(0, level - stages) / 2) : 0
+  return { count: Math.min(24, shot.count + notesPerTier * Math.max(0, level - 1)), damage: shot.damage + bonus }
+}
 export interface Accessory extends Gear {
   ammo: number
   reloadScale: number
