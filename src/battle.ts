@@ -732,14 +732,15 @@ export class Battle {
       target.firePlan = { telegraph, notes, next: 0 }
       target.telegraph = telegraph
       this.show('windup', target, { direction: angle, hostile: true })
-      this.sounds.push('warning')
+      this.sounds.push(kind === 'sweep' ? 'warn-sweep' : kind === 'rails' ?
+        target.data.id === 'tide-owl' ? 'warn-tide' : 'warn-forge' : 'warning')
     }
     const plan = target.firePlan
     if (!plan) return false
     if (this.tick < plan.telegraph.endsAt) return true
     while (plan.next < plan.notes.length && this.tick >= plan.telegraph.endsAt + plan.notes[plan.next].delay) {
       const { origin, heading, wave } = plan.notes[plan.next++]
-      if (wave === 1 && plan.notes[plan.next - 2]?.wave === 0) this.sounds.push('warning')
+      if (wave === 1 && plan.notes[plan.next - 2]?.wave === 0) this.sounds.push('warn-reply')
       if (plan.next === 1 || shot.gap > 0 || extendedWarning) {
         this.show('fire', origin, { direction: heading, hostile: true, color: '#ff927f' })
       }

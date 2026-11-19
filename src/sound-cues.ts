@@ -1,7 +1,8 @@
 export const shotVoices = ['harp', 'zither', 'reed', 'horn', 'chime', 'drum'] as const
 export const shotStrengths = [0, 1, 2, 3] as const
 export const effectCues = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-ready', 'guard', 'stomp', 'boss-phase',
-  'hit', 'hurt', 'clear', 'dry', 'warning', 'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming'] as const
+  'hit', 'hurt', 'clear', 'dry', 'warning', 'warn-sweep', 'warn-forge', 'warn-tide', 'warn-reply',
+  'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming'] as const
 export const musicCues = ['title', 'valley', 'hollow', 'tidal'] as const
 
 export type ShotVoice = typeof shotVoices[number]

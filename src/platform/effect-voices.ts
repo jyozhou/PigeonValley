@@ -19,7 +19,8 @@ const HIT_INTERVAL_MS = 55
 const START_GRACE_MS = 45
 const FALLBACK_LENGTH_MS = 900
 
-function priorityFor(id: string) {
+function priorityFor(id: Sound) {
+  if (id.startsWith('warn-')) return 2
   switch (id) {
     case 'hit': return 0
     case 'warning':
