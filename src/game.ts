@@ -62,8 +62,8 @@ function gearReadKey(id: string, offer: GearDrop['offer']) {
   return `${id}/${offer.slot}/${offer.id}/${offer.affixes?.join(',') ?? ''}`
 }
 
-function runBase({ seed, room, campaign, depth, layout, hp, maxHp, loadout, coins, expedition }: Run): RunBase {
-  return { seed, room, campaign, depth, layout, hp, maxHp, loadout, coins, expedition }
+function runBase({ seed, room, campaign, depth, layout, trail, hp, maxHp, loadout, coins, expedition }: Run): RunBase {
+  return { seed, room, campaign, depth, layout, ...(trail ? { trail } : {}), hp, maxHp, loadout, coins, expedition }
 }
 
 const propLabel = { chest: '打开宝箱', portal: '启动传送门', shop: '进入商店', echo: '聆听回声' }
@@ -96,7 +96,17 @@ export class Game {
   private roomCoinRemainder = 50
   notice?: string
   debug = false
-  ending?: { result: 'win' | 'loss'; seed: number; depth: number; campaign: Campaign; feathers: number; challenge: boolean }
+  ending?: {
+    result: 'win' | 'loss'
+    seed: number
+    depth: number
+    campaign: Campaign
+    layout?: RunBase['layout']
+    trail: readonly string[]
+    loadout: Readonly<Pick<Loadout, GearSlot>>
+    feathers: number
+    challenge: boolean
+  }
   rewardSelection = 0
   lootScroll = 0
   equipmentSlot: GearSlot = 'tap'
@@ -368,8 +378,14 @@ export class Game {
         }), button('返回房间', 509, () => this.returnToRoom())]
       case 'story':
         return [button('合上记事', 444, () => this.returnToRoom(), undefined, true)]
-      case 'ending':
-        return [button('再次挑战', 369, () => this.start(this.ending?.challenge), undefined, true), button('返回标题', 428, () => this.open('title'))]
+      case 'ending': {
+        const { ending } = this
+        if (!ending) return [button('返回标题', 548, () => this.open('title'))]
+        const replay = ending.campaign === SHOWCASE_CAMPAIGN && ending.layout === ROOM_LAYOUT ? '重玩此种子' : '用此种子开局'
+        return [button('再次挑战', 492, () => this.start(ending.challenge), undefined, true),
+          halfButton(replay, 548, 0, () => this.start(ending.challenge, ending.seed)),
+          halfButton('返回标题', 548, 1, () => this.open('title'))]
+      }
       case 'settings': {
         const { music, effects, reducedMotion, leftHanded } = this.settings
         const on = (active: boolean) => active ? '开启' : '关闭'
@@ -686,10 +702,11 @@ export class Game {
     this.open('training')
   }
 
-  start(challenge = false) {
+  start(challenge = false, replaySeed?: number) {
     if (this.error || this.run || challenge && !this.journal.data.profile.wins) return
     const maxHp = challenge ? 1 : MAX_HP + this.journal.data.profile.lifeBonus
-    const run: Run = { room: 'gate', campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT, seed: this.seed() >>> 0,
+    const run: Run = { room: 'gate', campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT,
+      seed: (replaySeed ?? this.seed()) >>> 0,
       hp: maxHp, maxHp, loadout: { ...STARTER_LOADOUT }, coins: 0, phase: 'battle', expedition: { energy: travel.maxEnergy, sealed: false } }
     this.save({ ...this.journal.data, run }, () => this.resume())
   }
@@ -799,10 +816,12 @@ export class Game {
       base.expedition = { energy: short ? this.fieldEnergy : this.fieldEnergy - this.portalCost, sealed: short }
     } else if (run.campaign === SHOWCASE_CAMPAIGN) base.expedition = { energy: travel.maxEnergy, sealed: false }
     const depth = run.depth + 1
+    const trail = [...(run.trail ?? [run.room]), id]
     const profile = this.journal.data.profile
     const bosses = roomById(id)?.kind === 'boss' && !profile.bosses.includes(id) ? [...profile.bosses, id] : profile.bosses
     this.save({ profile: { ...profile, bosses, bestDepth: Math.max(profile.bestDepth, depth + 1) },
-      run: { ...base, ...(run.campaign === SHOWCASE_CAMPAIGN ? { layout: nextRoomLayout(run.layout) } : {}), depth, room: id, phase: 'battle' } }, () => {
+      run: { ...base, ...(run.campaign === SHOWCASE_CAMPAIGN ? { layout: nextRoomLayout(run.layout) } : {}),
+        depth, room: id, trail, phase: 'battle' } }, () => {
       this.resume()
       this.playEffect('portal')
     })
@@ -822,8 +841,11 @@ export class Game {
         if (challenge) profile.challengeWins++
       } else profile.losses++
       this.save({ profile, run: null }, () => {
-        this.ending = { result, seed: run.seed, depth: run.depth, campaign: run.campaign, feathers, challenge }
+        const { tap, charge, accessory } = battle.loadout
+        this.ending = { result, seed: run.seed, depth: run.depth, campaign: run.campaign, layout: run.layout,
+          trail: run.trail ?? [run.room], loadout: { tap, charge, accessory }, feathers, challenge }
         this.open('ending')
+        if (result === 'win' && run.campaign !== 'prototype') this.playEffect('homecoming')
       })
       return
     }

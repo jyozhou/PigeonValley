@@ -86,6 +86,8 @@ const motifs = {
   portal: [note('horn', 57, 0, .196, .60), note('harp', 69, .051, .180, .64), note('chime', 76, .104, .202, .84)],
   'boss-phase': [note('drum', 45, 0, .232, .94), note('horn', 50, .052, .235, .96, .73), note('horn', 57, .134, .187, .56, .89)],
   'tide-echo': [note('chime', 69, 0, .56, .91), note('chime', 76, .26, .71, 1.08), note('harp', 76, .47, .50, .24)],
+  homecoming: [note('harp', 62, 0, .54, .74), note('harp', 69, .11, .51, .81), note('reed', 74, .24, .71, .76),
+    note('chime', 78, .47, .71, .76), note('harp', 86, .59, .66, .61)],
 }
 
 // Each measure pairs chord pitches with melody entries in beats, MIDI pitch, length and optional accent.

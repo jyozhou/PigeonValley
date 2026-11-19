@@ -1,4 +1,5 @@
 import alingPortrait from '../art/aling-display.png'
+import homecomingArt from '../art/homecoming.jpg'
 import starKilnArt from '../art/star-kiln.jpg'
 import tideCourtArt from '../art/tide-court.jpg'
 import windValleyArt from '../art/wind-valley.jpg'
@@ -29,10 +30,10 @@ export interface Viewport {
 type Context = CanvasRenderingContext2D
 type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
 type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
-type Backdrop = 'title' | 'valley' | 'hollow' | 'tidal'
+type Backdrop = 'title' | 'valley' | 'hollow' | 'tidal' | 'dawn'
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
-const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, aling: alingPortrait }
+const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 type PlayerAnimation = { pose?: BirdPose['pose']; since: number }
@@ -128,6 +129,7 @@ const environment = {
   valley: ['#162839', '#294a55', '#57706d', '#233448', '#2d5360', '#254552', '#1e3443', '#80a498'],
   hollow: ['#181321', '#302238', '#5a333e', '#271c2a', '#503b5d', '#432e50', '#2b263e', '#d29b87'],
   tidal: ['#0c182b', '#273e53', '#3c6270', '#1c3148', '#40586a', '#2b495a', '#142436', '#b4ddd3'],
+  dawn: ['#465678', '#d3a290', '#bf9291', '#40516a', '#6e7b8d', '#3f5a71', '#22384e', '#ffedb4'],
 }
 
 function valleyLandmarks(ctx: Context) {
@@ -1724,8 +1726,16 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
     text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
 }
 
-function overlay(ctx: Context, game: Game, view: Rect, portrait?: Artwork) {
-  rect(ctx, view.x, view.y, view.w, view.h, '#101a2bd9')
+function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, portrait?: Artwork) {
+  if (illustratedEnding) {
+    const top = view.y + view.h * .37
+    const shade = ctx.createLinearGradient(0, top, 0, view.y + view.h)
+    shade.addColorStop(0, '#141e3500')
+    shade.addColorStop(.63, '#14213991')
+    shade.addColorStop(1, '#111b33dc')
+    ctx.fillStyle = shade
+    ctx.fillRect(view.x, top, view.w, view.y + view.h - top)
+  } else rect(ctx, view.x, view.y, view.w, view.h, '#101a2bd9')
   const run = game.run
   if (game.error) {
     plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
@@ -1753,19 +1763,24 @@ function overlay(ctx: Context, game: Game, view: Rect, portrait?: Artwork) {
     header(ctx, '谷中记事', 253)
     game.storyLines.forEach((line, i) => text(ctx, line, 180, 300 + i * 33, 13, i === 0 ? gold : ink, 'center', false, 278))
   } else if (game.scene === 'ending') {
-    plate(ctx, 25, 193, 310, 342, surface, stroke, 8)
-    const won = game.ending?.result === 'win'
-    const full = won && game.ending?.campaign !== 'prototype'
-    header(ctx, full ? '归音' : won ? '风门之外' : '挑战结束', 240,
-      full ? '阿翎敲响风钟。候鸟循着声音翻过山脊。' : won ? '钟声渐远，通往谷底的风门敞开了。' : '回到风门，开始下一次挑战。')
-    if (full) text(ctx, '星窑亮起，最后一只掉队的鸟也找到了方向。', 180, 294, 12, ink, 'center', false, 277)
-    if (game.ending) {
-      const y = full ? 322 : 308
-      text(ctx, '种子 ' + game.ending.seed + '　·　回声 +' + game.ending.feathers, 180, y, 12, muted, 'center')
-      const depth = '到达第 ' + (game.ending.depth + 1) + ' 间'
-      text(ctx, game.ending.challenge ? '单生命挑战　·　' + depth : depth, 180, y + 20, 12, mint, 'center')
+    const { ending } = game
+    const won = ending?.result === 'win'
+    plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
+    header(ctx, illustratedEnding ? '归音' : won ? '风门之外' : '挑战结束', 336,
+      illustratedEnding ? '阿翎敲响风钟，候鸟循声翻过山脊。' : won ? '通往谷底的风门敞开了。' : undefined)
+    if (ending) {
+      const progress = ending.challenge ? '单生命 · ' : ''
+      const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
+      text(ctx, `种子 ${ending.seed} · ${reached} · 回声 +${ending.feathers}`, 180, 395, 12, won ? gold : mint, 'center', false, 275)
+      const names = ending.trail.map(id => roomById(id)?.name ?? id)
+      const split = names.length > 4 ? Math.ceil(names.length / 2) : names.length
+      const route = [names.slice(0, split), names.slice(split)]
+      for (const [index, rooms] of route.entries()) if (rooms.length) {
+        text(ctx, rooms.join(' › '), 180, 422 + index * 17, 11, ink, 'center', false, 273)
+      }
+      const kit = (['tap', 'charge', 'accessory'] as const).map(slot => equipment(slot, ending.loadout[slot])?.name)
+      text(ctx, kit.filter(Boolean).join(' · '), 180, 468, 11, '#add5ce', 'center', false, 275)
     }
-    feather(ctx, 173, full ? 365 : 354, 9, won ? gold : muted)
   } else if (game.scene === 'settings') {
     plate(ctx, 25, 128, 310, 503, surface, stroke, 8)
     const { wins, losses, bestDepth, tideEcho } = game.journal.data.profile
@@ -2018,16 +2033,22 @@ export class Renderer {
     const now = Date.now()
     const scale = this.ratio * this.scale
     const view = this.viewport.screen
-    const room = game.battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
-    const key = room?.region === 'hollow' || room?.region === 'tidal' ? room.region : room ? 'valley' : 'title'
-    if (game.battle) this.follow(game.battle, game.battle !== this.previousBattle)
+    const illustratedEnding = game.scene === 'ending' && game.ending?.result === 'win' && game.ending.campaign !== 'prototype'
+    const battle = illustratedEnding ? undefined : game.battle
+    const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
+    const key = illustratedEnding ? 'dawn' : room?.region === 'hollow' || room?.region === 'tidal' ? room.region : room ? 'valley' : 'title'
+    if (battle) this.follow(battle, battle !== this.previousBattle)
     else this.scenery = undefined
-    const cover = Math.max(this.width / WIDTH, this.height / HEIGHT)
+    const cover = illustratedEnding ? this.height / HEIGHT : Math.max(this.width / WIDTH, this.height / HEIGHT)
+    if (illustratedEnding && cover * WIDTH < this.width) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      rect(ctx, 0, 0, this.canvas.width, this.canvas.height, '#203149')
+    }
     ctx.setTransform(this.ratio * cover, 0, 0, this.ratio * cover,
       this.ratio * (this.width - WIDTH * cover) / 2, this.ratio * (this.height - HEIGHT * cover) / 2)
     ctx.imageSmoothingEnabled = false
-    if (game.battle && !game.settings.reducedMotion) {
-      const { x, y, w, h } = game.battle.bounds
+    if (battle && !game.settings.reducedMotion) {
+      const { x, y, w, h } = battle.bounds
       const dx = (this.camera.x + view.w / (2 * COMBAT_ZOOM) - x) / w - .5
       const dy = (this.camera.y + view.h / (2 * COMBAT_ZOOM) - y) / h - .5
       ctx.save()
@@ -2038,15 +2059,15 @@ export class Renderer {
       ctx.restore()
     } else this.backdrop(key)
     ctx.setTransform(scale, 0, 0, scale, this.ratio * this.left, this.ratio * this.top)
-    this.updateEffects(game.battle, now)
+    this.updateEffects(battle, now)
     const onTitle = game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice'
     const portrait = (onTitle || game.scene === 'equipment') ? this.image('aling') : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
-    if (game.battle) combat(ctx, game, game.battle, this.camera, view, this.animation, this.effects, now,
-      enclosed, this.roomArtwork(game.battle, enclosed))
+    if (battle) combat(ctx, game, battle, this.camera, view, this.animation, this.effects, now,
+      enclosed, this.roomArtwork(battle, enclosed))
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
-      overlay(ctx, game, view, portrait)
+      overlay(ctx, game, view, illustratedEnding, portrait)
     controls(ctx, game)
     const transition = game.settings.reducedMotion ? 0 : game.transition
     if (transition) {

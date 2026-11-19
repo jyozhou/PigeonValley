@@ -37,6 +37,7 @@ export interface RunBase {
   campaign: Campaign
   depth: number
   layout?: RoomLayout
+  trail?: readonly string[]
   hp: number
   maxHp: number
   loadout: Loadout
@@ -96,7 +97,7 @@ function validField(value: unknown, bounds: Rect, contour?: readonly Rect[]) {
 function validRun(value: unknown): value is Run | null {
   if (value === null) return true
   if (!object(value)) return false
-  const { seed, room, campaign, depth, hp, maxHp, coins, loadout, phase, choices, offers, tuned } = value
+  const { seed, room, campaign, depth, trail, hp, maxHp, coins, loadout, phase, choices, offers, tuned } = value
   if (!count(seed) || seed > 0xffffffff || !count(hp) || !count(maxHp) || hp < 1 || hp > maxHp ||
       maxHp > MAX_HP + MAX_LIFE_BONUS || maxHp !== 1 && maxHp < MAX_HP || !count(coins) || coins > PURSE_LIMIT ||
       !count(depth) || !isCampaign(campaign) || typeof room !== 'string' || !object(loadout) ||
@@ -109,6 +110,8 @@ function validRun(value: unknown): value is Run | null {
   if (layout !== undefined && (!isRoomLayout(layout) || campaign !== SHOWCASE_CAMPAIGN)) return false
   const position = { seed, campaign, depth, room, layout }
   if (!hasRoomAt(position, room)) return false
+  if (trail !== undefined && (!Array.isArray(trail) || trail.length < 1 || trail.length > depth + 1 || trail.at(-1) !== room ||
+      !trail.every((id, index) => typeof id === 'string' && hasRoomAt({ ...position, depth: depth + 1 - trail.length + index }, id)))) return false
   const expedition = value.expedition
   if (expedition !== undefined && (!object(expedition) || campaign !== SHOWCASE_CAMPAIGN ||
       !count(expedition.energy) || expedition.energy > 100 || typeof expedition.sealed !== 'boolean')) return false
