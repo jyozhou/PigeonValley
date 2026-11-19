@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { effectCues, musicCues, shotStrengths, shotVoices } from '../src/sound-cues.ts'
 
 const rate = 16000
@@ -289,4 +290,9 @@ export async function writeSounds(path) {
   if (expected.size) throw new Error('Missing sound assets ' + [...expected].join(', '))
   await mkdir(path, { recursive: true })
   await Promise.all(clips.map(([id, generate]) => writeFile(`${path}/${id}.wav`, generate())))
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (!process.argv[2]) throw new Error('Expected a sound output directory')
+  await writeSounds(process.argv[2])
 }

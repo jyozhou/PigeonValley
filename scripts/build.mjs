@@ -1,5 +1,9 @@
 import { build, context } from 'esbuild'
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
@@ -14,7 +18,7 @@ validateCampaigns()
 
 async function prepare(name, out = `dist/${name}`) {
   await mkdir(out, { recursive: true })
-  await writeSounds(out + '/sound')
+  if (!serve) await writeSounds(out + '/sound')
 
   const options = {
     bundle: true,
@@ -48,10 +52,37 @@ async function prepare(name, out = `dist/${name}`) {
   }
 }
 
+function previewSounds(out) {
+  const generator = resolve('scripts/sounds.mjs')
+  const watchFiles = [generator, resolve('src/sound-cues.ts')]
+  let builtRevision
+  return {
+    name: 'preview-sounds',
+    setup(builder) {
+      builder.onLoad({ filter: /[\\/]platform[\\/]audio\.ts$/ }, async ({ path }) => {
+        try {
+          const hash = createHash('sha256')
+          for (const input of watchFiles) hash.update(await readFile(input))
+          const revision = hash.digest('hex').slice(0, 12)
+          if (revision !== builtRevision) {
+            await promisify(execFile)(process.execPath, [generator, resolve(out, 'sound')], { windowsHide: true })
+            builtRevision = revision
+          }
+          const source = await readFile(path, 'utf8')
+          return { contents: `const __PIGEON_AUDIO_REVISION__ = '${revision}'\n${source}`, loader: 'ts', watchFiles }
+        } catch (error) {
+          return { errors: [{ text: error.message }], watchFiles }
+        }
+      })
+    },
+  }
+}
+
 if (serve) {
   const out = 'dist/web-dev'
   const dev = await context({
     ...await prepare('web', out),
+    plugins: [previewSounds(out)],
     banner: { js: "new EventSource('/esbuild').addEventListener('change', () => location.reload());" },
   })
   await dev.watch()

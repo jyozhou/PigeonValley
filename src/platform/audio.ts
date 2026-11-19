@@ -5,8 +5,9 @@ import type { EffectSound, MusicCue } from '../sound-cues.ts'
 export type Sound = EffectSound
 export type Music = MusicCue
 
-export const soundPath = (id: Sound) => 'sound/' + id + '.wav'
-export const musicPath = (id: Music) => 'sound/music-' + id + '.wav'
+const suffix = typeof __PIGEON_AUDIO_REVISION__ === 'string' ? '.wav?v=' + __PIGEON_AUDIO_REVISION__ : '.wav'
+export const soundPath = (id: Sound) => 'sound/' + id + suffix
+export const musicPath = (id: Music) => 'sound/music-' + id + suffix
 
 export function musicFor(game: Game): Music | undefined {
   if (!game.settings.music || game.battlePaused) return
