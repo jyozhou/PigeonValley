@@ -316,33 +316,60 @@ function platform(ctx: Context, r: Rect, hollow: boolean) {
   }
 }
 
+function portalLight(game: Game) {
+  if (game.portalLocked) return '#e5a17f'
+  return (game.energy ?? travel.maxEnergy) < game.portalCost ? '#eed187' : '#a6f0dc'
+}
+
+function portalArt(ctx: Context, { x, y }: Point, game: Game, now: number) {
+  const region = game.world?.room.region
+  const locked = game.portalLocked
+  const light = portalLight(game)
+  const pulse = game.settings.reducedMotion || locked ? 0 : Math.sin(now / 300) * 2
+  const hollow = region === 'hollow', tidal = region === 'tidal'
+  const frame = hollow ? '#684657' : tidal ? '#355b69' : '#46616a'
+  const edge = hollow ? '#e2ad87' : tidal ? '#8fcac9' : '#bbd0ac'
+  const inlay = hollow ? '#b97c6b' : tidal ? '#67a7ad' : '#819c8a'
+  const apex = hollow ? y - 33 : tidal ? y - 38 : y - 34
+  path(ctx, [x - 27, y + 12, x + 27, y + 12, x + 29, y + 16, x - 29, y + 16], '#192438')
+  path(ctx, [x - 23, y + 12, x - 23, y - 20, x - 16, y - 29, x - 6, apex, x + 6, apex,
+    x + 16, y - 29, x + 23, y - 20, x + 23, y + 12], frame, edge)
+  path(ctx, [x - 16, y + 9, x - 16, y - 17, x - 8, y - 25, x + 8, y - 25, x + 16, y - 17, x + 16, y + 9],
+    locked ? '#392833' : '#203944', light + '83')
+  for (const side of [-1, 1]) {
+    const column = x + side * 19.5
+    line(ctx, column, y - 18, column, y + 8, inlay)
+    if (hollow) {
+      for (const dy of [-17, -7, 3]) rect(ctx, column - 2, y + dy, 4, 2, edge)
+      line(ctx, column + side * 6, y + 9, column + side * 3, y + 3, edge)
+    } else if (tidal) {
+      for (const dy of [-14, -5, 4]) diamond(ctx, column, y + dy, 2.4, 2.8, inlay, edge)
+    } else {
+      line(ctx, column, y - 25, column + side * 7, y - 15, edge)
+      line(ctx, column + side * 6, y - 15, column + side * 6, y - 9, edge)
+      path(ctx, [column + side * 6 - 2, y - 9, column + side * 6 + 2, y - 9,
+        column + side * 6 + 2.7, y - 5, column + side * 6 - 2.7, y - 5], inlay, edge)
+    }
+  }
+  diamond(ctx, x, apex + 5, tidal ? 4.5 : 3, 3.1, locked ? inlay : light)
+  if (locked) {
+    for (const dy of [-14, -7, 0, 7]) rect(ctx, x - 15, y + dy, 30, 1.5, inlay)
+    diamond(ctx, x, y - 5, 3.4, 5.4, light)
+  } else {
+    ring(ctx, x, y - 7, 10 + pulse * .6, light + '69')
+    ring(ctx, x, y - 7, 7, light + '35')
+    diamond(ctx, x, y - 9 - pulse, 4.7, 8.3, light)
+    diamond(ctx, x + .5, y - 10 - pulse, 1.6, 4.7, '#f4ffe3')
+  }
+  line(ctx, x - 16, y + 11, x + 16, y + 11, inlay)
+}
+
 function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
   const { x, y } = prop
   if (prop.kind === 'chest') {
     chest(ctx, x, y + 6, !!game.world?.state.chestOpen)
   } else if (prop.kind === 'portal') {
-    const locked = game.portalLocked
-    const color = locked ? '#e5a17f' : '#a6f0dc'
-    const hollow = game.world?.room.region === 'hollow'
-    const pulse = game.settings.reducedMotion || locked ? 0 : Math.sin(now / 300) * 2
-    rect(ctx, x - 27, y + 12, 54, 4, '#192438')
-    path(ctx, [x - 23, y + 12, x - 23, y - 22, x - 16, y - 31, x - 6, y - 35, x + 6, y - 35,
-      x + 16, y - 31, x + 23, y - 22, x + 23, y + 12], hollow ? '#66495b' : '#3e626b', hollow ? '#d4aa90' : '#b0c7b5')
-    path(ctx, [x - 16, y + 9, x - 16, y - 20, x - 8, y - 29, x + 8, y - 29, x + 16, y - 20, x + 16, y + 9],
-      locked ? '#3a2939' : '#234856', color + '99')
-    for (const side of [-1, 1]) {
-      line(ctx, x + side * 19, y - 20, x + side * 19, y + 5, hollow ? '#b87d72' : '#8aac9e')
-      diamond(ctx, x + side * 19, y - 20, 2.5, 3.5, color)
-      rect(ctx, x + side * 20 - 2, y + 7, 5, 3, '#ad9985')
-    }
-    if (locked) {
-      for (const dy of [-18, -10, -2, 6]) rect(ctx, x - 15, y + dy, 30, 1.5, '#b67c6c')
-      diamond(ctx, x, y - 8, 4, 6, color)
-    } else {
-      ring(ctx, x, y - 9, 9 + pulse * .5, color + '66')
-      diamond(ctx, x, y - 11 - pulse, 5, 9, color)
-      diamond(ctx, x + .5, y - 12 - pulse, 1.9, 5, '#f4ffe3')
-    }
+    portalArt(ctx, prop, game, now)
   } else if (prop.kind === 'shop') {
     rect(ctx, x - 21, y - 22, 3, 36, '#9d7566')
     rect(ctx, x + 18, y - 22, 3, 36, '#9d7566')
@@ -1379,12 +1406,13 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     for (const drop of world.state.drops) if (inside(drop, nearView)) lootArt(ctx, drop, now, reduced)
     const nearest = game.inBattle ? game.nearestProp : undefined
     if (nearest) {
+      const tone = nearest.kind === 'portal' ? portalLight(game) : mint
       for (let part = 1; part < 9; part += 2) {
         const from = part / 9, to = (part + 1) / 9
         line(ctx, player.x + (nearest.x - player.x) * from, player.y + (nearest.y - player.y) * from,
-          player.x + (nearest.x - player.x) * to, player.y + (nearest.y - player.y) * to, '#badfc28c')
+          player.x + (nearest.x - player.x) * to, player.y + (nearest.y - player.y) * to, tone + '8c')
       }
-      ring(ctx, nearest.x, nearest.y, 17, '#a9e5cf80')
+      ring(ctx, nearest.x, nearest.y, 17, tone + '80')
     }
   } else if (battle.room.id === 'gate') chest(ctx, 176, 676, battle.result === 'clear')
   for (const target of battle.targets) {
@@ -1529,8 +1557,9 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       if (!inside(point, view)) {
         const x = clamp(point.x, safe.x + 24, safe.x + safe.w - 24)
         const y = clamp(point.y, safe.y + 59, safe.y + safe.h - 66)
-        diamond(ctx, x, y, 8, 9, '#254d55', mint)
-        text(ctx, '门', x, y, 9, mint, 'center')
+        const tone = portalLight(game)
+        diamond(ctx, x, y, 8, 9, '#254d55', tone)
+        text(ctx, '门', x, y, 9, tone, 'center')
       }
     }
   }
