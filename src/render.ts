@@ -2,7 +2,8 @@ import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
 import { roomById, type AttackKind } from './content.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
-import { affixById, elementArt, elements } from './gear-effects.ts'
+import { drawGearGlyph } from './gear-art.ts'
+import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
 import { gearCards, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, loadoutAttributes, slotLabels } from './loot.ts'
 import { clamp, distance, inside, randomSource, type Point, type Rect } from './math.ts'
@@ -366,9 +367,11 @@ function lootArt(ctx: Context, drop: Drop, now: number, reduced: boolean) {
   } else if (drop.kind === 'heal') {
     potionIcon(ctx, x, y)
   } else if (drop.kind === 'gear') {
+    const { slot, id } = drop.offer
+    const color = equipment(slot, id)?.color ?? gold
     diamond(ctx, x, y, 11, 13, '#8f80b73c')
-    plate(ctx, x - 7, y - 7, 14, 14, '#38506c', '#e4c99d', 3)
-    text(ctx, drop.offer.slot === 'tap' ? '速' : drop.offer.slot === 'charge' ? '蓄' : '饰', x, y, 8, '#ffedbd', 'center', true)
+    plate(ctx, x - 8, y - 8, 16, 16, '#33485e', color, 3)
+    drawGearGlyph(ctx, x, y, slot, id, color, 13)
     rect(ctx, x - 1, y - 20, 2, 6, '#fae0aeb0')
   }
 }
@@ -922,9 +925,77 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
   ctx.restore()
 }
 
+function elementGlyph(ctx: Context, element: Element, x: number, y: number, size: number) {
+  const { color } = elementArt[element]
+  if (element === 'fire') {
+    path(ctx, [x, y - size * 1.2, x + size * .72, y - size * .26, x + size * .89, y + size * .48,
+      x, y + size, x - size * .85, y + size * .53, x - size * .45, y - size * .23], color, '#503142')
+    diamond(ctx, x, y + size * .33, size * .32, size * .52, '#ffe1a5')
+  } else if (element === 'ice') {
+    for (let axis = 0; axis < 3; axis++) {
+      const dx = Math.cos(axis * Math.PI / 3) * size
+      const dy = Math.sin(axis * Math.PI / 3) * size
+      line(ctx, x - dx, y - dy, x + dx, y + dy, color, 1.7)
+    }
+    diamond(ctx, x, y, size * .32, size * .42, '#f5ffff')
+  } else if (element === 'thunder') {
+    path(ctx, [x + size * .4, y - size, x - size * .8, y + size * .18, x - size * .05, y + size * .18,
+      x - size * .31, y + size, x + size * .93, y - size * .19, x + size * .20, y - size * .19], color, '#564667')
+  } else {
+    circle(ctx, x - size * .21, y + size * .20, size * .66, '#4d6457')
+    ring(ctx, x - size * .21, y + size * .20, size * .66, color, 1.3)
+    circle(ctx, x + size * .58, y - size * .47, size * .30, color)
+  }
+}
+
+function elementImpact(ctx: Context, effect: Effect, t: number, reduced: boolean) {
+  const { x, y, end, radius, element, color = gold } = effect
+  if (end) {
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    const dx = end.x - x, dy = end.y - y
+    if (!reduced) for (let i = 1; i < 6; i++) {
+      const along = i / 6
+      const bend = (i % 2 ? -.07 : .07) * Math.sin(along * Math.PI)
+      ctx.lineTo(x + dx * along - dy * bend, y + dy * along + dx * bend)
+    }
+    ctx.lineTo(end.x, end.y)
+    ctx.strokeStyle = '#37304f'
+    ctx.lineWidth = 5
+    ctx.stroke()
+    ctx.strokeStyle = color
+    ctx.lineWidth = 2.6
+    ctx.stroke()
+    ctx.strokeStyle = '#ffe9fd'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    sparkle(ctx, end.x, end.y, 7 - t * 3, color)
+    return
+  }
+  const wave = 1 - (1 - t) ** 2
+  const extent = radius ? 10 + (radius - 10) * wave : 7 + t * 17
+  if (radius) ring(ctx, x, y, extent, color, 1.75)
+  if (!element) {
+    if (!reduced) for (let i = 0; i < 6; i++) {
+      const angle = i * Math.PI / 3 + .2
+      line(ctx, x + Math.cos(angle) * extent * .73, y + Math.sin(angle) * extent * .73,
+        x + Math.cos(angle) * extent, y + Math.sin(angle) * extent, color)
+    }
+    return
+  }
+  if (!radius) elementGlyph(ctx, element, x, y - 7, 5.8 * (1 - .4 * t))
+  if (reduced) return
+  const count = radius ? 6 : 4
+  for (let i = 0; i < count; i++) {
+    const angle = effect.tick * .14 + i * Math.PI * 2 / count + t * .26
+    const stretch = element === 'fire' || element === 'poison' ? t * 10 : 0
+    elementGlyph(ctx, element, x + Math.cos(angle) * extent, y + Math.sin(angle) * extent - stretch, 4.1 - t * 1.6)
+  }
+}
+
 function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boolean) {
   for (const effect of effects) {
-    const t = (now - effect.began) / effect.duration
+    const t = clamp((now - effect.began) / effect.duration, 0, 1)
     const { x, y, direction = 0, kind, charged, critical } = effect
     const color = effect.color ?? (kind === 'hurt' ? threat : gold)
     if (kind === 'dry' || kind === 'windup') continue
@@ -972,6 +1043,8 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
           diamond(ctx, x + offset * r, y - 5 - t * (16 - Math.abs(offset) * 7), 2, 3, color)
         }
       }
+    } else if (kind === 'element') {
+      elementImpact(ctx, effect, t, reduced)
     } else {
       const r = effect.radius ? 10 + t * (effect.radius - 10) :
         kind === 'clear' || kind === 'phase' ? 11 + t * 34 : 6 + t * 18
@@ -1165,7 +1238,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       let index = 0
       for (const element of elements) {
         if ((target.elements[element] ?? 0) > battle.tick) {
-          diamond(ctx, target.x - 9 + index++ * 6, target.y - target.data.radius - 8, 2, 2, elementArt[element].color)
+          elementGlyph(ctx, element, target.x - 11 + index++ * 7.4, target.y - target.data.radius - 8, 2.9)
         }
       }
     }
@@ -1350,7 +1423,7 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
     rect(ctx, x + 3, y + 15, 2, h - 30, accent)
     sparkle(ctx, x + w - 12, y + 13, 4, accent)
   }
-  diamond(ctx, x + 15, y + 15, 3, 4, accent)
+  drawGearGlyph(ctx, x + 15, y + 15, gear.slot, gear.id, gear.color, 15)
   text(ctx, `${label} · ${gear.family}`, x + 24, y + 15, 11, accent, 'left', false, w - 43)
   text(ctx, gear.name, x + 12, y + 37, 18, gear.color, 'left', true, w - (gear.pattern ? 60 : 24))
   const pattern = gear.pattern
@@ -1395,20 +1468,9 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
   })
 }
 
-function lootIcon(ctx: Context, slot: Offer['slot'], x: number, y: number, color: string) {
+function lootIcon(ctx: Context, offer: Offer, x: number, y: number, color: string) {
   plate(ctx, x - 11, y - 11, 22, 22, '#101c2f', undefined, 3)
-  if (slot === 'tap') {
-    path(ctx, [x - 7, y - 2, x + 1, y - 2, x + 1, y - 5, x + 8, y, x + 1, y + 5, x + 1, y + 2, x - 7, y + 2], color)
-  } else if (slot === 'charge') {
-    ring(ctx, x, y, 7, color)
-    diamond(ctx, x, y, 3, 5, color)
-  } else if (slot === 'accessory') {
-    ring(ctx, x, y - 4, 3, color)
-    diamond(ctx, x, y + 3, 5, 5, color)
-  } else {
-    line(ctx, x - 5, y + 6, x + 5, y - 6, color, 2)
-    line(ctx, x - 5, y - 6, x + 5, y + 6, color, 2)
-  }
+  drawGearGlyph(ctx, x, y, offer.slot, offer.id, color, 17)
 }
 
 function roomLootStrip(ctx: Context, game: Game) {
@@ -1431,7 +1493,7 @@ function roomLootStrip(ctx: Context, game: Game) {
     }
     const { offer } = tile
     const gear = equipment(offer.slot, offer.id)!
-    lootIcon(ctx, offer.slot, left + 17, top + 15, gear.color)
+    lootIcon(ctx, offer, left + 17, top + 15, gear.color)
     text(ctx, slotLabels[offer.slot], left + 33, top + 10, 9, muted, 'left', false, 47)
     text(ctx, gear.name, left + 33, top + 23, 12, gear.color, 'left', true, 47)
     if (tile.unread) {
@@ -1473,21 +1535,7 @@ function instrumentEmblem(ctx: Context, gear: ReturnType<typeof equipmentCard>) 
   for (const side of [-1, 1]) {
     for (let i = 0; i < 3; i++) feather(ctx, cx + side * (40 + i * 7), cy + 30 - i * 8, 8, '#6887967f')
   }
-  if (gear.family === '弦乐') {
-    path(ctx, [cx - 27, cy - 24, cx - 15, cy - 23, cx + 28, cy + 23, cx + 16, cy + 23,
-      cx - 19, cy + 28, cx - 25, cy + 19], '#426078', gear.color)
-    for (let i = 0; i < 5; i++) line(ctx, cx - 19 + i * 7, cy - 15 + i * 8, cx - 19 + i * 7, cy + 24, gear.color + '99')
-  } else if (gear.family === '管乐') {
-    for (let i = 0; i < 4; i++) {
-      const px = cx - 24 + i * 13
-      plate(ctx, px, cy - 24 + i * 6, 9, 48 - i * 5, '#416279', gear.color, 3)
-      rect(ctx, px + 2, cy + 3, 5, 2, gear.color + 'aa')
-    }
-  } else {
-    ring(ctx, cx, cy - 14, 11, gear.color)
-    diamond(ctx, cx, cy + 11, 16, 22, '#426078', gear.color)
-    sparkle(ctx, cx, cy + 11, 11, gear.color)
-  }
+  drawGearGlyph(ctx, cx, cy, gear.slot, gear.id, gear.color, 68)
 }
 
 function attributePanel(ctx: Context, before: Attributes, after: Attributes | undefined, charge: boolean) {
@@ -2037,7 +2085,8 @@ export class Renderer {
           continue
         }
       }
-      const duration = event.amount ? 560 : event.kind === 'fire' ? 160 : event.kind === 'clear' || event.kind === 'phase' ? 420 : 210
+      const duration = event.amount ? 560 : event.end ? 145 : event.kind === 'element' ? 315 :
+        event.kind === 'fire' ? 160 : event.kind === 'clear' || event.kind === 'phase' ? 420 : 210
       this.effects.push({ ...event, began: now, duration })
     }
     if (this.effects.length > 24) this.effects.splice(0, this.effects.length - 24)

@@ -25,6 +25,8 @@ export type BattleVisual = Point & {
   critical?: boolean
   form?: Payload['form']
   radius?: number
+  element?: Element
+  end?: Point
 }
 
 interface Telegraph {
@@ -879,7 +881,7 @@ export class Battle {
     if (element === 'poison') target.poisonAt = this.tick + elementRules.poisonInterval
     if (element === 'fire') this.damageTarget(target, 1, color, false)
     if (element === 'ice' && !target.firePlan) target.attackAt += elementRules.iceDelay
-    this.show('element', target, { color, hostile: true })
+    this.show('element', target, { color, hostile: true, element })
   }
 
   private hitWithNote(target: Target, bullet: Bullet) {
@@ -901,7 +903,11 @@ export class Battle {
     if (electrified || this.affected(target, 'thunder')) {
       const other = this.targets.find(other => other !== target && other.hp > 0 &&
         distance(target, other) <= elementRules.thunderRadius && this.clearPath(target, other))
-      if (other) this.damageTarget(other, Math.max(1, damage * .30), elementArt.thunder.color, false)
+      if (other) {
+        const color = elementArt.thunder.color
+        this.damageTarget(other, Math.max(1, damage * .30), color, false)
+        this.show('element', target, { color, hostile: true, element: 'thunder', end: { x: other.x, y: other.y } })
+      }
     }
     if (target.hp <= 0) {
       for (const effect of modifiers) {
@@ -916,7 +922,7 @@ export class Battle {
   }
 
   private burst(origin: Point, radius: number, damage: number, color: string, except?: Target, element?: Element) {
-    this.show('element', origin, { color, hostile: true, radius })
+    this.show('element', origin, { color, hostile: true, radius, element })
     for (const target of this.targets) {
       if (target === except || target.hp <= 0 || distance(origin, target) > radius || !this.clearPath(origin, target)) continue
       if (this.room.kind === 'training') continue

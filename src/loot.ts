@@ -51,7 +51,8 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
     curve: shot.curve ?? 0, curves: shot.mirrorCurve ? headings.map((_, index) => shotCurve(shot, index)) : undefined,
     splash: !!shot.splash, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
   const labels = slot === 'pair' ? [] : (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
-  return { name: definition.name, family: definition.family, detail: definition.notes, color: definition.color, attributes, pattern, affixes: labels }
+  return { id: definition.id, slot, name: definition.name, family: definition.family, detail: definition.notes,
+    color: definition.color, attributes, pattern, affixes: labels }
 }
 
 export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
