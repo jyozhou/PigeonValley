@@ -4,7 +4,7 @@ export const expeditionTaps: readonly TapAttack[] = [
   {
     id: 'star-seed', name: '星种铃', family: '击乐', color: '#edb8ff', voice: 'chime',
     notes: '六枚短程音弹向四周散开，适合飞进敌群。每次消耗两格弹药。',
-    shot: { count: 6, spread: 360, gap: 0, speed: 375, damage: 2, pierce: 0, life: 22 },
+    shot: { count: 6, spread: 360, gap: 0, speed: 375, damage: 2, pierce: 0, life: 25 },
     cooldown: 19, ammoCost: 2,
   },
 ]

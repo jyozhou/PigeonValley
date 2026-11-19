@@ -397,7 +397,9 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
     room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form)
   const shaped = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }
-  return card ? populateCardRoom(shaped, seed, depth) : shaped
+  const populated = card ? populateCardRoom(shaped, seed, depth) : shaped
+  if (layout < TIDE_LAYOUT || room.kind === 'training' || room.id === 'gate' || room.id === TIDE_COURT_ID) return populated
+  return { ...populated, enemyEnergy: room.kind === 'boss' ? 29 : 22 }
 }
 
 function restingY(bounds: Rect, solids: readonly Rect[], x: number, from: number, margin: number, clearance: number) {
@@ -471,8 +473,9 @@ export class FieldActivity {
     if (target.hp > 0 || this.defeated.has(target.id)) return
     this.defeated.add(target.id)
     const prefix = `enemy-${target.id}`
-    const { card } = this.room
-    const energy = card && card.id !== 'first-bell' ? Math.floor(33 / total) + Number(target.id < 33 % total) : Math.ceil(33 / total)
+    const { card, enemyEnergy = 33 } = this.room
+    const energy = card && card.id !== 'first-bell' ? Math.floor(enemyEnergy / total) + Number(target.id < enemyEnergy % total) :
+      Math.ceil(enemyEnergy / total)
     this.drop({ id: `${prefix}-coin`, kind: 'coin', amount: card?.coinRate ?? 1, x: target.x - 21, y: target.y })
     this.drop({ id: `${prefix}-energy`, kind: 'energy', amount: energy * (card?.energyRate ?? 1), x: target.x + 20, y: target.y })
     if (this.defeated.size === 1) {

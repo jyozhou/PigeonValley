@@ -251,7 +251,7 @@ export const enemies: EnemyDefinition[] = [
   { id: 'keeper', behavior: 'boss', hp: 36, radius: 27, speed: 120, period: 7.3, phases: [
     phase(36, attack('fan', shot(7, 100, 0, 190, 1), 96, 32)),
     phase(18,
-      attack('sweep', { ...shot(5, 118, 6, 211, 1), life: 136 }, 102, 39),
+      attack('sweep', { ...shot(5, 118, 6, 211, 1), life: 136 }, 85, 39),
       attack('cross', shot(4, 360, 0, 192, 1), 92, 35, Math.PI / 4)),
   ] },
   { id: 'drummer', behavior: 'turret', hp: 7, radius: 15, speed: 0, phases: [
@@ -282,9 +282,9 @@ export const enemies: EnemyDefinition[] = [
   { id: 'chorus', behavior: 'boss', hp: 52, radius: 29, speed: 120, period: 9.4, phases: [
     phase(52, attack('fan', shot(9, 117, 0, 203, 1), 111, 36),
       attack('ring', shot(12, 360, 0, 158, 1), 114, 37)),
-    phase(33, attack('rails', { ...shot(4, 0, 0, 286, 1), life: 150 }, 110, 43),
+    phase(33, attack('rails', { ...shot(4, 0, 0, 286, 1), life: 150 }, 85, 43),
       attack('burst', shot(4, 32, 7, 234, 1), 109, 34)),
-    phase(15, attack('rails', { ...shot(4, 0, 0, 304, 1), life: 143 }, 103, 41, -.29),
+    phase(15, attack('rails', { ...shot(4, 0, 0, 304, 1), life: 143 }, 85, 41, -.29),
       attack('fan', shot(11, 126, 0, 216, 1), 99, 34)),
   ] },
   tideOwl,
@@ -299,6 +299,7 @@ export interface Room {
   region?: 'wind' | 'hollow' | 'tidal'
   form?: RoomForm
   card?: RoomCard
+  enemyEnergy?: number
   bounds?: Rect
   contour?: Rect[]
   attachedPlatforms?: Rect[]

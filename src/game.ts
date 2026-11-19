@@ -6,7 +6,7 @@ import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, distance, inside, segmentRect, type Point, type Rect } from './math.ts'
 import { applyOffer, buildOffers, loadoutAttributes, previewOffer, slotLabels } from './loot.ts'
-import { cardBenefit, formLabels, type RoomCard } from './room-cards.ts'
+import { cardBenefit, formLabels, TIDE_LAYOUT, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
 import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
@@ -833,6 +833,7 @@ export class Game {
       this.collectResources(true)
       this.addFieldCoins(benefits.coins, battle.stats.coinsBonus)
       battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
+      if ((run.layout ?? 1) >= TIDE_LAYOUT) this.fieldEnergy = Math.max(this.fieldEnergy, this.portalCost)
       this.rememberField(() => {
         battle.openClearedField()
         this.notice = '清场 · 点宝箱图标查看本房掉落'
