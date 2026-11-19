@@ -14,9 +14,6 @@ validateCampaigns()
 
 async function prepare(name, out = `dist/${name}`) {
   await mkdir(out, { recursive: true })
-  await mkdir(out + '/art', { recursive: true })
-  await Promise.all(['wind-valley.jpg', 'star-kiln.jpg', 'tide-court.jpg', 'aling-display.png']
-    .map(file => copyFile(`art/${file}`, `${out}/art/${file}`)))
   await writeSounds(out + '/sound')
 
   const options = {
@@ -25,12 +22,14 @@ async function prepare(name, out = `dist/${name}`) {
     target: 'es2018',
     sourcemap: name === 'web',
     minify: name === 'wechat',
+    loader: { '.jpg': 'file', '.png': 'file' },
+    assetNames: 'art/[name]',
   }
   if (name === 'web') {
     return {
       ...options,
       entryPoints: { game: 'src/platform/web.ts', index: 'web/index.html' },
-      loader: { '.html': 'copy' },
+      loader: { ...options.loader, '.html': 'copy' },
       outdir: out,
     }
   }

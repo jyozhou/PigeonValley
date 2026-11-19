@@ -1,3 +1,7 @@
+import alingPortrait from '../art/aling-display.png'
+import starKilnArt from '../art/star-kiln.jpg'
+import tideCourtArt from '../art/tide-court.jpg'
+import windValleyArt from '../art/wind-valley.jpg'
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
 import { roomById, type AttackKind } from './content.ts'
@@ -28,7 +32,7 @@ type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
 type Backdrop = 'title' | 'valley' | 'hollow' | 'tidal'
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
-const artPaths = { valley: 'art/wind-valley.jpg', hollow: 'art/star-kiln.jpg', tidal: 'art/tide-court.jpg', aling: 'art/aling-display.png' }
+const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, aling: alingPortrait }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 type PlayerAnimation = { pose?: BirdPose['pose']; since: number }
