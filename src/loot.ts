@@ -1,8 +1,10 @@
+import { expeditionGearIds } from './armory-additions.ts'
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { feel, TICK_MS } from './config.ts'
-import { accessories, chargeAttacks, chargeById, loadoutFromInstrument, resolveLoadout, shotHeadings, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
+import { accessories, chargeAttacks, chargeById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
 import { affixById, affixes, elementArt } from './gear-effects.ts'
 import { randomSource } from './math.ts'
+import { EXPEDITION_LAYOUT } from './room-cards.ts'
 import { equipment, gearSlots, type Offer, type Run } from './save.ts'
 
 export const slotLabels = { tap: '点射', charge: '蓄射', accessory: '饰品', pair: '整套乐器' }
@@ -44,8 +46,10 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
     attributes.push(`${slot === 'charge' ? '一级' : ''}伤害 ${damage}`, range,
       slot === 'tap' ? `耗弹 ${stats.tap.ammoCost} · 间隔 ${ms(attack.cooldown)} ms` : times)
   } else if (guard) attributes.push(defense, times)
-  const pattern = shot ? { headings: shotHeadings(0, shot), sequential: shot.gap > 0, radial: shot.spread === 360,
-    curve: shot.curve ?? 0, splash: !!shot.splash, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
+  const headings = shot && shotHeadings(0, shot)
+  const pattern = shot && headings ? { headings, sequential: shot.gap > 0, radial: shot.spread === 360,
+    curve: shot.curve ?? 0, curves: shot.mirrorCurve ? headings.map((_, index) => shotCurve(shot, index)) : undefined,
+    splash: !!shot.splash, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
   const labels = slot === 'pair' ? [] : (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
   return { name: definition.name, family: definition.family, detail: definition.notes, color: definition.color, attributes, pattern, affixes: labels }
 }
@@ -67,6 +71,8 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
     stats.accessory.trait === 'near-note' && '近敌点射增伤', stats.accessory.trait === 'turn-chime' && '转向后蓄射贯穿',
     stats.charge.mode === 'ring' && '蓄射环射', stats.charge.mode === 'orbit' && '蓄射环绕',
     stats.tap.shot.splash && `点射震击 ${decimal(stats.tap.shot.damage * stats.tap.shot.splash.scale)}`,
+    stats.tap.shot.mirrorCurve && '点射双弧', stats.tap.shot.spread === 360 && '点射环射',
+    stats.charge.shot.splash && `蓄射震击 ${decimal(stats.charge.shot.damage * stats.charge.shot.splash.scale)}`,
     stats.charge.shot.curve && '蓄射弧线',
     stats.tap.shot.pierce > 0 && `点射贯穿 ${stats.tap.shot.pierce}`,
     stats.charge.mode !== 'guard' && stats.charge.shot.pierce > 0 && `蓄射贯穿 ${stats.charge.shot.pierce}`,
@@ -105,10 +111,11 @@ export function buildOffers(run: Run, room: Room, bonus: number, previous: reado
   if (run.depth === 0 && !previous.length) return [{ slot: 'tap', id: 'reed' }, { slot: 'charge', id: 'reed' }]
 
   const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
+  const allowed = (id: string) => (run.layout ?? 0) >= EXPEDITION_LAYOUT || !expeditionGearIds.has(id)
   const common = gearSlots.flatMap(slot => catalog[slot].filter(item => (run.depth >= 2 || item.id !== run.loadout[slot]) &&
-    (slot === 'accessory' ? item.id !== 'plain' : room.rewardIds.includes(item.id)))
+    allowed(item.id) && (slot === 'accessory' ? item.id !== 'plain' : room.rewardIds.includes(item.id)))
     .map(item => ({ slot, id: item.id })))
-  const advanced = gearSlots.flatMap(slot => catalog[slot].filter(item => item.id !== run.loadout[slot] &&
+  const advanced = gearSlots.flatMap(slot => catalog[slot].filter(item => item.id !== run.loadout[slot] && allowed(item.id) &&
     !common.some(offer => offer.slot === slot && offer.id === item.id) && (slot !== 'accessory' || item.id !== 'plain'))
     .map(item => ({ slot, id: item.id })))
   const distinct = (items: typeof common) => items.filter(item => !previous.some(old => old.slot === item.slot && old.id === item.id))

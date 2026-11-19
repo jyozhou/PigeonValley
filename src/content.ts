@@ -1,3 +1,4 @@
+import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { defense, resolveModifiers, type GearSlot, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
@@ -15,6 +16,7 @@ export interface Shot {
   pierce: number
   life?: number
   curve?: number
+  mirrorCurve?: true
   splash?: { radius: number; scale: number }
 }
 
@@ -23,6 +25,10 @@ export function shotHeadings(angle: number, { count, spread }: Shot) {
   const radians = spread * Math.PI / 180
   const intervals = spread === 360 ? count : count - 1
   return Array.from({ length: count }, (_, index) => angle + radians * (index / intervals - 0.5))
+}
+
+export function shotCurve(shot: Shot, index: number) {
+  return (shot.curve ?? 0) * (shot.mirrorCurve && index === 1 ? -1 : 1)
 }
 export interface Instrument {
   id: string
@@ -119,6 +125,7 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
+  ...expeditionTaps, mirroredTap,
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -139,6 +146,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
   { id: 'veilpipe', name: '守风簧', family: '管乐', color: '#a9e6e8', voice: 'reed', mode: 'guard',
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
+  ...expeditionCharges,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -170,6 +178,7 @@ export const accessories: readonly Accessory[] = [
     ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
   { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
     ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
+  ...expeditionCharms,
 ]
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
@@ -397,6 +406,7 @@ function validateShot(pattern: Shot, id: string) {
       !Number.isFinite(pattern.spread) || pattern.spread < 0 || pattern.spread > 360 ||
       !Number.isFinite(pattern.speed) || pattern.speed <= 0 || !Number.isInteger(pattern.damage) || pattern.damage <= 0 ||
       (pattern.curve !== undefined && (!Number.isFinite(pattern.curve) || Math.abs(pattern.curve) > 2)) ||
+      (pattern.mirrorCurve && (!(pattern.curve && pattern.curve > 0) || pattern.count !== 2 || pattern.spread <= 0 || pattern.spread >= 180)) ||
       (pattern.splash !== undefined && (!Number.isFinite(pattern.splash.radius) || pattern.splash.radius <= 0 ||
         !Number.isFinite(pattern.splash.scale) || pattern.splash.scale <= 0 || pattern.splash.scale > 1)) ||
       (pattern.life !== undefined && (!Number.isInteger(pattern.life) || pattern.life < 1 || pattern.life > 240))) {

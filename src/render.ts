@@ -1168,14 +1168,19 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
     const px = x + w - 48
     const origin = px + (pattern.radial ? 18 : 6)
     plate(ctx, px, y + 25, 36, 24, '#152435', '#526b7b', 3)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(px + 1, y + 26, 34, 22)
+    ctx.clip()
     for (const [index, angle] of pattern.headings.entries()) {
       const reach = pattern.radial ? 12 : pattern.sequential ? 24 - index * Math.min(5, 17 / pattern.headings.length) : 23
-      const bend = pattern.curve * reach / 2
-      const tip = { x: origin + Math.cos(angle) * reach, y: y + 37 + Math.sin(angle) * (pattern.radial ? 8 : 14) + bend }
-      if (pattern.curve) {
+      const curve = pattern.curves?.[index] ?? pattern.curve
+      const rise = Math.sin(angle) * (pattern.radial ? 8 : 14)
+      const tip = { x: origin + Math.cos(angle) * reach, y: y + 37 + rise + curve * reach * .22 }
+      if (curve) {
         ctx.beginPath()
         ctx.moveTo(origin, y + 37)
-        ctx.quadraticCurveTo(origin + (tip.x - origin) * .6, y + 37, tip.x, tip.y)
+        ctx.quadraticCurveTo(origin + (tip.x - origin) * .58, y + 37 + rise, tip.x, tip.y)
         ctx.strokeStyle = gear.color + '80'
         ctx.lineWidth = 1
         ctx.stroke()
@@ -1184,6 +1189,7 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
       diamond(ctx, tip.x, tip.y, 1.5, 2, gear.color)
     }
     if (pattern.aimed) line(ctx, origin, y + 37, px + 33, y + 37, '#fff3d6')
+    ctx.restore()
   }
   line(ctx, x + 12, y + 52, x + w - 12, y + 52, '#6f82978c')
   gear.attributes.forEach((value, index) => text(ctx, value, x + 12, y + 64 + index * 14, 11, accent, 'left', false, w - 24))

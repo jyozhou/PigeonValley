@@ -1,5 +1,5 @@
 import { CHARGE_STAGES, FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
-import { enemyById, loadoutFromInstrument, resolveLoadout, shotHeadings, solidTerrain, STARTER_LOADOUT,
+import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, solidTerrain, STARTER_LOADOUT,
   type AttackKind, type Instrument, type Loadout, type Room, type Shot } from './content.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
@@ -571,9 +571,10 @@ export class Battle {
     }
     shotHeadings(angle, shot).forEach((heading, index) => {
       const delay = index * shot.gap
+      const directed = shot.mirrorCurve ? { ...shot, curve: shotCurve(shot, index) } : shot
       const note = boosted && index === Math.floor(shot.count / 2)
-        ? { ...shot, pierce: shot.pierce + Number(charged), damage: shot.damage + Number(!charged) }
-        : shot
+        ? { ...directed, pierce: shot.pierce + Number(charged), damage: shot.damage + Number(!charged) }
+        : directed
       if (charged && delay === 0) {
         this.spawnBullet(this.player, heading, note, false, true, color).payload = payload
       } else {
