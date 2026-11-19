@@ -35,11 +35,17 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   const shot = slot === 'tap' || slot === 'charge' && !guard ? attack.shot : undefined
   const attributes = []
   if (shot) {
-    attributes.push(`${slot === 'charge' ? '一级' : ''}伤害 ${decimal(shot.damage)} × ${shot.count}`,
-      `射程 ${shotRange(shot)} · 贯穿 ${shot.pierce}`,
+    const mode = slot === 'charge' ? stats.charge.mode : undefined
+    const volley = decimal(shot.damage) + ' × ' + shot.count
+    const damage = mode === 'ring' ? `${volley} + ${decimal(shot.damage + 1)}` : volley
+    const range = mode === 'orbit' ? `环绕半径 28 · 射程 ${shotRange(shot)}` :
+      shot.splash ? `射程 ${shotRange(shot)} · 震击 ${decimal(shot.damage * shot.splash.scale)}` :
+      `射程 ${shotRange(shot)} · 贯穿 ${shot.pierce}`
+    attributes.push(`${slot === 'charge' ? '一级' : ''}伤害 ${damage}`, range,
       slot === 'tap' ? `耗弹 ${stats.tap.ammoCost} · 间隔 ${ms(attack.cooldown)} ms` : times)
   } else if (guard) attributes.push(defense, times)
-  const pattern = shot ? { headings: shotHeadings(0, shot), sequential: shot.gap > 0, radial: shot.spread === 360 } : undefined
+  const pattern = shot ? { headings: shotHeadings(0, shot), sequential: shot.gap > 0, radial: shot.spread === 360,
+    curve: shot.curve ?? 0, splash: !!shot.splash, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
   const labels = slot === 'pair' ? [] : (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
   return { name: definition.name, family: definition.family, detail: definition.notes, color: definition.color, attributes, pattern, affixes: labels }
 }
@@ -60,6 +66,8 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
     stats.accessory.critical && critical[stats.accessory.critical],
     stats.accessory.trait === 'near-note' && '近敌点射增伤', stats.accessory.trait === 'turn-chime' && '转向后蓄射贯穿',
     stats.charge.mode === 'ring' && '蓄射环射', stats.charge.mode === 'orbit' && '蓄射环绕',
+    stats.tap.shot.splash && `点射震击 ${decimal(stats.tap.shot.damage * stats.tap.shot.splash.scale)}`,
+    stats.charge.shot.curve && '蓄射弧线',
     stats.tap.shot.pierce > 0 && `点射贯穿 ${stats.tap.shot.pierce}`,
     stats.charge.mode !== 'guard' && stats.charge.shot.pierce > 0 && `蓄射贯穿 ${stats.charge.shot.pierce}`,
     stats.shield > 0 && `蓄力护盾 ${stats.shield} 层`, stats.parry && '蓄力闪避',
@@ -114,13 +122,29 @@ export function buildOffers(run: Run, room: Room, bonus: number, previous: reado
     const guard = offer.slot === 'charge' && chargeById(offer.id)?.mode === 'guard'
     const options = affixes.filter(affix => affix.slots.includes(offer.slot) &&
       (!guard || !affix.element && !affix.stats?.attack && !affix.stats?.chargeLevels && !affix.stats?.parry))
-    const selected = [options.splice(Math.floor(rng() * options.length), 1)[0].id]
-    if (run.depth >= 3 || bonus) selected.push(options[Math.floor(rng() * options.length)].id)
-    const equipped = run.loadout.affixes?.[offer.slot]
-    if (offer.id === run.loadout[offer.slot] && equipped?.length === selected.length && selected.every(id => equipped.includes(id))) {
-      selected[0] = options.find(affix => !selected.includes(affix.id))!.id
+    const available = gearSlots.filter(slot => slot !== offer.slot).flatMap(slot => run.loadout.affixes?.[slot] ?? [])
+      .map(id => affixById(id)?.element).filter(effect => effect?.kind === 'inflict')
+    const usable = (pool: typeof options, added?: typeof options[number]) => pool.filter(affix =>
+      affix !== added && (affix.element?.kind !== 'bonus' ||
+        available.some(effect => effect?.element === affix.element?.element) ||
+        added?.element?.kind === 'inflict' && added.element.element === affix.element.element))
+    const primary = usable(options)
+    const initial = primary[Math.floor(rng() * primary.length)]
+    const selected = [initial]
+    if (run.depth >= 3 || bonus) {
+      const pool = usable(options, initial)
+      const compatible = initial.element?.kind === 'inflict'
+        ? pool.filter(affix => affix.element?.element === initial.element?.element) : []
+      const candidates = compatible.length && rng() < .5 ? compatible : pool
+      selected.push(candidates[Math.floor(rng() * candidates.length)])
     }
-    return { ...offer, affixes: selected }
+    const equipped = run.loadout.affixes?.[offer.slot]
+    if (offer.id === run.loadout[offer.slot] && equipped?.length === selected.length && selected.every(affix => equipped.includes(affix.id))) {
+      const keep = selected.length > 1 ? initial : undefined
+      const alternative = usable(options, keep).find(affix => !equipped.includes(affix.id))
+      if (alternative) selected[selected.length - 1] = alternative
+    }
+    return { ...offer, affixes: selected.map(affix => affix.id) }
   }
   if (room.kind !== 'boss' && !bonus && previous.length < 2) return [withRolls(first)]
   const otherSlot = (offer: Offer) => offer.slot !== first.slot

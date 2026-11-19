@@ -22,6 +22,7 @@ export type BattleVisual = Point & {
   subject?: number
   critical?: boolean
   form?: Payload['form']
+  radius?: number
 }
 
 interface Telegraph {
@@ -64,6 +65,7 @@ interface Bullet extends Point {
   expires: number
   style?: AttackKind
   curve?: number
+  splash?: Shot['splash']
   payload?: Payload
   orbit?: { angle: number; speed: number; life: number }
 }
@@ -390,7 +392,7 @@ export class Battle {
       if (this.stats.accessory.critical === 'jump') this.criticalNotes = 1
       const target = this.stats.jumpShot ? this.findTarget(3) : undefined
       if (target?.hasTarget) {
-        this.spawnBullet(this.player, target.angle, { ...this.stats.tap.shot, count: 1, damage: this.stats.jumpShot }, false, false,
+        this.spawnBullet(this.player, target.angle, { ...this.stats.tap.shot, count: 1, damage: this.stats.jumpShot, splash: undefined }, false, false,
           this.stats.accessory.color)
       }
     }
@@ -564,7 +566,7 @@ export class Battle {
     const bullet: Bullet = {
       x: origin.x, y: origin.y, vx: aim.x * shot.speed, vy: aim.y * shot.speed,
       color, hostile, charged, radius: hostile ? 4 : charged ? 4 : 3, damage: shot.damage,
-      pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve,
+      pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve, splash: shot.splash,
     }
     this.bullets.push(bullet)
     return bullet
@@ -791,6 +793,9 @@ export class Battle {
     }
     const electrified = this.affected(target, 'thunder')
     this.damageTarget(target, damage, bullet.payload?.critical ? '#ffe39e' : bullet.color, bullet.charged, bullet.payload?.critical)
+    if (bullet.splash && !bullet.hitIds.length) {
+      this.burst(target, bullet.splash.radius, bullet.damage * bullet.splash.scale, bullet.color, target)
+    }
     if (target.hp > 0) {
       for (const effect of modifiers) {
         if (target.hp > 0 && effect.kind === 'inflict' && this.roll() < effect.value) this.applyElement(target, effect.element)
@@ -814,7 +819,7 @@ export class Battle {
   }
 
   private burst(origin: Point, radius: number, damage: number, color: string, except?: Target, element?: Element) {
-    this.show('element', origin, { color, hostile: true })
+    this.show('element', origin, { color, hostile: true, radius })
     for (const target of this.targets) {
       if (target === except || target.hp <= 0 || distance(origin, target) > radius || !this.clearPath(origin, target)) continue
       if (this.room.kind === 'training') continue

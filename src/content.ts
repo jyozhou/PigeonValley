@@ -12,6 +12,7 @@ export interface Shot {
   pierce: number
   life?: number
   curve?: number
+  splash?: { radius: number; scale: number }
 }
 
 export function shotHeadings(angle: number, { count, spread }: Shot) {
@@ -112,7 +113,8 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'twin', name: '双羽弦', family: '弦乐', color: '#f5b8bf',
     notes: '同时拨出两枚夹角很小的音弹。', shot: { ...shot(2, 8, 0, 530, 2), life: 50 }, cooldown: 15, ammoCost: 1 },
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589',
-    notes: '慢速重音。贴近敌人时一发威力很高。', shot: { ...shot(1, 0, 0, 260, 5), life: 67 }, cooldown: 21, ammoCost: 2 },
+    notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
+    shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -122,8 +124,8 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notesPerTier: 1,
   })),
   { id: 'resonator', name: '回鸣磬', family: '击乐', color: '#f4a8db',
-    notes: '四枚重音依次扫过窄扇，适合压制移动目标。',
-    shot: shot(4, 15, 6, 570, 3), cooldown: 17, notesPerTier: 1, modifiers: { chargeLevels: 2 } },
+    notes: '四枚重音依次发出，向瞄准线的逆时针方向偏转。',
+    shot: { ...shot(4, 15, 6, 430, 3), life: 65, curve: -.86 }, cooldown: 17, notesPerTier: 1, modifiers: { chargeLevels: 2 } },
   { id: 'sunwheel', name: '日轮铃', family: '击乐', color: '#efbf78', mode: 'ring',
     notes: '向四周放出一圈音弹，另有一发沿准星飞出。',
     shot: { ...shot(12, 360, 0, 420, 1), life: 46 }, cooldown: 18, modifiers: { chargeLevels: 2 } },
@@ -382,6 +384,8 @@ function validateShot(pattern: Shot, id: string) {
       !Number.isFinite(pattern.spread) || pattern.spread < 0 || pattern.spread > 360 ||
       !Number.isFinite(pattern.speed) || pattern.speed <= 0 || !Number.isInteger(pattern.damage) || pattern.damage <= 0 ||
       (pattern.curve !== undefined && (!Number.isFinite(pattern.curve) || Math.abs(pattern.curve) > 2)) ||
+      (pattern.splash !== undefined && (!Number.isFinite(pattern.splash.radius) || pattern.splash.radius <= 0 ||
+        !Number.isFinite(pattern.splash.scale) || pattern.splash.scale <= 0 || pattern.splash.scale > 1)) ||
       (pattern.life !== undefined && (!Number.isInteger(pattern.life) || pattern.life < 1 || pattern.life > 240))) {
     throw new Error('Invalid shot pattern in ' + id)
   }

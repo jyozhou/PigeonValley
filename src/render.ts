@@ -698,8 +698,10 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
         }
       }
     } else {
-      const r = kind === 'clear' || kind === 'phase' ? 11 + t * 34 : 6 + t * 18
-      ring(ctx, x, y, r, color, kind === 'hurt' ? 2 : 1)
+      const r = effect.radius ? 10 + t * (effect.radius - 10) :
+        kind === 'clear' || kind === 'phase' ? 11 + t * 34 : 6 + t * 18
+      ring(ctx, x, y, r, color, effect.radius || kind === 'hurt' ? 2 : 1)
+      if (effect.radius && !reduced) ring(ctx, x, y, r * .75, color + '70')
       if (!reduced && (kind === 'hit' || kind === 'death' || kind === 'phase')) {
         for (let i = 0; i < 4; i++) {
           const angle = i * Math.PI / 2 + .4
@@ -957,9 +959,15 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   }
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
   if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y)
-  if (player.hp > 0 && (battle.ammo <= 1 || effects.some(effect => effect.kind === 'dry'))) {
+  if (player.hp > 0 && (battle.ammo <= battle.stats.tap.ammoCost || effects.some(effect => effect.kind === 'dry'))) {
     const point = project(player, camera, view)
-    text(ctx, `♪ ${battle.ammo}/${battle.maxAmmo}`, point.x, point.y - 27, 10, battle.ammo ? gold : threat, 'center', true)
+    const x = clamp(point.x, safe.x + 25, safe.x + safe.w - 25)
+    const y = Math.max(safe.y + (boss ? 94 : 51), point.y - 29)
+    const tone = battle.ammo >= battle.stats.tap.ammoCost ? gold : threat
+    plate(ctx, x - 19, y - 9, 38, 18, '#182134e5', '#d4b59e83', 4)
+    text(ctx, `♪ ${battle.ammo}/${battle.maxAmmo}`, x, y - 1, 10, tone, 'center', true)
+    rect(ctx, x - 12, y + 5, 24, 1, '#927c876b')
+    rect(ctx, x - 12, y + 5, clamp(battle.ammoRecharge, 0, 1) * 24, 1, tone)
   }
   if (game.debug) {
     text(ctx, `帧 ${battle.tick} · ${game.touchPhase} · 弹体 ${battle.bullets.length}`, safe.x + 18, safe.y + 72, 11, '#76ffd2')
@@ -1034,10 +1042,20 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
     plate(ctx, px, y + 25, 36, 24, '#152435', '#526b7b', 3)
     for (const [index, angle] of pattern.headings.entries()) {
       const reach = pattern.radial ? 12 : pattern.sequential ? 24 - index * Math.min(5, 17 / pattern.headings.length) : 23
-      const tip = { x: origin + Math.cos(angle) * reach, y: y + 37 + Math.sin(angle) * (pattern.radial ? 8 : 14) }
-      if (!pattern.sequential) line(ctx, origin, y + 37, tip.x, tip.y, gear.color + '80')
+      const bend = pattern.curve * reach / 2
+      const tip = { x: origin + Math.cos(angle) * reach, y: y + 37 + Math.sin(angle) * (pattern.radial ? 8 : 14) + bend }
+      if (pattern.curve) {
+        ctx.beginPath()
+        ctx.moveTo(origin, y + 37)
+        ctx.quadraticCurveTo(origin + (tip.x - origin) * .6, y + 37, tip.x, tip.y)
+        ctx.strokeStyle = gear.color + '80'
+        ctx.lineWidth = 1
+        ctx.stroke()
+      } else if (!pattern.sequential) line(ctx, origin, y + 37, tip.x, tip.y, gear.color + '80')
+      if (pattern.splash) ring(ctx, tip.x, tip.y, 5.4, gear.color + '90')
       diamond(ctx, tip.x, tip.y, 1.5, 2, gear.color)
     }
+    if (pattern.aimed) line(ctx, origin, y + 37, px + 33, y + 37, '#fff3d6')
   }
   line(ctx, x + 12, y + 52, x + w - 12, y + 52, '#6f82978c')
   gear.attributes.forEach((value, index) => text(ctx, value, x + 12, y + 64 + index * 14, 11, accent, 'left', false, w - 24))
@@ -1162,8 +1180,10 @@ function attributePanel(ctx: Context, before: Attributes, after: Attributes | un
       text(ctx, label, x, y, 11, color, 'left', false, 67)
       const labelWidth = ctx.measureText(label).width
       const changed = next && next.value !== value
+      const improved = next && (Number.isNaN(score) || next.score > score)
+      const reduced = next && (Number.isNaN(next.score) || next.score < score)
       text(ctx, changed ? `${value} → ${next.value}` : value, right, y, 12,
-        changed && next.score > score ? gained : changed && next.score < score ? threat : color,
+        changed && improved ? gained : changed && reduced ? threat : color,
         'right', true, right - x - labelWidth - 5)
       y += 16
     })
