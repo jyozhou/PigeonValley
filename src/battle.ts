@@ -261,7 +261,7 @@ export class Battle {
   get ammoRecharge() { return this.ammoProgress / this.stats.ammoRegenTicks }
   get gearReady() { return this.tick < this.traitUntil }
   get skyPressure() {
-    if (!this.room.contour || this.room.region === 'hollow') return 0
+    if (!this.room.contour || this.room.region && this.room.region !== 'wind') return 0
     const altitude = this.player.y - this.bounds.y - this.player.radius - skyWind.headroom
     return 1 - clamp(altitude / skyWind.height, 0, 1)
   }

@@ -1,17 +1,18 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, EXPEDITION_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import { expeditionStories } from './expedition-rooms.ts'
+import { TIDE_COURT_ID, tideCourtReward } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
-export const ROOM_LAYOUT = EXPEDITION_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = TIDE_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
-export const nextRoomLayout = (layout?: RoomLayout) => layout === CARD_LAYOUT ? CARD_LAYOUT : ROOM_LAYOUT
+export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
 export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
 export type Prop = Point & { kind: PropKind }
 export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
@@ -95,9 +96,11 @@ function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard)
   }
 
   const boss = template.kind === 'boss'
+  const tidal = template.id === TIDE_COURT_ID
   const shape = Math.floor(rng() * roomSizes.length)
   const size = card ? cardSizes[card.form] : roomSizes[shape]
-  const bounds = { x: FIELD.x, y: FIELD.y, w: pick(boss ? [628, 746] : size.w), h: pick(boss ? [635, 782] : size.h) }
+  const bounds = { x: FIELD.x, y: FIELD.y,
+    w: pick(tidal ? [744, 816] : boss ? [628, 746] : size.w), h: pick(tidal ? [645, 714] : boss ? [635, 782] : size.h) }
   const mirror = rng() < .5
   const point = (x: number, y: number) => ({
     x: Math.round(bounds.x + (mirror ? 1 - x : x) * bounds.w),
@@ -132,7 +135,12 @@ function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard)
     const center = point(x, y)
     add({ x: Math.round(center.x - width / 2), y: center.y, w: width, h: height })
   }
-  if (!boss) {
+  if (tidal) {
+    const sway = pick([-3, 3]) / 100
+    place(.20, .62 + sway, pick([101, 135]), 24)
+    place(.79, .52 - sway, pick([110, 143]), 23)
+    place(.47 + sway, .754 + sway, pick([68, 92]), 20)
+  } else if (!boss) {
     const sway = pick([-3, 3]) / 100
     if (shape === 0) {
       place(.26, .68 + sway, pick([116, 152]))
@@ -211,7 +219,7 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
     shelf('right', .64 - rise, .29, .069)
     block(.38 + reach, .28 + rise, .60 + reach, .332 + rise)
     if (alternate) block(.32 + reach, .70 + rise, .49 + reach, .744 + rise)
-  } else if (layout === EXPEDITION_LAYOUT && room.id === 'wing-curtain' && room.form === 'wide') {
+  } else if (layout >= EXPEDITION_LAYOUT && room.id === 'wing-curtain' && room.form === 'wide') {
     // Short decks climb in steps, leaving a low crossing and clear air above the wind break.
     shelf('left', .48 + rise, .18 + reach, .074)
     shelf('right', .71 - rise, .21 - reach, .090)
@@ -385,7 +393,7 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
   const room = interiorRoom(template, seed, depth, layout, card)
   if (layout < 5) return room
   const bounds = room.bounds ?? FIELD
-  const contour = roomContour(bounds, room.kind, room.region === 'hollow', seed ^ Math.imul(depth + 1, 0x77eb5421),
+  const contour = roomContour(bounds, room.kind, room.region === 'hollow' || room.id === TIDE_COURT_ID, seed ^ Math.imul(depth + 1, 0x77eb5421),
     room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form)
   const shaped = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }
@@ -436,6 +444,10 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
   }
   const rng = randomSource(seed ^ Math.imul(depth + 7, 0xc2b2ae35))
   const props = final ? [] : [prop('chest', 48), prop('portal', 146)]
+  if (room.id === TIDE_COURT_ID) {
+    if (!final) props.push(prop('echo', -59))
+    return props
+  }
   if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
   if (room.id === 'gate' || room.id === 'kiln' || expeditionStories[room.id]) props.push(prop('echo', -59))
   return props
@@ -450,8 +462,9 @@ export class FieldActivity {
   constructor(readonly room: Room, seed: number, depth: number, final: boolean, readonly offers: readonly Offer[], restored?: FieldState) {
     this.props = propsIn(room, seed, depth, final)
     this.solids = solidTerrain(room)
+    const chestLoot = room.id === TIDE_COURT_ID ? tideCourtReward : offers[1]
     this.state = restored ? { ...restored, drops: [...restored.drops] } :
-      { chestOpen: false, purchases: 0, drops: [], ...(offers[1] ? { chestLoot: offers[1] } : {}) }
+      { chestOpen: false, purchases: 0, drops: [], ...(chestLoot ? { chestLoot } : {}) }
   }
 
   addDefeat(target: Point & { id: number; hp: number }, total: number) {
@@ -462,8 +475,9 @@ export class FieldActivity {
     const energy = card && card.id !== 'first-bell' ? Math.floor(33 / total) + Number(target.id < 33 % total) : Math.ceil(33 / total)
     this.drop({ id: `${prefix}-coin`, kind: 'coin', amount: card?.coinRate ?? 1, x: target.x - 21, y: target.y })
     this.drop({ id: `${prefix}-energy`, kind: 'energy', amount: energy * (card?.energyRate ?? 1), x: target.x + 20, y: target.y })
-    if (this.defeated.size === 1 && this.offers[0]) {
-      this.drop({ id: 'enemy-gear', kind: 'gear', offer: this.offers[0], x: target.x, y: target.y - 8 })
+    if (this.defeated.size === 1) {
+      const offer = this.room.id === TIDE_COURT_ID ? this.offers.find(item => item.slot !== 'charge') : this.offers[0]
+      if (offer) this.drop({ id: 'enemy-gear', kind: 'gear', offer, x: target.x, y: target.y - 8 })
     }
   }
 

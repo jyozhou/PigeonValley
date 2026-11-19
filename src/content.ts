@@ -5,6 +5,7 @@ import { expeditionRooms } from './expedition-rooms.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
 import type { ShotVoice } from './sound-cues.ts'
+import { tideCourtRoom, tideOwl } from './tide-court.ts'
 export type { GearSlot } from './gear-effects.ts'
 
 export interface Shot {
@@ -286,6 +287,7 @@ export const enemies: EnemyDefinition[] = [
     phase(15, attack('rails', { ...shot(4, 0, 0, 304, 1), life: 143 }, 103, 41, -.29),
       attack('fan', shot(11, 126, 0, 216, 1), 99, 34)),
   ] },
+  tideOwl,
 ]
 export const enemyById = (id: string) => enemies.find(enemy => enemy.id === id)
 
@@ -294,7 +296,7 @@ export interface Room {
   name: string
   hint: string
   kind: 'training' | 'combat' | 'boss'
-  region?: 'wind' | 'hollow'
+  region?: 'wind' | 'hollow' | 'tidal'
   form?: RoomForm
   card?: RoomCard
   bounds?: Rect
@@ -395,6 +397,7 @@ export const rooms: Room[] = [
     spawns: [spawn('chorus', 280, 370)], rewardIds: [],
   },
   ...expeditionRooms,
+  tideCourtRoom,
 ]
 
 export const roomById = (id: string) => rooms.find(room => room.id === id)

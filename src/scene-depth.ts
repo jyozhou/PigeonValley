@@ -182,7 +182,45 @@ function kilnDepth(ctx: Context, roll: () => number, boss: boolean) {
   }
 }
 
-export function paintRoomDepth(ctx: Context, room: Room, bounds: Rect, hollow: boolean) {
+function tideDepth(ctx: Context, roll: () => number) {
+  const basin = 510 + Math.floor(roll() * 28)
+  const haze = ctx.createLinearGradient(0, basin - 85, 0, basin + 105)
+  haze.addColorStop(0, '#355b6800')
+  haze.addColorStop(.46, '#638e932a')
+  haze.addColorStop(.57, '#35606a4b')
+  haze.addColorStop(1, '#182d4152')
+  ctx.fillStyle = haze
+  ctx.fillRect(0, basin - 85, size, 190)
+  const beams = [88 + roll() * 38, 486 + roll() * 39]
+  for (const [index, x] of beams.entries()) {
+    const height = 285 + index * 78 + roll() * 45
+    const side = index === 0 ? 1 : -1
+    ctx.beginPath()
+    ctx.moveTo(x, basin + 4)
+    ctx.lineTo(x, height)
+    ctx.quadraticCurveTo(x + side * 16, height - 43, x + side * 44, height - 52)
+    ctx.quadraticCurveTo(x + side * 70, height - 42, x + side * 87, height)
+    ctx.lineTo(x + side * 87, basin + 4)
+    stroke(ctx, '#162c3e70', 17)
+    stroke(ctx, '#585b624d', 7)
+    stroke(ctx, '#92b7b02e', 1.8)
+    const lensX = x + side * 44
+    line(ctx, lensX, height - 46, lensX, height - 14, '#a7b6aa52')
+    diamond(ctx, lensX, height - 6, 7, 11, '#4b76796c')
+    diamond(ctx, lensX, height - 7, 2.9, 6, '#a4c6b5a0')
+    for (let mark = 0; mark < 6; mark++) {
+      const y = basin - mark * 15
+      line(ctx, x - 3, y, x + 3 + mark % 2 * 4, y, '#a1b9a958', 1.25)
+    }
+    for (let glint = 0; glint < 5; glint++) {
+      const y = basin + 12 + glint * 11
+      const length = 9 + roll() * 19
+      line(ctx, lensX - length / 2, y, lensX + length / 2, y, '#86bdb264')
+    }
+  }
+}
+
+export function paintRoomDepth(ctx: Context, room: Room, bounds: Rect, hollow: boolean, tidal = false) {
   let seed = 17
   for (const char of room.id) seed = Math.imul(seed, 31) ^ char.charCodeAt(0)
   const roll = randomSource(seed ^ Math.imul(bounds.w, 683) ^ Math.imul(bounds.h, 947))
@@ -193,7 +231,8 @@ export function paintRoomDepth(ctx: Context, room: Room, bounds: Rect, hollow: b
   ctx.translate(bounds.x, bounds.y)
   ctx.scale(bounds.w / size, bounds.h / size)
   if (roll() < .5) { ctx.translate(size, 0); ctx.scale(-1, 1) }
-  if (hollow) kilnDepth(ctx, roll, room.kind === 'boss')
+  if (tidal) tideDepth(ctx, roll)
+  else if (hollow) kilnDepth(ctx, roll, room.kind === 'boss')
   else windDepth(ctx, roll, room.kind === 'boss')
   ctx.restore()
 }

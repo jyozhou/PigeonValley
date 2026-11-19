@@ -85,12 +85,14 @@ const motifs = {
   pickup: [note('harp', 76, 0, .092, .74), note('chime', 81, .041, .140, .91)],
   portal: [note('horn', 57, 0, .196, .60), note('harp', 69, .051, .180, .64), note('chime', 76, .104, .202, .84)],
   'boss-phase': [note('drum', 45, 0, .232, .94), note('horn', 50, .052, .235, .96, .73), note('horn', 57, .134, .187, .56, .89)],
+  'tide-echo': [note('chime', 69, 0, .56, .91), note('chime', 76, .26, .71, 1.08), note('harp', 76, .47, .50, .24)],
 }
 
 const melodies = {
   title: { notes: [62, 69, 71, 66, 62, 69, 74, 76, 71, 69, 66, 64], bass: [50, 47, 43, 45], beat: .62 },
   valley: { notes: [64, 67, 69, 71, 74, 71, 69, 67, 69, 71, 67, 64], bass: [52, 48, 55, 50], beat: .45 },
   hollow: { notes: [57, 60, 64, 67, 64, 60, 55, 57, 62, 65, 64, 60], bass: [45, 41, 43, 40], beat: .56 },
+  tidal: { notes: [69, 76, 74, 71, 66, 69, 64, 71, 72, 76, 74, 66], bass: [45, 42, 40, 47], beat: .72, voice: 'bell' },
 }
 
 function wave(duration, sample) {
@@ -159,7 +161,7 @@ function shotWave(voice, { extra, drive, gain, harmonies }) {
   return arrangementWave([note(voice, midi, 0, length, gain, drive), ...notes])
 }
 
-function motifWave({ notes, bass, beat }) {
+function motifWave({ notes, bass, beat, voice = 'pluck' }) {
   const duration = beat * notes.length
   const noteHz = notes.map(pitch)
   const bassHz = bass.map(pitch)
@@ -169,7 +171,7 @@ function motifWave({ notes, bass, beat }) {
     const anchor = Math.floor(n / 3)
     const lowT = time % (beat * 3)
     const fade = Math.min(1, time / .035, (duration - time) / .065)
-    const high = timbre('pluck', tau * t * noteHz[n], t) * Math.min(1, t / .013) * Math.exp(-7 * t)
+    const high = timbre(voice, tau * t * noteHz[n], t) * Math.min(1, t / .013) * Math.exp(-7 * t)
     const low = Math.sin(tau * lowT * bassHz[anchor]) * Math.min(1, lowT / .15) * Math.exp(-1.9 * lowT)
     const echo = Math.sin(tau * (t + beat) * noteHz[(n + noteHz.length - 1) % noteHz.length]) * Math.exp(-7 * (t + beat))
     return fade * (.108 * high + .068 * low + .053 * echo)

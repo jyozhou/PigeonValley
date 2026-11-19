@@ -2,6 +2,7 @@ import { randomSource } from './math.ts'
 
 export const CARD_LAYOUT = 7
 export const EXPEDITION_LAYOUT = 8
+export const TIDE_LAYOUT = 9
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle'
@@ -47,13 +48,13 @@ const expeditionDecks: Readonly<Partial<Record<string, readonly RoomCard[]>>> = 
   'ember-bridge': [deck['star-cradle'], deck.choir],
 }
 
-export function roomCard(room: { id: string; kind: string }, seed: number, depth: number, layout = EXPEDITION_LAYOUT): RoomCard | undefined {
+export function roomCard(room: { id: string; kind: string }, seed: number, depth: number, layout = TIDE_LAYOUT): RoomCard | undefined {
   if (room.kind !== 'combat') return
   if (room.id === 'gate') return deck['first-bell']
   if (room.id === 'kiln') return deck.wayfarer
   let salt = Math.imul(depth + 1, 0x85ebca6b)
   for (const letter of room.id) salt = Math.imul(salt, 31) + letter.charCodeAt(0) | 0
-  const pool = (layout === EXPEDITION_LAYOUT && expeditionDecks[room.id]) || (gentleRooms.has(room.id) ? gentleDeck : crowdedDeck)
+  const pool = (layout >= EXPEDITION_LAYOUT && expeditionDecks[room.id]) || (gentleRooms.has(room.id) ? gentleDeck : crowdedDeck)
   return pool[Math.floor(randomSource(seed ^ salt)() * pool.length)]
 }
 

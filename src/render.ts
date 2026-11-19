@@ -24,10 +24,10 @@ export interface Viewport {
 type Context = CanvasRenderingContext2D
 type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
 type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
-type Backdrop = 'title' | 'valley' | 'hollow'
+type Backdrop = 'title' | 'valley' | 'hollow' | 'tidal'
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
-const artPaths = { valley: 'art/wind-valley.jpg', hollow: 'art/star-kiln.jpg', aling: 'art/aling-display.png' }
+const artPaths = { valley: 'art/wind-valley.jpg', hollow: 'art/star-kiln.jpg', tidal: 'art/tide-court.jpg', aling: 'art/aling-display.png' }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 type PlayerAnimation = { pose?: BirdPose['pose']; since: number }
@@ -122,6 +122,7 @@ const environment = {
   title: ['#111c34', '#36445c', '#617881', '#302f48', '#32475b', '#25394b', '#172b43', '#bfd1bb'],
   valley: ['#162839', '#294a55', '#57706d', '#233448', '#2d5360', '#254552', '#1e3443', '#80a498'],
   hollow: ['#181321', '#302238', '#5a333e', '#271c2a', '#503b5d', '#432e50', '#2b263e', '#d29b87'],
+  tidal: ['#0c182b', '#273e53', '#3c6270', '#1c3148', '#40586a', '#2b495a', '#142436', '#b4ddd3'],
 }
 
 function valleyLandmarks(ctx: Context) {
@@ -193,6 +194,16 @@ function scenery(ctx: Context, key: Backdrop) {
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
   if (key === 'hollow') {
     kilnVault(ctx)
+    return
+  }
+  if (key === 'tidal') {
+    ring(ctx, 180, 288, 62, '#acced552', 2)
+    for (const x of [-23, 255]) {
+      path(ctx, [x, 550, x, 348, x + 30, 306, x + 63, 277, x + 99, 306, x + 130, 348, x + 130, 550,
+        x + 109, 550, x + 109, 350, x + 63, 304, x + 21, 352, x + 21, 550], far)
+      rect(ctx, x, 525, 130, 5, near)
+    }
+    for (let i = 0; i < 9; i++) line(ctx, 65 + i % 3 * 51, 544 + i * 8, 133 + i % 3 * 57, 544 + i * 8, '#a5c7bf64')
     return
   }
   const moon = key === 'title' ? { x: 180, y: 274, r: 83 } : { x: 275, y: 209, r: 47 }
@@ -327,6 +338,13 @@ function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
     circle(ctx, x, y - 8, 7, '#995f49')
     circle(ctx, x, y - 8, 4, gold)
     rect(ctx, x - 1, y - 12, 2, 7, '#b67a4f')
+  } else if (game.world?.room.region === 'tidal') {
+    rect(ctx, x - 13, y + 6, 26, 9, '#365766')
+    plate(ctx, x - 9, y - 22, 18, 31, '#2e535d', '#9bd2c8', 4)
+    ring(ctx, x, y - 7, 5, '#b2d8c97a')
+    diamond(ctx, x, y - 7, 2.2, 5.3, '#9eddd2')
+    line(ctx, x - 4, y + 2, x + 4, y + 2, '#a8ced3')
+    if (game.journal.data.profile.tideEcho) sparkle(ctx, x + 10, y - 20, 4, '#daeebb')
   } else {
     rect(ctx, x - 10, y + 5, 20, 9, '#3d5362')
     plate(ctx, x - 8, y - 18, 16, 25, '#486370', mint, 3)
@@ -364,14 +382,24 @@ function potionIcon(ctx: Context, x: number, y: number) {
 
 function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
   const { bounds, room } = battle
-  if (room.attachedPlatforms) paintFloatingTerrain(ctx, room, bounds, hollow)
-  if (room.contour && room.attachedPlatforms) paintJoinedTerrain(ctx, bounds, room.contour, room.attachedPlatforms, hollow)
+  const tidal = room.region === 'tidal'
+  if (room.attachedPlatforms) paintFloatingTerrain(ctx, room, bounds, hollow, tidal)
+  if (room.contour && room.attachedPlatforms) paintJoinedTerrain(ctx, bounds, room.contour, room.attachedPlatforms, hollow, tidal)
   else paintRoomShell(ctx, bounds, room.platforms, hollow, room.contour)
   if (!room.contour) platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
   if (!room.attachedPlatforms) for (const block of room.platforms) platform(ctx, block, hollow)
 }
 
-function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, time: number) {
+function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, tidal: boolean, time: number) {
+  if (tidal) {
+    for (let i = 0; i < 12; i++) {
+      const length = 25 + (i % 5) * 13
+      const px = x - length + (i * 79 + time / (42 + i * 4)) % (w + length)
+      const py = y + h * (.796 + .013 * i) + Math.sin(i * 1.7 + time / 1130) * 3
+      line(ctx, px, py, px + length, py, i % 3 === 0 ? '#b5ded545' : '#9ed2d027', i % 4 === 0 ? 1.6 : .8)
+    }
+    return
+  }
   if (hollow) {
     for (let i = 0; i < 16; i++) {
       const fromRight = i % 2 === 0
@@ -410,8 +438,9 @@ function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, time: numb
 
 function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hollow: boolean, reduced: boolean, art: RoomArtwork) {
   const { bounds, room, player } = battle
+  const tidal = room.region === 'tidal'
   const visible = { ...camera, w: view.w / COMBAT_ZOOM, h: view.h / COMBAT_ZOOM }
-  paintRoomExterior(ctx, bounds, visible, hollow)
+  paintRoomExterior(ctx, bounds, visible, hollow, tidal)
   ctx.save()
   ctx.beginPath()
   ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h)
@@ -421,9 +450,9 @@ function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hol
   ctx.translate((camera.x + visible.w / 2 - bounds.x - bounds.w / 2) * depth,
     (camera.y + visible.h / 2 - bounds.y - bounds.h / 2) * depth * .8)
   if (art.depth) ctx.drawImage(art.depth as unknown as CanvasImageSource, bounds.x, bounds.y, bounds.w, bounds.h)
-  else paintRoomDepth(ctx, room, bounds, hollow)
+  else paintRoomDepth(ctx, room, bounds, hollow, tidal)
   ctx.restore()
-  roomAir(ctx, bounds, hollow, reduced ? 0 : battle.tick * TICK_MS)
+  roomAir(ctx, bounds, hollow, tidal, reduced ? 0 : battle.tick * TICK_MS)
   if (battle.skyPressure > 0) {
     ctx.save()
     ctx.globalAlpha = .17 + battle.skyPressure * .53
@@ -445,7 +474,7 @@ function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hol
     const { layer, area } = art.shell
     ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
   } else terrainArt(ctx, battle, hollow)
-  paintBoundaryResponse(ctx, bounds, player, hollow, room.contour, room.attachedPlatforms)
+  paintBoundaryResponse(ctx, bounds, player, hollow, room.contour, room.attachedPlatforms, tidal)
 }
 
 function chest(ctx: Context, x: number, y: number, open: boolean) {
@@ -496,9 +525,9 @@ const attackArt: Record<AttackKind, { edge: string; fill: string }> = {
 
 function warningPaths(ctx: Context, trails: readonly (readonly Point[])[], edge: string, fill: string) {
   ctx.beginPath()
-  for (const [origin, ...rest] of trails) {
-    ctx.moveTo(origin.x, origin.y)
-    for (const point of rest) ctx.lineTo(point.x, point.y)
+  for (const trail of trails) {
+    ctx.moveTo(trail[0].x, trail[0].y)
+    for (let i = 1; i < trail.length; i++) ctx.lineTo(trail[i].x, trail[i].y)
   }
   ctx.strokeStyle = edge + 'de'
   ctx.lineWidth = 3.5
@@ -732,6 +761,55 @@ function kilnChorus(ctx: Context, { core, phase, charge, motion, flash, recoveri
   diamond(ctx, 0, 0, 2.2, 3.1, '#fff1d2')
 }
 
+function tideOwl(ctx: Context, { core, phase, charge, motion, flash, recovering }: BossPose) {
+  const highTide = phase > 1
+  const ink = '#152133'
+  const enamel = highTide ? '#387d81' : '#315466'
+  const shell = flash ? '#fff8df' : highTide ? '#bce5cb' : '#93c1b8'
+  const brass = highTide ? '#efc68b' : '#c3a575'
+  const glow = charge > .55 ? core : highTide ? '#8af8df' : '#b6e0ca'
+  const outer = 21 + Math.round(motion / 2)
+  ring(ctx, 0, -1, 17, highTide ? '#83cdb280' : '#50747e80', 1.4)
+  for (const side of [-1, 1]) {
+    path(ctx, [side * 7, -9, side * 12, -12, side * (outer - 4), -13 - motion,
+      side * outer, -18 - motion, side * (outer + 2), -13 - motion, side * (outer + 2), -7 - motion,
+      side * (outer - 1), -2 - motion, side * 16, -1 - motion, side * 18, 3 - motion,
+      side * 13, 8, side * 8, 7, side * 6, 2], enamel, ink)
+    path(ctx, [side * 9, -8, side * 13, -10, side * (outer - 3), -12 - motion,
+      side * outer, -16 - motion, side * outer, -9 - motion, side * (outer - 2), -5 - motion,
+      side * 15, -3 - motion, side * 12, 0, side * 9, 2], shell)
+    path(ctx, [side * 10, -3, side * 14, -7 - motion, side * (outer - 3), -8 - motion,
+      side * (outer - 2), -10 - motion, side * (outer - 2), -6 - motion, side * (outer - 5), -4 - motion,
+      side * 15, -4 - motion, side * 11, 0], '#3c6874')
+    path(ctx, [side * 11, -1, side * 14, -4 - motion, side * (outer - 4), -5 - motion,
+      side * (outer - 6), -3 - motion, side * 14, -2 - motion, side * 10, 3], glow)
+    line(ctx, side * 11, 5, side * 16, 1 - motion, brass, 1.2)
+    if (highTide) diamond(ctx, side * (outer - 1), -13 - motion, 1.7, 2.2, glow)
+  }
+  const gaugeY = recovering ? 20 : 18
+  line(ctx, 0, 11, 0, gaugeY - 2, brass, 2.2)
+  circle(ctx, 0, gaugeY, 4.4, ink)
+  ring(ctx, 0, gaugeY, 3.5, brass, 1.25)
+  line(ctx, 0, gaugeY, motion > 0 ? 1.7 : recovering ? -1.6 : 0, gaugeY - 2.2, glow, 1.2)
+  rect(ctx, -.7, gaugeY - .5, 1.4, 1, shell)
+  path(ctx, [-10, -6, 10, -6, 12, 1, 9, 9, 5, 13, -5, 13, -9, 9, -12, 1], enamel, ink)
+  path(ctx, [-7, 3, -3, 1, 3, 1, 7, 3, 6, 8, 2, 11, -2, 11, -6, 8], '#5c978f', ink)
+  path(ctx, [-4, 5, 0, 7, 4, 5, 2, 9, 0, 10, -2, 9], shell)
+  diamond(ctx, 0, 8, 2.1, 2.7, highTide ? glow : brass)
+  path(ctx, [-12, -19, -6, -15, -2, -16, 2, -16, 6, -15, 12, -19, 12, -13, 14, -8,
+    11, -2, 6, 1, 0, 2, -6, 1, -11, -2, -14, -8, -12, -13], '#2e5162', ink)
+  path(ctx, [-11, -16, -5, -12, 0, -10, 5, -12, 11, -16, 11, -11, 12, -8, 9, -3,
+    5, -2, 0, -4, -5, -2, -9, -3, -12, -8, -11, -11], shell)
+  for (const x of [-5.5, 5.5]) {
+    circle(ctx, x, -7, 4, '#243044')
+    circle(ctx, x, -7, 2.75, glow)
+    rect(ctx, x - .7, -8.6, 1.45, 3.3, '#2c5264')
+    rect(ctx, x - 1.75, -8.9, 1.45, 1.5, '#fff9d9')
+  }
+  diamond(ctx, 0, -5, 2.2, 3.6, brass, '#3d3544')
+  diamond(ctx, 0, -13, 1.5, 2.2, glow)
+}
+
 function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
   const { data } = target
   const x = Math.round(target.x)
@@ -760,7 +838,8 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
       (sinceAttack >= 0 && sinceAttack < 13 && tick - target.phaseStartedAt > 13))
     const motion = reduced ? 0 : charge > 0 ? Math.ceil(charge * 4) : recovering ? -3 : Math.round(Math.sin(tick / 13) * 2)
     const pose = { core, phase: target.phase, charge, motion, flash: target.flash > tick, recovering }
-    if (data.id === 'chorus') kilnChorus(ctx, pose)
+    if (data.id === 'tide-owl') tideOwl(ctx, pose)
+    else if (data.id === 'chorus') kilnChorus(ctx, pose)
     else bellKeeper(ctx, pose)
   }
   else if (data.behavior === 'skimmer' || data.behavior === 'weave') wingedFoe(ctx, target, color, core, tick, reduced)
@@ -975,7 +1054,7 @@ function combatBossBar(ctx: Context, target: Target, name: string, center: numbe
   const { hp, data } = target
   const left = center - 86, y = top + 45, w = 172
   plate(ctx, left - 9, y, w + 18, 31, '#1b2032ea', '#bca1a976', 5)
-  text(ctx, name, left + 2, y + 9, 11, '#fcdfd8', 'left', true)
+  text(ctx, data.id === 'tide-owl' ? '听潮鸮' : name, left + 2, y + 9, 11, '#fcdfd8', 'left', true)
   for (let i = 0; i < data.phases.length; i++) {
     diamond(ctx, left + w - (data.phases.length - 1 - i) * 9 - 3, y + 9, 2.5, 3.5,
       i === target.phase - 1 ? '#ffe2af' : '#433a52', '#bd8799')
@@ -992,7 +1071,8 @@ function combatBossBar(ctx: Context, target: Target, name: string, center: numbe
   if (attack === 'sweep' || attack === 'rails') {
     const color = attackArt[attack].fill
     plate(ctx, center - 43, y + 30, 86, 19, '#202139e8', color + '67', 4)
-    text(ctx, attack === 'sweep' ? '钟鸣逆扫' : '炉轨流星', center, y + 40, 11, color, 'center')
+    const move = attack === 'sweep' ? '钟鸣逆扫' : data.id === 'tide-owl' ? '镜潮涌流' : '炉轨流星'
+    text(ctx, move, center, y + 40, 11, color, 'center')
   }
 }
 
@@ -1571,9 +1651,13 @@ function overlay(ctx: Context, game: Game, view: Rect, portrait?: Artwork) {
     feather(ctx, 173, full ? 365 : 354, 9, won ? gold : muted)
   } else if (game.scene === 'settings') {
     plate(ctx, 25, 128, 310, 503, surface, stroke, 8)
-    const { wins, losses, bestDepth } = game.journal.data.profile
+    const { wins, losses, bestDepth, tideEcho } = game.journal.data.profile
     header(ctx, '设置与战绩', 176, '通过 ' + wins + ' 局　·　失利 ' + losses + ' 局')
     text(ctx, bestDepth ? '最远到达第 ' + bestDepth + ' 间' : '本地暂无挑战记录', 180, 231, 12, mint, 'center')
+    if (tideEcho) {
+      diamond(ctx, 151, 274, 3.5, 5, '#a7e2df', '#487486')
+      text(ctx, '潮镜回声', 160, 274, 11, '#ade1dd')
+    }
   } else if (game.scene === 'practice') {
     plate(ctx, 25, 140, 310, 482, surface, stroke, 8)
     header(ctx, '首领训练', 184, game.practiceStatus)
@@ -1807,7 +1891,7 @@ export class Renderer {
     const scale = this.ratio * this.scale
     const view = this.viewport.screen
     const room = game.battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
-    const key = room?.region === 'hollow' ? 'hollow' : room ? 'valley' : 'title'
+    const key = room?.region === 'hollow' || room?.region === 'tidal' ? room.region : room ? 'valley' : 'title'
     if (game.battle) this.follow(game.battle, game.battle !== this.previousBattle)
     else this.scenery = undefined
     const cover = Math.max(this.width / WIDTH, this.height / HEIGHT)
@@ -1829,8 +1913,9 @@ export class Renderer {
     this.updateEffects(game.battle, now)
     const onTitle = game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice'
     const portrait = (onTitle || game.scene === 'equipment') ? this.image('aling') : undefined
+    const enclosed = key === 'hollow' || key === 'tidal'
     if (game.battle) combat(ctx, game, game.battle, this.camera, view, this.animation, this.effects, now,
-      key === 'hollow', this.roomArtwork(game.battle, key === 'hollow'))
+      enclosed, this.roomArtwork(game.battle, enclosed))
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
       overlay(ctx, game, view, portrait)
@@ -1857,7 +1942,7 @@ export class Renderer {
   }
 
   private backdrop(key: Backdrop) {
-    const art = this.image(key === 'hollow' ? 'hollow' : 'valley')
+    const art = this.image(key === 'title' ? 'valley' : key)
     if (art) {
       const scale = Math.max(WIDTH / art.width, HEIGHT / art.height)
       const w = art.width * scale, h = art.height * scale
@@ -1904,7 +1989,7 @@ export class Renderer {
     const area = shellArea(battle.bounds)
     const resolution = clamp(this.ratio * this.scale * COMBAT_ZOOM, 1, 1.6)
     const shell = this.rasterize(area, resolution, ctx => terrainArt(ctx, battle, hollow))
-    const depth = this.rasterize(battle.bounds, .84, ctx => paintRoomDepth(ctx, battle.room, battle.bounds, hollow))
+    const depth = this.rasterize(battle.bounds, .84, ctx => paintRoomDepth(ctx, battle.room, battle.bounds, hollow, battle.room.region === 'tidal'))
     const art = { shell: shell ? { layer: shell, area } : undefined, depth }
     this.scenery = { room: battle.room, art }
     return art

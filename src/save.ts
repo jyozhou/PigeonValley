@@ -23,6 +23,7 @@ export interface Profile {
   feathers: number
   lifeBonus: number
   bosses: string[]
+  tideEcho?: true
 }
 
 export const MAX_LIFE_BONUS = 2
@@ -162,6 +163,7 @@ function decode(raw: string | undefined): Envelope | undefined {
         typeof profile.tutorial !== 'boolean' || !count(profile.wins) || !count(profile.losses) ||
         !count(profile.challengeWins) || profile.challengeWins > profile.wins || !count(profile.bestDepth) ||
         !count(profile.feathers) || profile.feathers > PURSE_LIMIT || !count(profile.lifeBonus) ||
+        (profile.tideEcho !== undefined && profile.tideEcho !== true) ||
         profile.lifeBonus > MAX_LIFE_BONUS || !Array.isArray(profile.bosses) ||
         new Set(profile.bosses).size !== profile.bosses.length ||
         !profile.bosses.every(id => typeof id === 'string' && roomById(id)?.kind === 'boss')) return undefined

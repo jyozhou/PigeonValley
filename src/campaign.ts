@@ -1,7 +1,8 @@
 import { roomById, rooms, type Room } from './content.ts'
 import { randomSource } from './math.ts'
-import { CARD_LAYOUT, EXPEDITION_LAYOUT, roomCard } from './room-cards.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, roomCard } from './room-cards.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
+import { TIDE_COURT_DEPTH, TIDE_COURT_ID } from './tide-court.ts'
 
 type Stage = { room: string; heal?: number } | { region: 'wind' | 'hollow'; exclude: string }
 
@@ -41,6 +42,15 @@ const showcase: readonly ShowcaseStage[] = [
   { room: 'heart' },
 ]
 
+const expandedKilnBranches = {
+  drums: [['glass', 'cool-flue'], ['lanterns', 'ember-bridge']],
+  glass: [['drums', 'cool-flue'], ['lanterns', 'ember-bridge']],
+  loom: [['glass', 'cool-flue'], ['furnace', 'ember-bridge']],
+  furnace: [['drums', 'cool-flue'], ['loom', 'ember-bridge']],
+  'cool-flue': [['drums', 'glass'], ['lanterns', 'ember-bridge']],
+  'ember-bridge': [['glass', 'cool-flue'], ['loom', 'furnace']],
+} satisfies Record<string, Branch>
+
 const expandedShowcase: readonly ShowcaseStage[] = [
   showcase[0],
   { from: { gate: [['slope', 'reeds', 'side-bells'], ['bridge', 'arch', 'wing-curtain']] } },
@@ -55,19 +65,20 @@ const expandedShowcase: readonly ShowcaseStage[] = [
   showcase[3],
   showcase[4],
   { from: { kiln: [['drums', 'glass', 'cool-flue'], ['loom', 'furnace', 'ember-bridge']] } },
-  { from: {
-    drums: [['glass', 'cool-flue'], ['lanterns', 'ember-bridge']],
-    glass: [['drums', 'cool-flue'], ['lanterns', 'ember-bridge']],
-    loom: [['glass', 'cool-flue'], ['furnace', 'ember-bridge']],
-    furnace: [['drums', 'cool-flue'], ['loom', 'ember-bridge']],
-    'cool-flue': [['drums', 'glass'], ['lanterns', 'ember-bridge']],
-    'ember-bridge': [['glass', 'cool-flue'], ['loom', 'furnace']],
-  } },
+  { from: expandedKilnBranches },
   showcase[7],
 ]
 
+const tideBranch = ([ordinary, risky]: Branch): Branch => [ordinary, [...risky, TIDE_COURT_ID]]
+const tideShowcase = expandedShowcase.map((stage, depth) => depth === TIDE_COURT_DEPTH ? { from: {
+  ...expandedKilnBranches,
+  loom: tideBranch(expandedKilnBranches.loom),
+  furnace: tideBranch(expandedKilnBranches.furnace),
+  'ember-bridge': tideBranch(expandedKilnBranches['ember-bridge']),
+} } : stage)
+
 const expandedIds = new Set(expeditionRooms.map(room => room.id))
-const showcaseFor = (layout?: number) => layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
+const showcaseFor = (layout?: number) => layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN
 export interface RoutePosition { campaign: Campaign; depth: number; seed: number; room?: string; layout?: number }
@@ -95,6 +106,7 @@ const benefits: Readonly<Partial<Record<string, RoomBenefits>>> = {
   loom: risk,
   lanterns: risk,
   furnace: risk,
+  [TIDE_COURT_ID]: { kind: 'risk', healing: 1, coins: 2, bonusRewards: 1 },
   heart: { kind: 'boss', healing: 0, coins: 0, bonusRewards: 0 },
 }
 
@@ -110,7 +122,7 @@ export function isFinal({ campaign, depth, layout }: RoutePosition) {
 export function roomBenefits({ campaign, depth, room, seed, layout }: RoutePosition): RoomBenefits {
   if (campaign === SHOWCASE_CAMPAIGN) {
     const template = room && roomById(room)
-    const card = (layout === CARD_LAYOUT || layout === EXPEDITION_LAYOUT) && template && roomCard(template, seed, depth, layout)
+    const card = layout !== undefined && layout >= CARD_LAYOUT && template && roomCard(template, seed, depth, layout)
     if (card) return { kind: card.kind, healing: card.healing ?? 0, coins: card.id === 'murmuration' ? 3 : 1,
       bonusRewards: Number(card.extraGear === true) }
     return (room && benefits[room]) || regular
@@ -191,6 +203,7 @@ export function validateCampaigns() {
   }
   validateShowcase(showcase)
   validateShowcase(expandedShowcase)
+  validateShowcase(tideShowcase)
 }
 
 function validateShowcase(stages: readonly ShowcaseStage[]) {

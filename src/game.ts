@@ -4,12 +4,13 @@ import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN, type Campaign }
 import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
-import { clamp, inside, type Point, type Rect } from './math.ts'
+import { clamp, distance, inside, segmentRect, type Point, type Rect } from './math.ts'
 import { applyOffer, buildOffers, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
 import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
+import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
@@ -135,12 +136,17 @@ export class Game {
     return this.battle && this.world?.nearby(this.battle.player, this.battle.result === 'clear')
   }
   get storyLines() {
+    if (this.world?.room.id === TIDE_COURT_ID) return this.journal.data.profile.tideEcho ? tideCourtCoda : tideCourtHint
     const story = this.world && expeditionStories[this.world.room.id]
     if (story) return story
     return this.world?.room.id === 'kiln' ? ['断掉的钟声来自星窑。', '守炉人把旧谱刻在炉壁，等一个归巢的人接续。'] :
       ['每年春天，谷中的风钟引候鸟归巢。', '星窑一夜失声，哨塔也认不出迁徙的鸟群。', '阿翎带着羽弦琴下谷，去找下一声钟响。']
   }
   get maxHp() { return this.battle?.maxHp ?? this.run?.maxHp ?? MAX_HP + this.journal.data.profile.lifeBonus }
+  get practiceRooms() {
+    const { bosses, wins } = this.journal.data.profile
+    return rooms.filter(room => room.kind === 'boss' && (bosses.includes(room.id) || wins > 0 && room.id !== TIDE_COURT_ID))
+  }
   get transition() { return this.settings.reducedMotion ? 0 : Math.max(0, 1 - this.sceneAge / transitionMs) }
   get settings() {
     const { music, muted, reducedMotion, leftHanded } = this.journal.data.profile
@@ -202,8 +208,9 @@ export class Game {
       if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
       const { bounds, platforms, contour, attachedPlatforms, start, spawns, form, card } = generated
       const shape = room.kind === 'boss' ? '首领场' : form ? formLabels[form] : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
-      return { id, name: room.name, detail: `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
-        risk, reward: card ? cardBenefit(card) : reward, card,
+      const tidal = id === TIDE_COURT_ID
+      return { id, name: room.name, detail: tidal ? '可选首领 · 听潮鸮' : `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
+        risk, reward: tidal ? '宝箱游月铃 · 清房回 1 生命' : card ? cardBenefit(card) : reward, card,
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour, start } }
     })
     this.plannedRoutes = { run, field, entries }
@@ -302,13 +309,14 @@ export class Game {
         ]
       }
       case 'practice': {
-        const { feathers, lifeBonus, wins, bosses } = this.journal.data.profile
-        const actions = rooms.filter(room => room.kind === 'boss' && (wins > 0 || bosses.includes(room.id)))
-          .map((room, index) => button(room.name, 290 + index * 54, () => this.trainBoss(room.id)))
+        const { feathers, lifeBonus, wins } = this.journal.data.profile
+        const actions = this.practiceRooms.map((room, index) =>
+          button(room.id === TIDE_COURT_ID ? '听潮鸮' : room.name, 290 + index * 54, () => this.trainBoss(room.id)))
+        const extrasY = actions.length > 2 ? 452 : 398
         if (lifeBonus < MAX_LIFE_BONUS && feathers >= this.lifeCost)
-          actions.push(button(`起始生命 +1 · ${this.lifeCost} 回声`, 398, () => this.upgradeLife()))
-        if (wins && !this.run) actions.push(button('单生命挑战', 452, () => this.start(true)))
-        return [...actions, button('返回标题', 506, () => this.open('title'))]
+          actions.push(button(`起始生命 +1 · ${this.lifeCost} 回声`, extrasY, () => this.upgradeLife()))
+        if (wins && !this.run) actions.push(button('单生命挑战', extrasY + 54, () => this.start(true)))
+        return [...actions, button('返回标题', extrasY + 108, () => this.open('title'))]
       }
       default:
         return []
@@ -435,7 +443,10 @@ export class Game {
       for (const target of this.battle.targets) this.world.addDefeat(target, this.battle.targets.length)
       this.collectResources(false)
     }
-    if (field) return
+    if (field) {
+      this.tryTideEcho(commands)
+      return
+    }
     if (this.battle.result) {
       this.resetInput()
       if (this.practiceRoom) {
@@ -451,6 +462,20 @@ export class Game {
 
   private playEffect(id: EffectSound) {
     if (!this.journal.data.profile.muted) this.sound(id)
+  }
+
+  private tryTideEcho(commands: readonly Command[]) {
+    const { world, battle } = this
+    const { profile } = this.journal.data
+    if (profile.tideEcho || world?.room.id !== TIDE_COURT_ID || !battle ||
+        !commands.some(command => command.kind === 'release' && command.angle === undefined && command.heldMs >= battle.firstChargeMs)) return
+    const echo = world.props.find(prop => prop.kind === 'echo')
+    if (!echo || distance(battle.player, echo) > tideEchoReach ||
+        battle.walls.some(wall => segmentRect(battle.player, echo, wall) !== Infinity)) return
+    this.save({ ...this.journal.data, profile: { ...profile, tideEcho: true } }, () => {
+      this.open('story')
+      this.playEffect('tide-echo')
+    })
   }
 
   contact(event: Contact) {
@@ -833,7 +858,8 @@ export class Game {
     this.practiceRoom = id
     this.world = undefined
     const maxHp = MAX_HP + this.journal.data.profile.lifeBonus
-    const arena = seededRoom(room, this.run?.seed ?? 0, room.region === 'hollow' ? 7 : 3)
+    const depth = id === TIDE_COURT_ID ? TIDE_COURT_DEPTH : room.region === 'hollow' ? 7 : 3
+    const arena = seededRoom(room, this.run?.seed ?? 0, depth)
     this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp)
     this.open('battle')
   }

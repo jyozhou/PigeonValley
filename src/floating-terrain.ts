@@ -237,13 +237,31 @@ function kilnFace(ctx: Context, { bounds, landmark, roll }: Fixture, form: RoomF
   }
 }
 
-function solidFixture(ctx: Context, fixture: Fixture, form: RoomForm, hollow: boolean) {
+function tideFace(ctx: Context, { bounds, roll }: Fixture) {
+  const { x, y, w, h } = bounds
+  box(ctx, x, y, w, h, '#364d5d')
+  for (let row = y + 5; row < y + h; row += 13) {
+    const shift = 9 + roll() * 14
+    for (let start = x - shift; start < x + w; start += 30) {
+      box(ctx, start, row, 29, 12, roll() < .3 ? '#547275' : '#405d69')
+      box(ctx, start + 3, row + 2, 22, 1.1, '#adc6b665')
+    }
+  }
+  for (let beam = x + 7; beam < x + w - 4; beam += 46) {
+    box(ctx, beam, y + 3, 5, h - 4, '#34525d')
+    box(ctx, beam + 1, y + 3, 1.2, h - 4, '#9bb8ac')
+    if (h > 16) shape(ctx, [beam + 2, y + 6, beam + 5, y + 10, beam + 2, y + 14, beam - 1, y + 10], '#d0d0a4')
+  }
+}
+
+function solidFixture(ctx: Context, fixture: Fixture, form: RoomForm, hollow: boolean, tidal: boolean) {
   const { blocks, bounds, landmark } = fixture
   ctx.save()
   ctx.beginPath()
   for (const block of blocks) ctx.rect(block.x, block.y, block.w, block.h)
   ctx.clip()
-  if (hollow) kilnFace(ctx, fixture, form)
+  if (tidal) tideFace(ctx, fixture)
+  else if (hollow) kilnFace(ctx, fixture, form)
   else valleyFace(ctx, fixture)
   const shade = ctx.createLinearGradient(0, bounds.y, 0, bounds.y + bounds.h)
   shade.addColorStop(0, '#dac6aa19')
@@ -253,8 +271,8 @@ function solidFixture(ctx: Context, fixture: Fixture, form: RoomForm, hollow: bo
   ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h)
   for (const block of blocks) for (const { low, high } of exposedTop(block, blocks)) {
     const width = high - low
-    box(ctx, low, block.y, width, 4, hollow ? '#a67564' : landmark === 'bridge' ? '#9c9274' : '#81a193')
-    box(ctx, low, block.y, width, 1.55, hollow ? '#e1b58c' : '#c1d2ab')
+    box(ctx, low, block.y, width, 4, tidal ? '#729a9b' : hollow ? '#a67564' : landmark === 'bridge' ? '#9c9274' : '#81a193')
+    box(ctx, low, block.y, width, 1.55, tidal ? '#d1e6d2' : hollow ? '#e1b58c' : '#c1d2ab')
     if (hollow) {
       for (let px = low + 6; px < high - 5; px += 15) box(ctx, px, block.y + 2, 2.2, 2, '#4c3640')
     } else {
@@ -267,7 +285,7 @@ function solidFixture(ctx: Context, fixture: Fixture, form: RoomForm, hollow: bo
   ctx.restore()
 }
 
-export function paintFloatingTerrain(ctx: Context, room: Room, bounds: Rect, hollow: boolean) {
+export function paintFloatingTerrain(ctx: Context, room: Room, bounds: Rect, hollow: boolean, tidal = false) {
   const form: RoomForm = room.form ?? (bounds.h < 510 && bounds.w >= 700 ? 'flat' :
     bounds.w >= 700 ? 'wide' : bounds.h >= 790 ? 'shaft' : 'compact')
   const grouped = formations(room.platforms)
@@ -284,5 +302,5 @@ export function paintFloatingTerrain(ctx: Context, room: Room, bounds: Rect, hol
     return { blocks, bounds: field, landmark, roll }
   })
   for (const fixture of fixtures) fittings(ctx, fixture, bounds, form)
-  for (const fixture of fixtures) solidFixture(ctx, fixture, form, hollow)
+  for (const fixture of fixtures) solidFixture(ctx, fixture, form, hollow, tidal)
 }

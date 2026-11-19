@@ -6,6 +6,7 @@ const roofDepth = 64
 const groundDepth = 88
 const stoneShadow = '#14222d'
 const forgeShadow = '#201724'
+const tideShadow = '#101d2c'
 
 export function shellArea({ x, y, w, h }: Rect): Rect {
   return { x: x - sideDepth, y: y - roofDepth, w: w + sideDepth * 2, h: h + roofDepth + groundDepth }
@@ -36,9 +37,9 @@ function trace(ctx: Context, color: string, width: number, points: readonly numb
 }
 
 // Paint the room beyond the cached strip when the viewport is larger than the room.
-export function paintRoomExterior(ctx: Context, bounds: Rect, visible: Rect, hollow: boolean) {
+export function paintRoomExterior(ctx: Context, bounds: Rect, visible: Rect, hollow: boolean, tidal = false) {
   const area = shellArea(bounds)
-  const shade = hollow ? forgeShadow : stoneShadow
+  const shade = tidal ? tideShadow : hollow ? forgeShadow : stoneShadow
   const start = Math.max(visible.y, hollow ? area.y : bounds.y)
   const end = Math.min(visible.y + visible.h, area.y + area.h)
   fill(ctx, visible.x, start, area.x - visible.x, end - start, shade)
@@ -291,13 +292,19 @@ function contourSilhouette(ctx: Context, bounds: Rect, contour: readonly Rect[],
   for (const block of contour) ctx.rect(block.x, block.y, block.w, block.h)
 }
 
-function weatheredBlocks(ctx: Context, bounds: Rect, area: Rect, joined: readonly Rect[], hollow: boolean, roll: () => number) {
+function weatheredBlocks(ctx: Context, bounds: Rect, area: Rect, joined: readonly Rect[], hollow: boolean, tidal: boolean, roll: () => number) {
   const roof = hollow ? 143 : 0
+  const [light, mid, seam, crack] = tidal ? ['#506b72', '#3c5364', '#9ab0a655', '#2035458e'] :
+    ['#654a55', '#503848', '#9a71574f', '#28233180']
   const paintTile = hollow
     ? (x: number, y: number, depth: number, height: number) => {
-      fill(ctx, x + 1, y + 1, depth - 2, height - 1.5, roll() < .38 ? '#654a55' : '#503848')
-      fill(ctx, x + 3, y + 2, depth - 7, 1.15, '#9a71574f')
-      fill(ctx, x + 6, y + height - 4, 4 + roll() * 13, 1.2, '#28233180')
+      fill(ctx, x + 1, y + 1, depth - 2, height - 1.5, roll() < .38 ? light : mid)
+      fill(ctx, x + 3, y + 2, depth - 7, 1.15, seam)
+      fill(ctx, x + 6, y + height - 4, 4 + roll() * 13, 1.2, crack)
+      if (tidal && roll() < .21) {
+        fill(ctx, x + depth * .58, y + 2, 1.8, height * .49, '#7b9c9165')
+        fill(ctx, x + depth * .64, y + 2, 2.1, height * .76, '#8eae9e2d')
+      }
     }
     : (x: number, y: number, depth: number, height: number) => {
       const rise = 3 + roll() * 12
@@ -327,7 +334,7 @@ function weatheredBlocks(ctx: Context, bounds: Rect, area: Rect, joined: readonl
   }
 }
 
-function vaultCourse(ctx: Context, { x, y, w, h }: Rect, contour: readonly Rect[]) {
+function vaultCourse(ctx: Context, { x, y, w, h }: Rect, contour: readonly Rect[], tidal: boolean) {
   const roof = contour.filter(block => block.y === y && block.h < h * .27)
     .sort((a, b) => a.x - b.x)
   if (!roof.length) return
@@ -342,32 +349,32 @@ function vaultCourse(ctx: Context, { x, y, w, h }: Rect, contour: readonly Rect[
   }
   const end = points[points.length - 1]
   ctx.lineTo(end.x, end.y)
-  ctx.strokeStyle = '#3d2939b5'
+  ctx.strokeStyle = tidal ? '#243c50d2' : '#3d2939b5'
   ctx.lineWidth = 13
   ctx.stroke()
-  ctx.strokeStyle = '#9b6e6166'
+  ctx.strokeStyle = tidal ? '#b8b39774' : '#9b6e6166'
   ctx.lineWidth = 1.4
   ctx.stroke()
   let previous = -Infinity
   for (const point of points) {
     if (point.x - previous < 24) continue
     const slope = (center - point.x) / (w * .5)
-    trace(ctx, '#251d2a8f', 1.6, [point.x - 5 * slope, point.y - 8, point.x + 5 * slope, point.y + 5])
+    trace(ctx, tidal ? '#19313eaa' : '#251d2a8f', 1.6, [point.x - 5 * slope, point.y - 8, point.x + 5 * slope, point.y + 5])
     previous = point.x
   }
 }
 
 function drawContour(ctx: Context, bounds: Rect, contour: readonly Rect[], joined: readonly Rect[],
-    hollow: boolean, roll: () => number) {
+    hollow: boolean, roll: () => number, tidal: boolean) {
   const area = shellArea(bounds)
   const solids = terrainUnion(contour, joined)
   ctx.save()
   contourSilhouette(ctx, bounds, solids, hollow)
   ctx.clip()
-  fill(ctx, area.x, area.y, area.w, area.h, hollow ? '#352a39' : '#36535b')
-  weatheredBlocks(ctx, bounds, area, joined, hollow, roll)
-  if (hollow) vaultCourse(ctx, bounds, contour)
-  const shade = hollow ? forgeShadow : stoneShadow
+  fill(ctx, area.x, area.y, area.w, area.h, tidal ? '#263b4d' : hollow ? '#352a39' : '#36535b')
+  weatheredBlocks(ctx, bounds, area, joined, hollow, tidal, roll)
+  if (hollow) vaultCourse(ctx, bounds, contour, tidal)
+  const shade = tidal ? tideShadow : hollow ? forgeShadow : stoneShadow
   for (const [from, to] of [[area.x, bounds.x - 27], [area.x + area.w, bounds.x + bounds.w + 27]]) {
     const mineral = ctx.createLinearGradient(from, 0, to, 0)
     mineral.addColorStop(0, shade)
@@ -391,11 +398,12 @@ function drawContour(ctx: Context, bounds: Rect, contour: readonly Rect[], joine
     ctx.save()
     attachToRim(ctx, face, (face.low + face.high) / 2)
     if (hollow) {
-      fill(ctx, -half, -5, half * 2, 5, '#49313f67')
-      fill(ctx, -half, -1.45, half * 2, 1.45, floor ? '#c291746f' : '#b4867760')
+      fill(ctx, -half, -5, half * 2, 5, tidal ? '#22374788' : '#49313f67')
+      const edge = tidal ? floor ? '#a9c9bfb4' : '#b1b7997d' : floor ? '#c291746f' : '#b4867760'
+      fill(ctx, -half, -1.45, half * 2, 1.45, edge)
       if (floor && half > 18) {
         for (let x = -half + 10; x < half - 5; x += 28) {
-          fill(ctx, x, -4.5, 2.2, 2.5, '#d5a78166')
+          fill(ctx, x, -4.5, 2.2, 2.5, tidal ? '#c2d7b26f' : '#d5a78166')
         }
       }
     } else {
@@ -412,10 +420,10 @@ function drawContour(ctx: Context, bounds: Rect, contour: readonly Rect[], joine
   ctx.restore()
 }
 
-export function paintJoinedTerrain(ctx: Context, bounds: Rect, contour: readonly Rect[], joined: readonly Rect[], hollow: boolean) {
+export function paintJoinedTerrain(ctx: Context, bounds: Rect, contour: readonly Rect[], joined: readonly Rect[], hollow: boolean, tidal = false) {
   const { y, w, h } = bounds
   const roll = randomSource((w * 73856093) ^ (h * 19349663) ^ y)
-  drawContour(ctx, bounds, contour, joined, hollow, roll)
+  drawContour(ctx, bounds, contour, joined, hollow, roll, tidal)
 }
 
 export function paintRoomShell(ctx: Context, bounds: Rect, platforms: readonly Rect[], hollow: boolean,
@@ -449,7 +457,7 @@ export function paintRoomShell(ctx: Context, bounds: Rect, platforms: readonly R
 }
 
 export function paintBoundaryResponse(ctx: Context, bounds: Rect, player: Point, hollow: boolean,
-    contour?: readonly Rect[], joined?: readonly Rect[]) {
+    contour?: readonly Rect[], joined?: readonly Rect[], tidal = false) {
   if (contour?.length) {
     let closest: RimFace | undefined
     let distance = 26
@@ -474,7 +482,7 @@ export function paintBoundaryResponse(ctx: Context, bounds: Rect, player: Point,
     ctx.beginPath()
     ctx.moveTo(-span, -1)
     ctx.quadraticCurveTo(0, -9, span, -1)
-    ctx.strokeStyle = hollow ? '#ffc68d' : '#d2efd0'
+    ctx.strokeStyle = tidal ? '#b4f8ed' : hollow ? '#ffc68d' : '#d2efd0'
     ctx.lineWidth = 1.4
     ctx.stroke()
     ctx.restore()
