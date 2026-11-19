@@ -1,6 +1,6 @@
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, WIDTH } from './config.ts'
-import { roomById } from './content.ts'
+import { roomById, type AttackKind } from './content.ts'
 import { affixById, elementArt, elements } from './gear-effects.ts'
 import { gearCards, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, loadoutAttributes, slotLabels } from './loot.ts'
@@ -380,7 +380,7 @@ function chest(ctx: Context, x: number, y: number, open: boolean) {
 
 const foePalette: Record<string, string> = {
   sentry: '#d2b3dd', skimmer: '#89d4c7', drummer: '#d99b8a', lantern: '#f3be7a',
-  needle: '#aebbef', weaver: '#d9a2d6', keeper: '#b5afd9', chorus: '#e8a2bf',
+  needle: '#aebbef', weaver: '#d9a2d6',
   'wind-knot': '#aec78f', 'sail-ray': '#9cdbd7', 'cinder-moth': '#f0a77f',
 }
 
@@ -388,33 +388,47 @@ type Battle = NonNullable<Game['battle']>
 type Target = Battle['targets'][number]
 type Bullet = Battle['bullets'][number]
 
+const attackArt: Record<AttackKind, { edge: string; fill: string }> = {
+  fan: { edge: '#422646', fill: '#ffa0b9' },
+  ring: { edge: '#502c49', fill: '#ffc27c' },
+  burst: { edge: '#46243a', fill: '#ff9386' },
+  cross: { edge: '#572e4e', fill: '#ffd094' },
+  aimed: { edge: '#4d2942', fill: '#ffb889' },
+  arc: { edge: '#3e2956', fill: '#eab3ff' },
+}
+
 function telegraph(ctx: Context, battle: Battle, target: Target) {
-  const { x, y, aim, warningSpread, telegraph: warning, data } = target
-  if (!target.warning && !warning) return
-  const r = data.radius + 4
-  const isRing = warning?.kind === 'ring' || warningSpread === 360
-  const angle = warning?.angle ?? aim
-  const length = data.behavior === 'boss' ? 108 : 53
-  const color = warning && warning.endsAt - battle.tick <= 7 ? '#ffdfb4' : threat
-  ring(ctx, x, y, r, color, 1.5)
-  if (isRing) {
-    ring(ctx, x, y, r + 8, color)
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4
-      line(ctx, x + Math.cos(a) * (r + 7), y + Math.sin(a) * (r + 7), x + Math.cos(a) * (r + 14), y + Math.sin(a) * (r + 14), color)
-    }
-  } else {
-    const directions = warning?.directions ?? [angle]
-    for (const direction of directions.slice(0, 10)) {
-      const dx = Math.cos(direction)
-      const dy = Math.sin(direction)
-      const turn = warning?.curve ?? 0
-      const px = x + dx * (r + length) / 2, py = y + dy * (r + length) / 2
-      if (turn) line(ctx, x + dx * r, y + dy * r, px, py, color)
-      line(ctx, turn ? px : x + dx * r, turn ? py : y + dy * r,
-        x + Math.cos(direction + turn * .27) * length, y + Math.sin(direction + turn * .27) * length, color)
-    }
+  const { x, y, telegraph: warning, data } = target
+  if (!warning) return
+  const { edge, fill } = attackArt[warning.kind]
+  const progress = clamp((battle.tick - warning.startedAt) / (warning.endsAt - warning.startedAt), 0, 1)
+  const reach = data.radius + 5
+  ctx.save()
+  ctx.beginPath()
+  for (const trail of warning.trails) {
+    ctx.moveTo(x, y)
+    for (let i = 1; i < trail.length; i++) ctx.lineTo(trail[i].x, trail[i].y)
   }
+  ctx.strokeStyle = edge + 'de'
+  ctx.lineWidth = 3.5
+  ctx.stroke()
+  ctx.strokeStyle = fill + (progress > .77 ? 'dc' : '93')
+  ctx.lineWidth = 1.35
+  ctx.stroke()
+  circle(ctx, x, y, reach + 1, '#181426b9')
+  ring(ctx, x, y, reach + 3, edge, 3)
+  ring(ctx, x, y, reach + 3, fill + '8c', 1)
+  ctx.beginPath()
+  ctx.arc(x, y, reach + 3, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2)
+  ctx.lineWidth = 2.6
+  ctx.strokeStyle = progress > .77 ? '#fff0ca' : fill
+  ctx.stroke()
+  for (const heading of warning.directions) {
+    const dx = Math.cos(heading), dy = Math.sin(heading)
+    line(ctx, x + dx * (reach + 6), y + dy * (reach + 6),
+      x + dx * (reach + 9), y + dy * (reach + 9), fill, 1.5)
+  }
+  ctx.restore()
 }
 
 function wingedFoe(ctx: Context, target: Target, color: string, core: string, tick: number, reduced: boolean) {
@@ -453,11 +467,11 @@ function wingedFoe(ctx: Context, target: Target, color: string, core: string, ti
 
 function stationaryFoe(ctx: Context, id: string, color: string, core: string, tick: number) {
   if (id === 'drummer') {
-    plate(ctx, -13, -8, 26, 16, '#573f5d', color, 4)
-    path(ctx, [-12, -8, -7, -12, 7, -12, 12, -8, 7, -4, -7, -4], '#87637a', color)
-    for (const x of [-9, -3, 3, 9]) line(ctx, x, -2, x - 2, 6, '#e3b286')
-    sparkle(ctx, 0, -8, 3, core)
-    rect(ctx, -6, 8, 12, 3, '#273349')
+    path(ctx, [-15, -8, -9, -13, 9, -13, 15, -8, 12, 7, 6, 11, -6, 11, -12, 7], '#241b32', color)
+    path(ctx, [-13, -7, -9, -2, 9, -2, 13, -7, 10, 6, 6, 9, -6, 9, -10, 6], '#704054')
+    for (const x of [-9, -3, 3, 9]) line(ctx, x, 0, x * .68, 6, '#e2b281')
+    path(ctx, [-12, -8, -7, -12, 7, -12, 12, -8, 7, -4, -7, -4], '#997389', '#e0b39f')
+    sparkle(ctx, 0, -8, 4, core)
     return
   }
   if (id === 'wind-knot') {
@@ -470,48 +484,76 @@ function stationaryFoe(ctx: Context, id: string, color: string, core: string, ti
     sparkle(ctx, 0, 0, 6, core)
     return
   }
-  const needle = id === 'needle'
-  const lantern = id === 'lantern'
-  const half = needle ? 7 : 10
-  path(ctx, [-half - 5, -6, -half + 2, -4, half - 2, -4, half + 5, -6, half + 3, 2, 0, 7, -half - 3, 2], '#314762', color)
-  path(ctx, [-half, -5, -half + 4, -11, 0, needle ? -16 : -12, half - 4, -11, half, -5,
-    half, 7, 0, 13, -half, 7], lantern ? '#664859' : '#28394f', color)
-  if (lantern) {
-    rect(ctx, -5, -5, 10, 11, '#c58060')
-    rect(ctx, -2, -5, 4, 11, '#ffcd97')
-    line(ctx, -7, 7, 7, 7, color)
-  } else {
-    path(ctx, [-half + 1, -3, -4, -7, 0, -4, 4, -7, half - 1, -3, half - 4, 4, 0, 7, -half + 4, 4], '#536782')
-    sparkle(ctx, 0, 0, needle ? 7 : 5, core)
-    rect(ctx, -half + 3, -3, 2, 2, '#e3e8d6')
-    rect(ctx, half - 5, -3, 2, 2, '#e3e8d6')
-    rect(ctx, -2, 8, 4, 2, '#bd997d')
+  if (id === 'needle') {
+    path(ctx, [0, -18, 6, -8, 6, -4, 12, 2, 7, 3, 3, 11, 0, 17, -3, 11, -7, 3, -12, 2, -6, -4, -6, -8], '#283454', color)
+    path(ctx, [0, -16, 4, -7, 3, 0, 0, 12, -2, 0, -4, -7], '#7385bf')
+    diamond(ctx, 0, -1, 3.6, 7, '#4c5786')
+    diamond(ctx, 0, -2, 2, 4.7, core)
+    return
   }
+  if (id === 'lantern') {
+    ring(ctx, 0, -13, 3, color)
+    path(ctx, [-6, -11, 6, -11, 12, -5, 9, 8, 5, 11, -5, 11, -9, 8, -12, -5], '#3b2b3e', color)
+    path(ctx, [-5, -7, 5, -7, 8, -4, 6, 6, -6, 6, -8, -4], '#92595d', '#d99471')
+    path(ctx, [-2, 5, -4, 1, 0, -6, 3, -1, 4, 2, 2, 5], core)
+    rect(ctx, -5, 9, 10, 2, '#9f6e60')
+    return
+  }
+  for (const side of [-1, 1]) {
+    path(ctx, [side * 4, -4, side * 8, -7, side * 16, -9, side * 12, -1,
+      side * 15, -2, side * 10, 4, side * 8, 5, side * 4, 1], '#354461', '#8293af')
+    line(ctx, side * 7, -3, side * 12, -6, '#d3bcdb')
+  }
+  path(ctx, [-8, -7, -4, -11, 0, -10, 4, -11, 8, -7, 9, 2, 5, 9, 0, 12, -5, 9, -9, 2], '#302b46', color)
+  path(ctx, [-7, -4, 0, -7, 7, -4, 4, 3, 0, 5, -4, 3], '#6b688d')
+  diamond(ctx, 0, -2, 2.7, 4.5, core)
+  rect(ctx, -2, 7, 4, 1, color)
 }
 
-function wingedBoss(ctx: Context, chorus: boolean, color: string, core: string, tick: number, reduced: boolean) {
-  const rise = reduced ? 0 : Math.round(Math.sin(tick / 17) * 2)
-  const metal = chorus ? '#925a79' : '#546b94'
-  ring(ctx, 0, -4, 17, chorus ? '#8a657b80' : '#7897b580')
+function bellKeeper(ctx: Context, core: string, tilt: number, flash: boolean) {
+  const rim = flash ? '#fff6dd' : '#b8c9d3'
+  ring(ctx, 0, -5, 17, '#ddbd8480')
   for (const sign of [-1, 1]) {
-    path(ctx, [sign * 5, -8, sign * 15, -11 + rise, sign * 21, -14 + rise, sign * 20, -6 + rise,
-      sign * 16, 3, sign * 13, 6, sign * 10, 10, sign * 6, 8], '#26324b', color)
-    for (let i = 0; i < 3; i++) {
-      const x = sign * (11 + i * 3)
-      if (chorus) {
-        rect(ctx, x - 1, -7 + rise, 3, 12 - i * 2, metal)
-        rect(ctx, x - 1, -7 + rise, 3, 2, color)
-      } else line(ctx, sign * 7, 2 + i, x, -7 - i + rise, metal, 1.4)
+    path(ctx, [sign * 5, -8, sign * 15, -12, sign * 23, -20 + tilt, sign * 20, -10 + tilt,
+      sign * 24, -13 + tilt, sign * 19, -1, sign * 17, -4, sign * 13, 6, sign * 6, 5], '#212c47', rim)
+    for (let quill = 0; quill < 3; quill++) {
+      line(ctx, sign * 7, quill * 2 - 4, sign * (19 - quill * 2), -13 + tilt + quill * 4, '#617c9b', 1.5)
     }
-    sparkle(ctx, sign * 17, -12 + rise, 2.8, core)
+    diamond(ctx, sign * 13, -6, 1.8, 2.6, '#dbb984')
   }
-  path(ctx, [-8, -4, -7, -10, -3, -12, 0, -10, 3, -12, 7, -10, 8, -4,
-    7, 8, 0, 14, -7, 8], metal, color)
-  path(ctx, [-7, -2, -3, -5, 0, -2, 3, -5, 7, -2, 4, 4, -4, 4], '#233047')
-  rect(ctx, -5, -1, 3, 2, '#fff1d3')
-  rect(ctx, 3, -1, 3, 2, '#fff1d3')
-  sparkle(ctx, 0, 7, 5, core)
-  sparkle(ctx, 0, -16, 3, color)
+  path(ctx, [-5, -13, -2, -17, 2, -17, 5, -13, 9, -9, 10, 4, 14, 9, 10, 13,
+    -10, 13, -14, 9, -10, 4, -9, -9], '#614b57', rim)
+  path(ctx, [-5, -12, 0, -14, 4, -10, 5, 4, 10, 9, -10, 9, -5, 4], '#b98b6d')
+  path(ctx, [-8, 10, 8, 10, 5, 12, -5, 12], '#e7c58d')
+  line(ctx, -6, 7, 6, 7, '#efc792')
+  path(ctx, [-6, -7, -3, -9, 0, -7, 3, -9, 6, -7, 4, -3, -4, -3], '#3a3652')
+  rect(ctx, -4, -7, 2, 1.8, '#fff7df')
+  rect(ctx, 2, -7, 2, 1.8, '#fff7df')
+  diamond(ctx, 0, 1, 2.6, 3.8, core)
+  sparkle(ctx, 0, 15, 3.5, core)
+}
+
+function kilnChorus(ctx: Context, core: string, tilt: number, flash: boolean, phase: number) {
+  const rim = flash ? '#fff6dd' : '#e1a7bf'
+  circle(ctx, 0, 0, 15, '#2a1d36')
+  ring(ctx, 0, 0, 16, phase > 1 ? '#fcb29ba6' : '#9e779f')
+  for (const sign of [-1, 1]) {
+    path(ctx, [sign * 5, -7, sign * 12, -16, sign * 23, -12 + tilt, sign * 23, -4 + tilt,
+      sign * 16, 5, sign * 19, 13 - tilt, sign * 12, 10, sign * 8, 14, sign * 5, 6], '#3e2948', rim)
+    path(ctx, [sign * 8, -7, sign * 13, -13, sign * 20, -11 + tilt, sign * 18, -5 + tilt,
+      sign * 13, -2, sign * 15, 7, sign * 10, 5], '#8b566e')
+    for (let pipe = 0; pipe < 3; pipe++) {
+      const x = sign * (11 + pipe * 3)
+      const top = -9 - pipe + tilt
+      line(ctx, x, top, x, top + 11 - pipe * 2, '#dfae92', 1.65)
+      rect(ctx, x - 1, top - 1, 2, 1.5, '#ffe2aa')
+    }
+  }
+  path(ctx, [0, -20, 4, -10, 10, -10, 8, -3, 13, 0, 7, 5, 8, 11, 3, 10,
+    0, 17, -3, 10, -8, 11, -7, 5, -13, 0, -8, -3, -10, -10, -4, -10], '#633e62', rim)
+  path(ctx, [0, -12, 3, -6, 8, 0, 3, 7, 0, 12, -3, 7, -8, 0, -3, -6], '#281b37', '#da8795')
+  sparkle(ctx, 0, 0, phase > 2 ? 7 : 5, core)
+  diamond(ctx, 0, 0, 1.5, 2.5, '#fff2d3')
 }
 
 function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
@@ -527,12 +569,16 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
     return
   }
   const boss = data.behavior === 'boss'
-  const core = target.warning || target.telegraph ? threat : boss && target.phase > 1 ? '#eaa8f4' : gold
+  const core = target.telegraph ? attackArt[target.telegraph.kind].fill : boss && target.phase > 1 ? '#eaa8f4' : gold
   ctx.save()
   ctx.translate(x, y)
   const scale = r / (boss ? 15 : 13)
   ctx.scale(scale, scale)
-  if (boss) wingedBoss(ctx, data.id === 'chorus', color, core, tick, reduced)
+  if (boss) {
+    const tilt = reduced ? 0 : Math.round(Math.sin(tick / 15) * (target.telegraph ? 1 : 2.6))
+    if (data.id === 'chorus') kilnChorus(ctx, core, tilt, target.flash > tick, target.phase)
+    else bellKeeper(ctx, core, tilt, target.flash > tick)
+  }
   else if (data.behavior === 'skimmer' || data.behavior === 'weave') wingedFoe(ctx, target, color, core, tick, reduced)
   else stationaryFoe(ctx, data.id, color, core, reduced ? 0 : tick)
   ctx.restore()
@@ -548,37 +594,63 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
   const y = Math.round(bullet.y)
   const r = bullet.radius
   if (bullet.hostile) {
-    const color = bullet.style === 'arc' ? '#e6aaff' : bullet.style === 'cross' || bullet.style === 'aimed' ? '#ffaf8e' : '#ff92a6'
-    if (bullet.style === 'arc') {
-      if (!reducedMotion) line(ctx, x - bullet.vx * .056, y - bullet.vy * .056, x, y, '#c386dfb2', 2)
-      diamond(ctx, x, y, r + 2, r + 1, '#654476')
-      diamond(ctx, x, y, r, r, color)
-      rect(ctx, x - 1, y - 1, 2, 2, '#fff2d2')
-    } else if (bullet.style === 'ring') {
-      circle(ctx, x, y, r + 1, '#512b50')
-      ring(ctx, x, y, Math.max(2, r - 1), color, 2)
+    const { style } = bullet
+    const { fill, edge } = attackArt[style ?? 'fan']
+    if (style === 'ring') {
+      circle(ctx, x, y, r + 2, edge)
+      ring(ctx, x, y, r - .2, fill, 2)
+    } else if (style === 'cross') {
+      diamond(ctx, x, y, r + 2, r + 2, edge)
+      sparkle(ctx, x, y, r + 1.3, fill)
+    } else if (style === 'fan') {
+      circle(ctx, x, y, r + 1.5, edge)
+      diamond(ctx, x, y, r, r + .7, fill)
     } else {
-      diamond(ctx, x, y, r + 2, r + 2, '#502747')
-      diamond(ctx, x, y, r, r, color)
-      rect(ctx, x - 1, y - 1, 2, 2, '#fff2d2')
+      const len = style === 'burst' ? 9 : style === 'arc' ? 6 : 7
+      const heading = Math.atan2(bullet.vy, bullet.vx)
+      if (!reducedMotion) line(ctx, x - bullet.vx * .042, y - bullet.vy * .042, x, y, fill + '85', 2)
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(heading)
+      path(ctx, [-len, 0, -2, -r, 3, -r, 6.5, 0, 3, r, -2, r], edge)
+      path(ctx, [-len + 2, 0, 0, -r + 1, 5, 0, 0, r - 1], fill)
+      ctx.restore()
     }
+    rect(ctx, x - 1.3, y - 1.3, 2.6, 2.6, '#fff3d7')
     return
   }
-  const trailLife = reducedMotion ? .011 : bullet.charged ? .042 : .026
-  const tx = x - bullet.vx * trailLife
-  const ty = y - bullet.vy * trailLife
   const color = bullet.payload?.critical ? gold : bullet.color
-  if (bullet.charged && !reducedMotion) line(ctx, tx, ty, x, y, color + '50', 7)
-  line(ctx, tx, ty, x, y, color, bullet.charged ? 3 : 1.5)
-  if (bullet.charged || bullet.payload?.critical) diamond(ctx, x, y, 4, 3, color)
-  if (bullet.orbit) ring(ctx, x, y, 5, color)
-  rect(ctx, x - 1, y - 1, 2, 2, '#fff7dc')
+  if (bullet.orbit) {
+    ring(ctx, x, y, 6.5, color + '96', 1.6)
+    sparkle(ctx, x, y, 5, '#fff7df')
+    return
+  }
+  const luminous = bullet.charged || bullet.payload?.critical
+  const form = bullet.payload?.form
+  const length = Math.min(reducedMotion ? 8 : luminous ? 35 : 21, Math.hypot(bullet.vx, bullet.vy) * (luminous ? .042 : .029))
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(Math.atan2(bullet.vy, bullet.vx))
+  if (luminous && !reducedMotion) path(ctx, [-length, 0, 0, -6, 6, 0, 0, 6], color + '44')
+  if (form === 'pipe') {
+    line(ctx, -length, 0, 3, 0, color, luminous ? 3.4 : 2.4)
+    line(ctx, -length * .54, 0, 3, 0, '#fff8db', 1.2)
+  } else if (form === 'chime') {
+    line(ctx, -length, 0, 0, 0, color + 'bc', 1.4)
+    diamond(ctx, 0, 0, 5.5, 4.5, color)
+    diamond(ctx, 0, 0, 2.4, 2, '#fff7e4')
+  } else {
+    const width = luminous ? 3.5 : 2
+    path(ctx, [-length, 0, -4, -width, 4, 0, -4, width], color)
+    line(ctx, -4, 0, 3, 0, '#fff7e4', 1.2)
+  }
+  ctx.restore()
 }
 
 function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boolean) {
   for (const effect of effects) {
     const t = (now - effect.began) / effect.duration
-    const { x, y, direction = 0, kind, charged } = effect
+    const { x, y, direction = 0, kind, charged, critical } = effect
     const color = effect.color ?? (kind === 'hurt' ? threat : gold)
     if (kind === 'dry' || kind === 'windup') continue
     const completeness = 1 - t
@@ -590,11 +662,22 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
       const px = x + dx * 12
       const py = y + dy * 12
       const length = r + r * t
-      path(ctx, [px - dy * r * .28, py + dx * r * .28, px + dx * length, py + dy * length, px + dy * r * .28, py - dx * r * .28, px + dx * 3, py + dy * 3], color)
-      if (charged) {
-        ring(ctx, px, py, 5 + t * 17, color)
-        if (!reduced) for (const sign of [-1, 1]) diamond(ctx, px + dx * length * .48 + sign * dy * r * .73,
-          py + dy * length * .48 - sign * dx * r * .73, 2, 3, color)
+      if (effect.form === 'chime') {
+        ring(ctx, x, y, 12 + t * 26, color, 2)
+        if (!reduced) ring(ctx, x, y, 9 + t * 17, color + '70')
+        sparkle(ctx, px, py, 7 * completeness, '#fff3d5')
+      } else if (effect.form === 'pipe') {
+        line(ctx, px, py, px + dx * length, py + dy * length, color, charged ? 4 : 2)
+        line(ctx, px, py, px + dx * length * .72, py + dy * length * .72, '#fff3d5', 1.2)
+        if (charged) ring(ctx, px, py, 5 + t * 15, color)
+      } else {
+        path(ctx, [px - dy * r * .28, py + dx * r * .28, px + dx * length, py + dy * length,
+          px + dy * r * .28, py - dx * r * .28, px + dx * 3, py + dy * 3], color)
+        if (charged) {
+          ring(ctx, px, py, 5 + t * 17, color)
+          if (!reduced) for (const sign of [-1, 1]) diamond(ctx, px + dx * length * .48 + sign * dy * r * .73,
+            py + dy * length * .48 - sign * dx * r * .73, 2, 3, color)
+        }
       }
     } else if (kind === 'launch' || kind === 'land') {
       if (!reduced) {
@@ -627,10 +710,17 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
     if (effect.amount) {
       const value = String(Number(effect.amount.toFixed(2)))
       const yText = y - 24 - (reduced ? 0 : t * 24)
-      const size = (effect.amount >= 4 ? 15 : 13) / COMBAT_ZOOM
+      const size = (critical ? 16 : effect.amount >= 4 ? 15 : 13) / COMBAT_ZOOM
       ctx.globalAlpha = Math.min(1, completeness * 2.8)
-      text(ctx, value, x + 1, yText + 1, size, '#151923', 'center', true)
+      ctx.font = 'bold ' + size + 'px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.strokeStyle = '#181523'
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 3.7
+      ctx.strokeText(value, x, yText)
       text(ctx, value, x, yText, size, color, 'center', true)
+      if (critical) sparkle(ctx, x + ctx.measureText(value).width / 2 + 7, yText - 3, 4, gold)
     }
   }
   ctx.globalAlpha = 1
@@ -683,15 +773,22 @@ function combatHeader(ctx: Context, game: Game, battle: Battle, view: Rect) {
   rect(ctx, ex + 11, y + 7, 49 * energy / travel.maxEnergy, 1, tone + 'bb')
 }
 
-function combatBossBar(ctx: Context, target: Target, center: number, top: number) {
+function combatBossBar(ctx: Context, target: Target, name: string, center: number, top: number) {
   const { hp, data } = target
-  const bar = { x: center - 76, y: top + 49, w: 152, h: 4 }
-  plate(ctx, bar.x - 6, bar.y - 4, bar.w + 12, 14, '#102030d9', '#718296b5', 3)
-  rect(ctx, bar.x, bar.y, bar.w, bar.h, '#514558')
-  rect(ctx, bar.x, bar.y, bar.w * hp / data.hp, bar.h, '#ed99af')
-  for (const phase of data.phases.slice(1)) {
-    const x = bar.x + (bar.w * phase.atHp) / data.hp
-    if (x > bar.x && x < bar.x + bar.w) rect(ctx, x, bar.y, 1, bar.h, navy)
+  const left = center - 86, y = top + 45, w = 172
+  plate(ctx, left - 9, y, w + 18, 31, '#1b2032ea', '#bca1a976', 5)
+  text(ctx, name, left + 2, y + 9, 11, '#fcdfd8', 'left', true)
+  for (let i = 0; i < data.phases.length; i++) {
+    diamond(ctx, left + w - (data.phases.length - 1 - i) * 9 - 3, y + 9, 2.5, 3.5,
+      i === target.phase - 1 ? '#ffe2af' : '#433a52', '#bd8799')
+  }
+  rect(ctx, left, y + 19, w, 5, '#594254')
+  const remaining = w * hp / data.hp
+  rect(ctx, left, y + 19, remaining, 5, '#ce759b')
+  rect(ctx, left, y + 19, remaining, 1, '#ffe0c9')
+  for (let i = 1; i < data.phases.length; i++) {
+    const x = left + w * data.phases[i].atHp / data.hp
+    rect(ctx, x, y + 18, 1.4, 7, '#2d2339')
   }
 }
 
@@ -859,7 +956,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     }
   }
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
-  if (boss) combatBossBar(ctx, boss, center, safe.y)
+  if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y)
   if (player.hp > 0 && (battle.ammo <= 1 || effects.some(effect => effect.kind === 'dry'))) {
     const point = project(player, camera, view)
     text(ctx, `♪ ${battle.ammo}/${battle.maxAmmo}`, point.x, point.y - 27, 10, battle.ammo ? gold : threat, 'center', true)
@@ -1476,7 +1573,8 @@ export class Renderer {
           effect.amount && now - effect.began < 115)
         if (recent) {
           recent.amount! += event.amount
-          recent.color = event.color
+          if (!recent.critical || event.critical) recent.color = event.color
+          recent.critical ||= event.critical
           continue
         }
       }

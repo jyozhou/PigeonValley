@@ -8,7 +8,7 @@ import { angleTo, clamp, direction, distance, inside, pad, randomSource, segment
 const DT = TICK_MS / 1000
 type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
-type Payload = { elements: Elements; critical: boolean }
+type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
 export type BattleSound = 'tap' | 'charge' | 'pipe' | 'pipeCharge' | 'hit' | 'hurt' | 'clear' | 'chargeLevel' | 'dry' | 'warning'
 export type BattleVisual = Point & {
   kind: 'launch' | 'fire' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element'
@@ -20,16 +20,16 @@ export type BattleVisual = Point & {
   level?: number
   amount?: number
   subject?: number
+  critical?: boolean
+  form?: Payload['form']
 }
 
 interface Telegraph {
   kind: AttackKind
-  angle: number
-  spread: number
+  startedAt: number
   endsAt: number
-  count: number
   directions: readonly number[]
-  curve?: number
+  trails: readonly Point[][]
 }
 
 interface Target extends Point {
@@ -38,9 +38,6 @@ interface Target extends Point {
   previous: Point
   data: Definition
   hp: number
-  aim: number
-  warning: boolean
-  warningSpread: number
   flash: number
   phase: number
   phaseStartedAt: number
@@ -186,7 +183,7 @@ export class Battle {
     const data = enemyById(spawn.enemy)
     if (!data) throw new Error('Unknown enemy ' + spawn.enemy)
     this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, previous: { x: spawn.x, y: spawn.y }, data, hp: data.hp,
-      aim: 0, warning: false, warningSpread: 0, flash: 0, phase: 1, phaseStartedAt: 0, attackIndex: 0,
+      flash: 0, phase: 1, phaseStartedAt: 0, attackIndex: 0,
       attackAt: (data.phases[0]?.attacks[0].cycle ?? 0) + index * 19 })
   }
 
@@ -476,17 +473,16 @@ export class Battle {
     this.show('stomp', { x: impact.x, y: impact.y + player.radius }, { color: '#ffe39d' })
   }
 
-  private damageTarget(target: Target, damage: number, color: string, charged: boolean) {
+  private damageTarget(target: Target, damage: number, color: string, charged: boolean, critical = false) {
     const previousHp = target.hp
     target.hp = Math.max(0, Math.round((target.hp - damage) * 100) / 100)
     target.flash = this.tick + 6
     this.sounds.push('hit')
     this.effects.push({ x: target.x, y: target.y, color, expires: this.tick + 15 })
-    this.show('hit', target, { color, charged, hostile: true, subject: target.id, amount: Math.round((previousHp - target.hp) * 100) / 100 })
+    this.show('hit', target, { color, charged, critical, hostile: true, subject: target.id, amount: Math.round((previousHp - target.hp) * 100) / 100 })
     if (target.hp !== 0) return
     this.show('death', target, { color, hostile: true })
     target.telegraph = undefined
-    target.warning = false
     target.firePlan = undefined
   }
 
@@ -512,10 +508,11 @@ export class Battle {
     const extra = charged ? (this.stats.charge.notesPerTier ?? 0) * (level - 1) : 0
     const shot = { ...base, count: Math.min(24, base.count + extra),
       damage: (base.damage + bonus) * (critical ? this.stats.critPower : 1) }
-    const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical }
     const wind = family === '管乐'
+    const form = wind ? 'pipe' : family === '击乐' ? 'chime' : 'pluck'
+    const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical, form } as const
     this.sounds.push(charged ? (wind ? 'pipeCharge' : 'charge') : (wind ? 'pipe' : 'tap'))
-    this.show('fire', this.player, { direction: angle, charged, color })
+    this.show('fire', this.player, { direction: angle, charged, color, form })
     if (boosted) this.show('gear', this.player, { direction: angle, charged, level: 2, color: this.stats.accessory.color })
     if (mode === 'orbit') {
       this.castOrbit(angle, shot, color, payload)
@@ -591,7 +588,6 @@ export class Battle {
         target.attackAt = this.tick + nextPhase.attacks[0].cycle
         target.telegraph = undefined
         target.firePlan = undefined
-        target.warning = false
         this.show('phase', target, { level: target.phase, hostile: true })
       }
       if (this.updateEnemyAttack(target)) continue
@@ -639,15 +635,13 @@ export class Battle {
     const { kind, shot, windup, offset } = attacks[target.attackIndex]
     if (!target.firePlan && this.tick >= target.attackAt - windup) {
       const angle = (kind === 'cross' ? 0 : angleTo(target, this.player)) + offset
+      const directions = shotHeadings(angle, shot)
       const telegraph = {
-        kind, angle, spread: shot.spread, endsAt: target.attackAt,
-        count: shot.count, directions: shotHeadings(angle, shot), curve: shot.curve,
+        kind, startedAt: this.tick, endsAt: target.attackAt, directions,
+        trails: directions.map(heading => this.previewNote(target, heading, shot)),
       }
       target.firePlan = { telegraph, note: 0 }
       target.telegraph = telegraph
-      target.warning = true
-      target.aim = angle
-      target.warningSpread = shot.spread
       this.show('windup', target, { direction: angle, hostile: true })
       this.sounds.push('warning')
     }
@@ -655,7 +649,6 @@ export class Battle {
     if (!plan) return false
     if (this.tick < plan.telegraph.endsAt) return true
     target.telegraph = undefined
-    target.warning = false
     while (plan.note < shot.count && this.tick >= plan.telegraph.endsAt + plan.note * shot.gap) {
       const angle = plan.telegraph.directions[plan.note++]
       if (plan.note === 1 || shot.gap > 0) {
@@ -670,26 +663,50 @@ export class Battle {
     return false
   }
 
+  private previewNote(origin: Target, angle: number, shot: Shot): Point[] {
+    const heading = direction(angle)
+    const velocity = { vx: heading.x * shot.speed, vy: heading.y * shot.speed }
+    const span = Math.min(origin.data.behavior === 'boss' ? 32 : 26, (shot.life ?? Infinity) - 1)
+    const start = { x: origin.x, y: origin.y }
+    const trails = [start]
+    let previous = start
+    for (let frame = 1; frame <= span; frame++) {
+      turnNote(velocity, shot.curve)
+      const next = { x: previous.x + velocity.vx * DT, y: previous.y + velocity.vy * DT }
+      const at = this.bulletObstruction(previous, next, 4)
+      if (at !== Infinity) {
+        trails.push({ x: previous.x + (next.x - previous.x) * at, y: previous.y + (next.y - previous.y) * at })
+        break
+      }
+      if (!inside(next, this.bounds)) { trails.push(previous); break }
+      if (frame % 4 === 0 || frame === span) trails.push(next)
+      previous = next
+    }
+    return trails
+  }
+
+  private bulletObstruction(from: Point, to: Point, radius: number): number {
+    let closest = Infinity
+    for (const wall of this.bulletWalls[radius]) {
+      if (Math.max(from.x, to.x) < wall.x || Math.min(from.x, to.x) > wall.x + wall.w ||
+          Math.max(from.y, to.y) < wall.y || Math.min(from.y, to.y) > wall.y + wall.h) continue
+      closest = Math.min(closest, segmentRect(from, to, wall))
+    }
+    return closest
+  }
+
   private updateBullets() {
     const player = this.player
     let remaining = 0
     for (const bullet of this.bullets) {
       if (bullet.expires <= this.tick) continue
-      if (bullet.curve) {
-        const spin = bullet.curve * DT
-        const vx = bullet.vx * Math.cos(spin) - bullet.vy * Math.sin(spin)
-        bullet.vy = bullet.vx * Math.sin(spin) + bullet.vy * Math.cos(spin)
-        bullet.vx = vx
-      }
+      turnNote(bullet, bullet.curve)
       let next = { x: bullet.x + bullet.vx * DT, y: bullet.y + bullet.vy * DT }
       if (bullet.orbit) {
         const angle = bullet.orbit.angle += .077
         next = { x: player.x + Math.cos(angle) * 28, y: player.y + Math.sin(angle) * 28 }
       }
-      let blockedAt = Infinity
-      for (const wall of this.bulletWalls[bullet.radius]) {
-        blockedAt = Math.min(blockedAt, segmentRect(bullet, next, wall))
-      }
+      let blockedAt = this.bulletObstruction(bullet, next, bullet.radius)
       if (bullet.hostile) {
         const hit = movingHit(bullet, next, player, this.previousPlayer, player.radius + bullet.radius)
         if (hit < blockedAt) {
@@ -773,7 +790,7 @@ export class Battle {
       if (effect.kind === 'bonus' && this.affected(target, effect.element)) damage *= 1 + effect.value
     }
     const electrified = this.affected(target, 'thunder')
-    this.damageTarget(target, damage, bullet.payload?.critical ? '#ffe39e' : bullet.color, bullet.charged)
+    this.damageTarget(target, damage, bullet.payload?.critical ? '#ffe39e' : bullet.color, bullet.charged, bullet.payload?.critical)
     if (target.hp > 0) {
       for (const effect of modifiers) {
         if (target.hp > 0 && effect.kind === 'inflict' && this.roll() < effect.value) this.applyElement(target, effect.element)
@@ -805,6 +822,15 @@ export class Battle {
       if (element && target.hp > 0) this.applyElement(target, element)
     }
   }
+}
+
+function turnNote(note: { vx: number; vy: number }, curve?: number) {
+  if (!curve) return
+  const spin = curve * DT
+  const cos = Math.cos(spin), sin = Math.sin(spin)
+  const vx = note.vx * cos - note.vy * sin
+  note.vy = note.vx * sin + note.vy * cos
+  note.vx = vx
 }
 
 function movingHit(from: Point, to: Point, target: Point, previous: Point, radius: number) {
