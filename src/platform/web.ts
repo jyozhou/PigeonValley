@@ -50,7 +50,10 @@ function syncMusic() {
 function resize() {
   if (!game) return
   const { width, height } = canvas.getBoundingClientRect()
-  game.resize(renderer.resize({ width, height, ratio: window.devicePixelRatio }))
+  const style = getComputedStyle(canvas)
+  const inset = (edge: string) => Math.max(0, Number.parseFloat(style.getPropertyValue(`--safe-${edge}`)) || 0)
+  const safe = { left: inset('left'), top: inset('top'), right: width - inset('right'), bottom: height - inset('bottom') }
+  game.resize(renderer.resize({ width, height, ratio: window.devicePixelRatio, safe }))
 }
 
 for (const [name, kind] of [
