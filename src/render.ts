@@ -1296,11 +1296,12 @@ function battleFooter(ctx: Context, game: Game, battle: Battle) {
       move: ['向下短划，松手起飞', '任意方向短划，会向反方向弹起。'],
       tap: ['点按击中风铃', '地面点按起跳，空中点按自动射击。'],
       charge: ['用蓄射击中第二只风铃', '静止长按蓄力，松手自动射击并下落。'],
-      stomp: ['从上方踩中最后一只风铃', '起飞后回落，踩中会反弹并短暂无敌。'],
+      stomp: ['从上方踩中最后一只风铃', '先飞到风铃上方，再松手沿箭头回落。'],
       done: ['练习完成', ''],
     }[battle.tutorial]
     text(ctx, tips[0], center, confirm.y + 8, 15, ink, 'center', true)
     text(ctx, tips[1], center, confirm.y + 29, 11, ink, 'center')
+    if (battle.tutorial === 'charge') text(ctx, '拖动可手动瞄准，松手会向反方向弹起。', center, confirm.y + 45, 11, mint, 'center')
   }
 }
 
@@ -1360,6 +1361,16 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   } else if (battle.room.id === 'gate') chest(ctx, 176, 676, battle.result === 'clear')
   for (const target of battle.targets) {
     if (!target.hp) continue
+    if (battle.room.kind === 'training' && battle.tutorial === 'stomp') {
+      const { x, y } = target
+      const top = y - 83
+      const aligned = Math.abs(player.x - x) < target.data.radius
+      const color = aligned ? '#f5dfa3' : '#b5ded3bb'
+      ring(ctx, x, top, 10, color, 1.6)
+      for (let i = 0; i < 4; i++) line(ctx, x, top + 16 + i * 10, x, top + 21 + i * 10, color, 1.6)
+      line(ctx, x - 6, y - 37, x, y - 31, color, 1.6)
+      line(ctx, x, y - 31, x + 6, y - 37, color, 1.6)
+    }
     telegraph(ctx, battle, target)
     enemy(ctx, target, battle.tick, reduced)
     if (target.elements) {
