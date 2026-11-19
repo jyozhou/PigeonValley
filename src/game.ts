@@ -140,7 +140,10 @@ export class Game {
     private readonly reloadLatest?: () => void,
   ) {}
 
-  resize(viewport: CombatViewport) { this.viewport = viewport }
+  resize(viewport: CombatViewport) {
+    this.viewport = viewport
+    this.resetInput()
+  }
 
   get hud() {
     const { screen, safe } = this.viewport
