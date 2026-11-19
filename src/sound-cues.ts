@@ -1,9 +1,12 @@
-export type ShotVoice = 'harp' | 'zither' | 'reed' | 'horn' | 'chime' | 'drum'
-type ShotStrength = 0 | 1 | 2 | 3
+export const shotVoices = ['harp', 'zither', 'reed', 'horn', 'chime', 'drum'] as const
+export const shotStrengths = [0, 1, 2, 3] as const
+export const effectCues = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-ready', 'guard', 'stomp', 'boss-phase',
+  'hit', 'hurt', 'clear', 'dry', 'warning', 'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming'] as const
+export const musicCues = ['title', 'valley', 'hollow', 'tidal'] as const
 
-export type EffectSound = `shot-${ShotVoice}-${ShotStrength}` | `charge-step-${1 | 2 | 3}` |
-  'charge-ready' | 'guard' | 'stomp' | 'boss-phase' | 'hit' | 'hurt' | 'clear' | 'dry' | 'warning' |
-  'confirm' | 'pickup' | 'portal' | 'tide-echo' | 'homecoming'
+export type ShotVoice = typeof shotVoices[number]
+export type EffectSound = typeof effectCues[number] | `shot-${ShotVoice}-${typeof shotStrengths[number]}`
+export type MusicCue = typeof musicCues[number]
 
 export function shotCue(voice: ShotVoice, level: number): EffectSound {
   const strength = level >= 3 ? 3 : level === 2 ? 2 : level === 1 ? 1 : 0

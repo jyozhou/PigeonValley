@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { effectCues, musicCues, shotStrengths, shotVoices } from '../src/sound-cues.ts'
 
 const rate = 16000
 const tau = Math.PI * 2
@@ -270,12 +271,17 @@ function scoreWave({ phrases, meter, beat, lead, bass, backing }) {
 }
 
 export async function writeSounds(path) {
-  await mkdir(path, { recursive: true })
-  await Promise.all([
-    ...Object.entries(cues).map(([id, cue]) => writeFile(path + '/' + id + '.wav', cueWave(id, cue))),
+  const clips = [
+    ...Object.entries(cues).map(([id, cue]) => [id, () => cueWave(id, cue)]),
     ...Object.keys(voices).flatMap(voice => shotTiers.map((tier, index) =>
-      writeFile(`${path}/shot-${voice}-${index}.wav`, shotWave(voice, tier)))),
-    ...Object.entries(motifs).map(([id, notes]) => writeFile(path + '/' + id + '.wav', arrangementWave(notes))),
-    ...Object.entries(scores).map(([id, score]) => writeFile(path + '/music-' + id + '.wav', scoreWave(score))),
-  ])
+      [`shot-${voice}-${index}`, () => shotWave(voice, tier)])),
+    ...Object.entries(motifs).map(([id, notes]) => [id, () => arrangementWave(notes)]),
+    ...Object.entries(scores).map(([id, score]) => ['music-' + id, () => scoreWave(score)]),
+  ]
+  const expected = new Set([...effectCues, ...musicCues.map(id => 'music-' + id),
+    ...shotVoices.flatMap(voice => shotStrengths.map(strength => `shot-${voice}-${strength}`))])
+  for (const [id] of clips) if (!expected.delete(id)) throw new Error('Unknown or repeated sound asset ' + id)
+  if (expected.size) throw new Error('Missing sound assets ' + [...expected].join(', '))
+  await mkdir(path, { recursive: true })
+  await Promise.all(clips.map(([id, generate]) => writeFile(`${path}/${id}.wav`, generate())))
 }

@@ -1,9 +1,9 @@
 import { roomById } from '../content.ts'
 import type { Game } from '../game.ts'
-import type { EffectSound } from '../sound-cues.ts'
+import type { EffectSound, MusicCue } from '../sound-cues.ts'
 
 export type Sound = EffectSound
-export type Music = 'title' | 'valley' | 'hollow' | 'tidal'
+export type Music = MusicCue
 
 export const soundPath = (id: Sound) => 'sound/' + id + '.wav'
 export const musicPath = (id: Music) => 'sound/music-' + id + '.wav'

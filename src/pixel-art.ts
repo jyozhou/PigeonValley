@@ -1,3 +1,5 @@
+import type { ShotVoice } from './sound-cues.ts'
+
 type Context = CanvasRenderingContext2D
 type Paint = readonly [x: number, y: number, length: number, color: string]
 const palette: Record<string, string> = {
@@ -6,6 +8,7 @@ const palette: Record<string, string> = {
   k: '#283e43', t: '#3d5961', T: '#658783', s: '#9ebfb6',
   c: '#654248', r: '#9d6958', y: '#ac734d', Y: '#e0ae75', g: '#ffe0a4',
   B: '#637383', G: '#98a2aa', F: '#e0c9b1', U: '#b8a69f', V: '#454a5b',
+  L: '#c6b7e8', l: '#8875ab', q: '#77b7ae', Q: '#c4e6bf', R: '#dc8d72',
 }
 
 function sheet(rows: readonly string[]) {
@@ -243,7 +246,68 @@ const strings = sheet([
   '...xyyx',
   '....xx',
 ])
-const pipes = sheet(['.......xxxx', '......xggYx', '.....xgYyx', '....xgYyxx', '...xgYyxx', '..xgYyxx', '.xgYyxx', 'xgYyxx', 'xxyxx', '.xxx'])
+const zither = sheet([
+  '...........xxx',
+  '........xxxLgLx',
+  '.....xxxLgLgLlx',
+  '..xxxLgLgLgLlx',
+  'xxLgLgLgLgLlx',
+  'xYLgLgLgLLlx',
+  'xllllLLLxxx',
+  '.xxxxxxx',
+])
+const reed = sheet([
+  '...........xxxx',
+  '.........xxQgQx',
+  '.......xxQqgQx',
+  '.....xxQqkQxx',
+  '...xxQqkQxx',
+  '.xxQqkQxx',
+  'xQqQQxx',
+  'xxxQx',
+  '..xx',
+])
+const horn = sheet([
+  '..........xxxx',
+  '.........xgYgYx',
+  '........xgYdYx',
+  '......xxgYdgx',
+  '....xxYgYdYxx',
+  'xxxyYgYYYxx',
+  'xYgYgYYxx',
+  '.xYyYxx',
+  '..xxxx',
+])
+const chime = sheet([
+  '...xxx',
+  '..xYgYx',
+  '..xYxYx',
+  '...xgx',
+  '..xggYx',
+  '..xgYyYx',
+  '.xgYYyyYx',
+  'xggYgYgYYx',
+  '.xxxxxxxx',
+  '....xYx',
+  '.....x',
+])
+const drum = sheet([
+  '...xxxxxxxx',
+  '..xgWgWgWgYx',
+  '.xgWgRgRgWgYx',
+  'xYYYYYYYYYYYx',
+  '.xRyrRyRyrRx',
+  '.xRyrRyRyrRx',
+  '..xRRYRRRRx',
+  '..xgyYYygYx',
+  '...xxxxxxx',
+])
+
+type HeldInstrument = readonly [sprite: Paint[], x: number, y: number, grip: number]
+const instruments = {
+  harp: [strings, 4, -11, 0], zither: [zither, 3, -8, 1], reed: [reed, 4, -13, 0],
+  horn: [horn, 4, -12, 0], chime: [chime, 6, -11, -1], drum: [drum, 4, -9, 1],
+} satisfies Record<ShotVoice, HeldInstrument>
 
 type Wing = 'folded' | 'swept' | 'raised' | 'downbeat'
 type Legs = 'boots' | 'tuck' | 'kick'
@@ -272,11 +336,12 @@ export interface BirdPose {
   pose: keyof typeof frames
   facing: number
   frame: number
+  voice?: ShotVoice
   wind?: boolean
   diving?: boolean
 }
 
-export function drawBird(ctx: Context, x: number, y: number, scale: number, { pose, frame, facing, wind, diving }: BirdPose) {
+export function drawBird(ctx: Context, x: number, y: number, scale: number, { pose, frame, facing, voice, wind, diving }: BirdPose) {
   const sequence = frames[pose]
   const loop = pose === 'idle' || pose === 'lift' || pose === 'glide' || pose === 'fall' || pose === 'hover' || pose === 'charge'
   const [wing, leg, lean, dip, hand] = sequence[loop ? frame % sequence.length : Math.min(frame, sequence.length - 1)]
@@ -298,8 +363,9 @@ export function drawBird(ctx: Context, x: number, y: number, scale: number, { po
   draw(blink ? shutEyes : focused ? aimEyes : eyes, 2 + lean, -15 + dip)
   if (pose !== 'hurt') {
     const pitch = pose === 'shot' || pose === 'release' || pose === 'charge' ? Math.round(Math.sin(facing) * 3) : 0
-    draw(wind ? pipes : strings, 4 + hand + lean, -11 + dip + pitch)
-    draw(hand > 2 ? armExtend : armClose, lean + hand, -9 + dip + pitch)
+    const [sprite, dx, dy, grip] = instruments[voice ?? (wind ? 'reed' : 'harp')]
+    draw(sprite, lean + hand + dx, dip + pitch + dy)
+    draw(hand > 2 ? armExtend : armClose, lean + hand, -9 + dip + pitch + grip)
   }
   if (diving) {
     ctx.fillStyle = palette.g

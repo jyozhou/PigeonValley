@@ -5,7 +5,7 @@ import tideCourtArt from '../art/tide-court.jpg'
 import windValleyArt from '../art/wind-valley.jpg'
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
-import { roomById, type AttackKind } from './content.ts'
+import { chargeById, roomById, tapById, type AttackKind } from './content.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
 import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
@@ -1357,7 +1357,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   let cue: Effect | undefined
   for (let index = effects.length - 1; index >= 0; index--) {
     const effect = effects[index]
-    if (!effect.hostile && (effect.kind === 'hurt' || effect.kind === 'fire' || effect.kind === 'launch' ||
+    if (!effect.hostile && (effect.kind === 'hurt' || effect.kind === 'fire' || effect.kind === 'guard' || effect.kind === 'launch' ||
         effect.kind === 'land' || effect.kind === 'stomp')) {
       cue = effect
       break
@@ -1369,6 +1369,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   else if (cue?.kind === 'stomp') pose = 'rebound'
   else if (cue?.kind === 'land') pose = 'land'
   else if (cue?.kind === 'fire') pose = cue.charged ? 'release' : 'shot'
+  else if (cue?.kind === 'guard') pose = 'release'
   else if (battle.isBraced && !battle.grounded) pose = 'hover'
   else if (battle.isDiving) pose = 'fall'
   else if (!battle.grounded) pose = player.vy < -12 ? 'lift' : player.vy > 12 ? 'fall' : 'glide'
@@ -1382,7 +1383,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     const start = oneShot && cue ? cue.began : animation.since
     const frame = reduced ? 0 : Math.floor(Math.max(0, now - start) / (oneShot ? 38 : 72))
     drawBird(ctx, player.x, player.y, .87, { pose, frame, diving: battle.isDiving, facing: face,
-      wind: battle.stats[battle.isAiming || pose === 'release' ? 'charge' : 'tap'].family === '管乐' })
+      voice: battle.stats[battle.isAiming || pose === 'release' ? 'charge' : 'tap'].voice })
     ctx.globalAlpha = 1
     if (battle.stompProtected) ring(ctx, player.x, player.y, 21, '#ffe39d9e')
     else if (player.invulnerable > 0) ring(ctx, player.x, player.y, 12, '#f4bcc17e')
@@ -1686,13 +1687,14 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
   sparkle(ctx, 295, 79, 4, '#89b5c499')
   sparkle(ctx, 312, 92, 3, '#e2bd7aaa')
   circle(ctx, 51, 89, 17, '#345269')
-  drawBird(ctx, 54, 102, .91, { pose: 'idle', facing: 0, frame: 0 })
+  const loadout = game.equipmentLoadout
+  const held = game.equipmentSlot === 'charge' ? chargeById(loadout.charge) : tapById(loadout.tap)
+  drawBird(ctx, 54, 102, .91, { pose: 'idle', facing: 0, frame: 0, voice: held?.voice })
   text(ctx, '阿翎', 85, 80, 16, ink, 'left', true)
   const hp = game.battle?.player.hp ?? game.run?.hp ?? game.maxHp
   for (let i = 0; i < game.maxHp; i++) heart(ctx, 90 + i * 13, 97, hp > i)
   if (loot) text(ctx, game.viewingFieldLoot ? '本房掉落' : '战利品对比', 325, 90, 12, gold, 'right', true)
 
-  const loadout = game.equipmentLoadout
   const comparison = decision || game.comparesEquipment ? game.rewardPreview : undefined
   const compareStats = comparison && (!decision || game.gearChoice === 'incoming')
   const potion = game.potionPreview
