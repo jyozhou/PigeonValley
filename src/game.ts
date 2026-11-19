@@ -13,7 +13,7 @@ import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
 export interface CombatViewport { screen: Rect; safe: Rect }
 interface RoutePreview {
@@ -64,10 +64,11 @@ function runBase({ seed, room, campaign, depth, layout, trail, hp, maxHp, loadou
 }
 
 const propLabel = { chest: '打开宝箱', portal: '启动传送门', shop: '进入商店', echo: '聆听回声' }
+const shopGearIndex = 2
 const stock = [
   { name: '行旅药 · 恢复 2 生命', price: 3 },
   { name: '风晶 · 补 35 能量', price: 2 },
-  { name: '封匣乐器 · 随机装备', price: 4 },
+  { name: '稀有装备', price: 4 },
 ]
 
 export class FixedClock {
@@ -120,6 +121,7 @@ export class Game {
   private equipmentReturn: 'title' | 'paused' = 'title'
   private settingsReturn: 'title' | 'paused' = 'title'
   private nearbyGear?: GearDrop
+  private shopGear?: Offer
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
   private equipmentAttributes?: { loadout: Readonly<Loadout>; slot: GearSlot; offer?: Offer; view: AttributeView; scroll: number }
   gearChoice?: GearChoice
@@ -182,6 +184,7 @@ export class Game {
   get isBossPractice() { return this.practiceRoom !== undefined }
   get purse() { return this.world ? this.fieldCoins : this.run?.coins ?? 0 }
   get energy() { return this.world ? this.fieldEnergy : undefined }
+  get shopGearPrice() { return this.merchantPrice(stock[shopGearIndex].price) }
   get resourceGain() { return this.gainedResources }
   get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
   get portalLocked() { return this.battle?.result !== 'clear' && (this.run?.expedition?.sealed || this.battle?.room.kind === 'boss') }
@@ -208,6 +211,7 @@ export class Game {
   }
   private get selectedOffer() {
     if (this.scene === 'gearDecision') return this.nearbyGear?.offer
+    if (this.scene === 'shopPreview') return this.shopGear
     return this.run?.phase === 'reward' ? this.run.offers[this.rewardSelection] : undefined
   }
   get rewardPreview() {
@@ -227,7 +231,7 @@ export class Game {
   private attributeState() {
     const loadout = this.equipmentLoadout
     const slot = this.equipmentSlot
-    const comparing = this.comparesEquipment || this.scene === 'gearDecision' && this.gearChoice === 'incoming'
+    const comparing = this.comparesEquipment || this.scene === 'shopPreview' || this.scene === 'gearDecision' && this.gearChoice === 'incoming'
     const offer = comparing ? this.selectedOffer : undefined
     const cached = this.equipmentAttributes
     if (cached && cached.loadout === loadout && cached.slot === slot && cached.offer === offer) return cached
@@ -241,7 +245,7 @@ export class Game {
   }
 
   private isEffectList(point: Point) {
-    return !this.error && (this.scene === 'equipment' || this.scene === 'reward' || this.scene === 'gearDecision') &&
+    return !this.error && (this.scene === 'equipment' || this.scene === 'reward' || this.scene === 'gearDecision' || this.scene === 'shopPreview') &&
       inside(point, gearEffectList) && this.effectMaxScroll > 0
   }
 
@@ -410,10 +414,21 @@ export class Game {
         return [...stock.map(({ name, price }, index) => {
           const cost = this.merchantPrice(price)
           const sold = !!((this.world?.state.purchases ?? 0) & 1 << index)
+          if (index === shopGearIndex) {
+            const offer = this.shopGear
+            const label = offer ? `${slotLabels[offer.slot]} · ${equipment(offer.slot, offer.id)!.name}` : name
+            return button(sold ? '已售 · ' + label : offer ? `${label}  ${cost}枚` : '暂无 · ' + label, 312 + index * 61,
+              () => this.previewShopGear(), undefined, !!offer && !sold && this.purse >= cost)
+          }
           const full = index === 0 && this.battle?.player.hp === this.maxHp || index === 1 && this.fieldEnergy === travel.maxEnergy
           return button(sold ? '已售 · ' + name : `${name}  ${cost}枚`, 312 + index * 61,
             () => this.buy(index), undefined, !sold && !full && this.purse >= cost)
         }), button('返回房间', 509, () => this.returnToRoom())]
+      case 'shopPreview': {
+        const price = this.shopGearPrice
+        return [halfButton('返回商店', 568, 0, () => this.open('shop')),
+          { ...halfButton(`购买 · ${price} 羽币`, 568, 1, () => this.buy(shopGearIndex)), primary: this.purse >= price }]
+      }
       case 'story':
         return [button('合上记事', 444, () => this.returnToRoom(), undefined, true)]
       case 'ending': {
@@ -988,7 +1003,7 @@ export class Game {
         }
         break
       case 'heal': this.usePotion(nearby); break
-      case 'shop': this.notice = undefined; this.open('shop'); break
+      case 'shop': this.openShop(); break
       case 'echo': this.open('story'); break
       case 'portal':
         if (this.portalLocked) this.notice = '传送门封闭 · 先清场'
@@ -1006,9 +1021,31 @@ export class Game {
 
   private merchantPrice(price: number) { return Math.max(1, price - (this.battle?.stats.bargain ?? 0)) }
 
+  private openShop() {
+    const { battle, world, run } = this
+    if (!world || !battle || !run) return
+    this.shopGear = undefined
+    if (!(world.state.purchases & (1 << shopGearIndex))) {
+      const offers = buildOffers({ ...run, seed: (run.seed ^ 0x23ab9ef1) >>> 0 }, battle.room, 1, world.offers)
+      this.shopGear = offers[run.seed % offers.length]
+    }
+    this.notice = undefined
+    this.open('shop')
+  }
+
+  private previewShopGear() {
+    const { world, shopGear: offer } = this
+    if (this.scene !== 'shop' || !world || !offer || offer.slot === 'pair' || (world.state.purchases & (1 << shopGearIndex))) return
+    this.notice = undefined
+    this.equipmentSlot = offer.slot
+    this.open('shopPreview')
+  }
+
   private buy(index: number) {
     const { battle, world, run } = this
-    if (this.saving || this.scene !== 'shop' || !world || !battle || !run) return
+    const isGear = index === shopGearIndex
+    const offer = isGear ? this.shopGear : undefined
+    if (this.saving || this.error || this.scene !== (isGear ? 'shopPreview' : 'shop') || !world || !battle || !run || isGear && !offer) return
     const flag = 1 << index
     const price = this.merchantPrice(stock[index].price)
     if (world.state.purchases & flag) return
@@ -1019,11 +1056,9 @@ export class Game {
       return
     }
     const field = world.snapshot()
-    if (index === 2) {
-      const offers = buildOffers({ ...run, seed: (run.seed ^ 0x23ab9ef1) >>> 0 }, battle.room, 1, world.offers)
-      const offer = offers[run.seed % offers.length]
-      if (!offer) return
-      const shop = world.props.find(prop => prop.kind === 'shop')!
+    if (offer) {
+      const shop = world.props.find(prop => prop.kind === 'shop')
+      if (!shop) return
       const draft = new FieldActivity(world.room, run.seed, run.depth, isFinal(run), world.offers, field)
       draft.drop({ ...shop, id: 'shop-gear', kind: 'gear', offer })
       field.drops = draft.state.drops
@@ -1038,7 +1073,8 @@ export class Game {
       player.hp = hp
       this.grantResources(0, energy)
       this.fieldCoins = coins
-      this.notice = index === 2 ? '装备已放在商店旁' : '购买成功'
+      if (offer) this.open('shop')
+      this.notice = offer ? '装备已放在商店旁' : '购买成功'
       this.playEffect('pickup')
     }
     if (battle.result !== 'clear') { purchase(); return }
@@ -1157,6 +1193,7 @@ export class Game {
     this.scene = scene
     this.gearChoice = undefined
     if (scene !== 'gearDecision') this.nearbyGear = undefined
+    if (scene !== 'shop' && scene !== 'shopPreview') this.shopGear = undefined
     if (scene === 'reward') {
       this.lootScroll = 0
       if (this.viewingFieldLoot) this.rewardSelection = -1

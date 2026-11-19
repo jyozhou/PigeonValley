@@ -1626,9 +1626,8 @@ function gearText(ctx: Context, value: string, x: number, y: number, maxWidth: n
 }
 
 function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<typeof equipmentCard>, candidate = false,
-    changed?: readonly boolean[], selected = false) {
+    changed?: readonly boolean[], selected = false, label = candidate ? '待替换' : '当前装备') {
   const accent = candidate ? gold : mint
-  const label = candidate ? '待替换' : '当前装备'
   plate(ctx, x, y, w, h, selected ? '#2d434d' : '#233449', selected ? accent : stroke, 8)
   if (selected) {
     rect(ctx, x + 3, y + 15, 2, h - 30, accent)
@@ -1810,10 +1809,11 @@ function attributePanel(ctx: Context, game: Game) {
 function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
   const loot = game.scene === 'reward'
   const decision = game.scene === 'gearDecision'
-  plate(ctx, 11, 10, 338, loot ? 625 : 510, surface, '#668399', 10)
-  text(ctx, decision ? '附近装备' : '角色装备', 23, 40, 23, ink, 'left', true)
-  line(ctx, 121, 41, decision ? 327 : 162, 41, '#728b9c66')
-  sparkle(ctx, decision ? 331 : 166, 41, 4, gold)
+  const shop = game.scene === 'shopPreview'
+  plate(ctx, 11, 10, 338, loot || shop ? 625 : 510, surface, '#668399', 10)
+  text(ctx, shop ? '商店装备' : decision ? '附近装备' : '角色装备', 23, 40, 23, ink, 'left', true)
+  line(ctx, 121, 41, decision || shop ? 327 : 162, 41, '#728b9c66')
+  sparkle(ctx, decision || shop ? 331 : 166, 41, 4, gold)
   plate(ctx, 20, 67, 320, 44, '#223850', '#4b6880', 8)
   for (let i = 0; i < 3; i++) line(ctx, 188, 79 + i * 7, 328, 79 + i * 7, '#77969b29')
   sparkle(ctx, 295, 79, 4, '#89b5c499')
@@ -1826,8 +1826,9 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
   const hp = game.battle?.player.hp ?? game.run?.hp ?? game.maxHp
   for (let i = 0; i < game.maxHp; i++) heart(ctx, 90 + i * 13, 97, hp > i)
   if (loot) text(ctx, game.viewingFieldLoot ? '本房掉落' : '战利品对比', 325, 90, 12, gold, 'right', true)
+  if (shop) text(ctx, `羽币 ${game.purse}`, 325, 90, 12, gold, 'right', true)
 
-  const comparison = decision || game.comparesEquipment ? game.rewardPreview : undefined
+  const comparison = shop || decision || game.comparesEquipment ? game.rewardPreview : undefined
   const compareStats = comparison && (!decision || game.gearChoice === 'incoming')
   const potion = game.potionPreview
   if (decision) {
@@ -1835,13 +1836,17 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
       '再点下方装备，确认替换' : '点选装备后，再点同一个框确认'
     plate(ctx, 20, 119, 320, 45, '#203449', stroke, 8)
     text(ctx, instruction, 180, 141, 13, game.gearChoice ? gold : ink, 'center', true)
+  } else if (shop) {
+    const affordable = game.purse >= game.shopGearPrice
+    plate(ctx, 20, 119, 320, 45, '#203449', stroke, 8)
+    text(ctx, affordable ? '购买后可在商店旁拾取装备' : '羽币不足', 180, 141, 13, affordable ? ink : threat, 'center', true)
   }
   const current = comparison?.current ?? equipmentCard(loadout, game.equipmentSlot)
   equipmentItem(ctx, gearCards.current, current, false,
     compareStats ? comparison.affixChanges.lost : undefined, game.gearChoice === 'current')
   if (comparison) {
     equipmentItem(ctx, gearCards.incoming, comparison.incoming, true,
-      compareStats ? comparison.affixChanges.gained : undefined, !decision || game.gearChoice === 'incoming')
+      compareStats ? comparison.affixChanges.gained : undefined, !decision || game.gearChoice === 'incoming', shop ? '在售装备' : undefined)
   } else if (potion) {
     const { x, y, w, h } = gearCards.incoming
     plate(ctx, x, y, w, h, '#27374a', gold, 8)
@@ -1883,7 +1888,7 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
   if (game.error) {
     plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
     header(ctx, game.error, 284, game.checkpointHint)
-  } else if (game.scene === 'equipment' || game.scene === 'reward' || game.scene === 'gearDecision') {
+  } else if (game.scene === 'equipment' || game.scene === 'reward' || game.scene === 'gearDecision' || game.scene === 'shopPreview') {
     equipmentPage(ctx, game, portrait)
   } else if (game.scene === 'route') {
     plate(ctx, 25, 323, 310, 307, surface, stroke, 8)
