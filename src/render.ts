@@ -22,6 +22,7 @@ import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
 import { paintBoundaryResponse, paintJoinedTerrain, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
 import { paintRoomDepth } from './scene-depth.ts'
+import { TIDE_COURT_ID } from './tide-court.ts'
 
 export interface Viewport {
   width: number
@@ -1907,9 +1908,11 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
   } else if (game.scene === 'ending') {
     const { ending } = game
     const won = ending?.result === 'win'
+    const tideCoda = game.journal.data.profile.tideEcho && ending?.trail.includes(TIDE_COURT_ID)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
     header(ctx, illustratedEnding ? '归音' : won ? '风门之外' : '挑战结束', 336,
-      illustratedEnding ? '阿翎敲响风钟，候鸟循声翻过山脊。' : won ? '通往谷底的风门敞开了。' : undefined)
+      illustratedEnding ? tideCoda ? '回声绕过水门，候鸟循第二声归巢。' : '阿翎敲响风钟，候鸟循声翻过山脊。' :
+        won ? '通往谷底的风门敞开了。' : undefined)
     if (ending) {
       const progress = ending.challenge ? '单生命 · ' : ''
       const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
