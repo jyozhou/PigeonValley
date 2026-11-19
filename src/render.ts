@@ -16,7 +16,7 @@ import { affixById, elementArt, elements, type Element } from './gear-effects.ts
 import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, slotLabels } from './loot.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
-import { drawBird, makeBirdPainter, type BirdPose } from './pixel-art.ts'
+import { birdFrameAt, drawBird, makeBirdPainter, type BirdPose } from './pixel-art.ts'
 import type { RoomCard } from './room-cards.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
@@ -1525,16 +1525,17 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   else if (cue?.kind === 'guard') pose = 'release'
   else if (battle.isBraced && !battle.grounded) pose = 'hover'
   else if (battle.isDiving) pose = 'fall'
+  else if (cue?.kind === 'launch' && !battle.grounded && Math.abs(player.vx) > Math.abs(player.vy)) pose = 'bank'
   else if (!battle.grounded) pose = player.vy < -12 ? 'lift' : player.vy > 12 ? 'fall' : 'glide'
   if (player.hp > 0) {
     if (player.invulnerable && !battle.stompProtected && !reduced && battle.tick % 11 < 4) ctx.globalAlpha = .67
-    const oneShot = pose === 'rebound' || pose === 'shot' || pose === 'release' || pose === 'land' || pose === 'hurt'
+    const oneShot = pose === 'bank' || pose === 'rebound' || pose === 'shot' || pose === 'release' || pose === 'land' || pose === 'hurt'
     if (animation.pose !== pose) {
       animation.pose = pose
       animation.since = now
     }
-    const start = oneShot && cue ? cue.began : animation.since
-    const frame = reduced ? 0 : Math.floor(Math.max(0, now - start) / (oneShot ? 38 : 72))
+    const start = cue && (oneShot || pose === 'lift' && cue.kind === 'launch') ? cue.began : animation.since
+    const frame = reduced ? 0 : birdFrameAt(pose, Math.max(0, now - start), oneShot ? cue?.duration : undefined)
     playerPainter(ctx, player.x, player.y, .87, { pose, frame, diving: battle.isDiving, facing: face,
       voice: battle.stats[battle.isAiming || pose === 'release' ? 'charge' : 'tap'].voice })
     ctx.globalAlpha = 1
