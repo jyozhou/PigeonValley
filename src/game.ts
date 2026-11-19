@@ -1,18 +1,46 @@
 import { Battle, type BattleSound } from './battle.ts'
-import { FIELD, HEIGHT, MAX_HP, TICK_MS, WIDTH } from './config.ts'
-import { clearHealing, isFinal, routeOptions, type Campaign } from './campaign.ts'
-import { STARTER, instrumentById, roomById, training } from './content.ts'
+import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
+import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN, type Campaign } from './campaign.ts'
+import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot } from './content.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
-import { inside, randomSource, type Rect } from './math.ts'
-import { SaveJournal, type Run, type Save } from './save.ts'
+import { clamp, inside, type Point, type Rect } from './math.ts'
+import { applyOffer, buildOffers, previewOffer, slotLabels } from './loot.ts'
+import { FieldActivity, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
+import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Profile, type Run, type RunBase, type Save } from './save.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'reward' | 'route' | 'paused' | 'ending' | 'settings'
-export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; act: () => void }
-const combatTouch = { x: 0, y: FIELD.y, w: WIDTH, h: HEIGHT - FIELD.y }
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
+export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
+export interface CombatViewport { screen: Rect; safe: Rect }
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
   ({ bounds: { x: 38, y, w: 284, h: detail ? 62 : 48 }, title, detail, primary, act })
-const pauseButton: Rect = { x: 290, y: 50, w: 48, h: 44 }
-const debugButton: Rect = { x: 250, y: 50, w: 37, h: 44 }
+const halfButton = (title: string, y: number, side: 0 | 1, act: Button['act']): Button =>
+  ({ bounds: { x: 38 + 146 * side, y, w: 138, h: 48 }, title, act })
+const serviceCost = 3
+const transitionMs = 150
+const inputGuardMs = 120
+export const lootStrip = { x: 20, y: 521, w: 320, h: 50 }
+export const gearCards = { current: { x: 174, y: 174, w: 166, h: 163 }, incoming: { x: 174, y: 347, w: 166, h: 163 } }
+type GearChoice = keyof typeof gearCards
+const lootTileWidth = 86
+const lootTileStep = lootTileWidth + 6
+const lootDragThreshold = 6
+const confirmHoldMs = 380
+
+function gearDrops(field: FieldState) { return field.drops.filter(drop => drop.kind === 'gear') }
+function gearReadKey(id: string, offer: GearDrop['offer']) {
+  return `${id}/${offer.slot}/${offer.id}/${offer.affixes?.join(',') ?? ''}`
+}
+
+function runBase({ seed, room, campaign, depth, layout, hp, maxHp, loadout, coins, expedition }: Run): RunBase {
+  return { seed, room, campaign, depth, layout, hp, maxHp, loadout, coins, expedition }
+}
+
+const propLabel = { chest: '打开宝箱', portal: '启动传送门', shop: '进入商店', echo: '聆听回声' }
+const stock = [
+  { name: '行旅药 · 恢复 2 生命', price: 3 },
+  { name: '风晶 · 补 35 能量', price: 2 },
+  { name: '封匣乐器 · 随机装备', price: 4 },
+]
 
 export class FixedClock {
   private previous?: number
@@ -31,93 +59,362 @@ export class FixedClock {
 export class Game {
   scene: Scene = 'title'
   battle?: Battle
+  world?: FieldActivity
+  private fieldCoins = 0
+  private fieldEnergy = 0
+  notice?: string
   debug = false
-  ending?: { result: 'win' | 'loss'; seed: number; depth: number; campaign: Campaign }
+  ending?: { result: 'win' | 'loss'; seed: number; depth: number; campaign: Campaign; feathers: number; challenge: boolean }
+  rewardSelection = 0
+  lootScroll = 0
+  equipmentSlot: GearSlot = 'tap'
+  practiceStatus?: string
   error?: string
-  private pausedScene: 'training' | 'battle' = 'training'
-  private heldButton?: { id: number; button: Button }
+  private practiceRoom?: string
+  private presentationNow?: number
+  private sceneChangedAt?: number
+  private sceneAge = transitionMs
+  private pausedScene: 'training' | 'battle' | 'field' = 'training'
+  private equipmentReturn: 'title' | 'training' | 'battle' | 'paused' = 'title'
+  private nearbyGear?: GearDrop
+  private comparedGear = new Set<string>()
+  gearChoice?: GearChoice
+  private heldButton?: { id: number; button: Button; since: number; finished: boolean }
+  private heldLoot?: { id: number; start: Point; scroll: number; moved: boolean; index?: number }
   private pending?: () => void
   private commands: Command[] = []
-  private gesture = new Gesture(command => this.commands.push(command))
+  private gesture = new Gesture(command => this.commands.push(command), () => this.battle?.firstChargeMs)
   private clock = new FixedClock()
+  private viewport: CombatViewport = { screen: COMBAT_VIEW, safe: COMBAT_VIEW }
 
   constructor(
     readonly journal: SaveJournal,
     private readonly sound: (id: BattleSound) => void = () => {},
     private readonly seed: () => number = () => (Math.random() * 4294967296) >>> 0,
+    private readonly diagnostics = false,
   ) {}
 
+  resize(viewport: CombatViewport) { this.viewport = viewport }
+
+  get hud() {
+    const { screen, safe } = this.viewport
+    const center = safe.x + safe.w / 2
+    const actionY = safe.y + safe.h - 58
+    const confirm = { x: screen.x, y: actionY, w: screen.w, h: screen.y + screen.h - actionY }
+    const pause = { x: this.settings.leftHanded ? safe.x + 10 : safe.x + safe.w - 52, y: safe.y + 8, w: 42, h: 38 }
+    const loot = { x: safe.x + safe.w - 75, y: actionY - 49, w: 55, h: 43 }
+    return { safe, center, confirm, loot, pause }
+  }
+
   get touchPhase() { return this.gesture.phase }
+  get pressedButton() { return this.heldButton?.button.title }
+  get confirmProgress() {
+    const held = this.heldButton
+    return held?.button.hold && !held.finished ? clamp(((this.presentationNow ?? held.since) - held.since) / confirmHoldMs, 0, 1) : 0
+  }
   get run() { return this.journal.data.run }
-  get inBattle() { return (this.scene === 'training' || this.scene === 'battle') && !this.error }
+  get inBattle() { return (this.scene === 'training' || this.scene === 'battle' || this.scene === 'field') && !this.error }
+  get purse() { return this.world ? this.fieldCoins : this.run?.coins ?? 0 }
+  get energy() { return this.world ? this.fieldEnergy : undefined }
+  get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
+  get portalLocked() { return this.battle?.result !== 'clear' && (this.run?.expedition?.sealed || this.battle?.room.kind === 'boss') }
+  get nearestProp() {
+    return this.battle && this.world?.nearby(this.battle.player, this.battle.result === 'clear')
+  }
+  get storyLines() {
+    return this.world?.room.id === 'kiln' ? ['断掉的钟声来自星窑。', '守炉人把旧谱刻在炉壁，等一个归巢的人接续。'] :
+      ['每年春天，谷中的风钟引候鸟归巢。', '星窑一夜失声，哨塔也认不出迁徙的鸟群。', '阿翎带着羽弦琴下谷，去找下一声钟响。']
+  }
+  get maxHp() { return this.battle?.maxHp ?? this.run?.maxHp ?? MAX_HP + this.journal.data.profile.lifeBonus }
+  get transition() { return this.settings.reducedMotion ? 0 : Math.max(0, 1 - this.sceneAge / transitionMs) }
+  get settings() {
+    const { music, muted, reducedMotion, leftHanded } = this.journal.data.profile
+    return { music, effects: !muted, muted: muted && !music, reducedMotion, leftHanded }
+  }
+  private get selectedOffer() {
+    if (this.scene === 'gearDecision') return this.nearbyGear?.offer
+    return this.run?.phase === 'reward' ? this.run.offers[this.rewardSelection] : undefined
+  }
+  get rewardPreview() {
+    const offer = this.selectedOffer
+    return offer ? previewOffer(this.equipmentLoadout, offer) : undefined
+  }
+  get potionPreview() {
+    const index = this.rewardSelection - this.lootOffers.length
+    return this.lootPotions[index]
+  }
+  get equipmentLoadout() { return this.battle?.loadout ?? this.run?.loadout ?? STARTER_LOADOUT }
+  get comparesEquipment() { return this.scene === 'reward' && this.equipmentSlot === this.offerTab }
+  get viewingFieldLoot() { return this.scene === 'reward' && this.run?.phase === 'reward' && !!this.run.field }
+  private get lootOffers() { return !this.error && this.scene === 'reward' && this.run?.phase === 'reward' ? this.run.offers : [] }
+  private get lootPotions() {
+    return !this.error && this.viewingFieldLoot ? this.world?.state.drops.filter(drop => drop.kind === 'heal') ?? [] : []
+  }
+  get lootCount() { return this.lootOffers.length + this.lootPotions.length }
+  get lootMaxScroll() { return Math.max(0, (this.lootCount - 1) * lootTileStep + lootTileWidth - lootStrip.w) }
+  get lootTiles() {
+    const first = Math.floor(this.lootScroll / lootTileStep)
+    const end = Math.ceil((this.lootScroll + lootStrip.w) / lootTileStep)
+    const entries = [...this.lootOffers.map(offer => ({ kind: 'gear' as const, offer })), ...this.lootPotions]
+    return entries.slice(first, end).map((entry, offset) => {
+      const index = first + offset
+      const bounds = { ...lootStrip, x: lootStrip.x + index * lootTileStep - this.lootScroll, w: lootTileWidth }
+      const key = this.lootKey(index)
+      return { ...entry, index, bounds, unread: !!key && !this.comparedGear.has(key),
+        selected: index === this.rewardSelection, pressed: !this.heldLoot?.moved && this.heldLoot?.index === index }
+    })
+  }
+  private get offerTab() {
+    const slot = this.selectedOffer?.slot
+    return slot === 'pair' ? 'tap' : slot
+  }
+  get routePreview() {
+    const run = this.run
+    if (!run) return []
+    const possible = routeChoices(run)
+    const choices = this.world ? possible.map(option => option.room.id) : run.phase === 'route' ? run.choices : []
+    return choices.map(id => {
+      const room = roomById(id)!
+      const option = possible.find(choice => choice.room.id === id) ?? roomBenefits({ ...run, room: id, depth: run.depth + 1 })
+      const risk = option.kind === 'risk' ? 'risky' as const : option.kind === 'recovery' ? 'safe' as const : 'normal' as const
+      const reward = [option.healing ? `清房恢复 ${option.healing}` : '', option.coins ? `羽币 +${option.coins}` : '',
+        option.bonusRewards ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
+      return { id, name: room.name, detail: room.hint, risk, reward }
+    })
+  }
 
   buttons(): Button[] {
     if (this.error) {
       return [button('重试保存', 377, () => this.pending?.(), undefined, true)]
     }
-    if (this.inBattle && !this.battle?.result) {
-      return [
-        { title: 'Ⅱ', bounds: pauseButton, act: () => this.pause() },
-        { title: '调试', bounds: debugButton, act: () => { this.debug = !this.debug } },
-      ]
+    if (this.inBattle && (!this.battle?.result || this.scene === 'field')) {
+      const { pause, confirm, loot } = this.hud
+      const controls: Button[] = [{ title: 'Ⅱ', icon: 'pause', bounds: pause, act: () => this.pause() }]
+      if (this.diagnostics) controls.push({ title: '调试', bounds: { x: pause.x, y: pause.y + 42, w: 42, h: 30 },
+        act: () => { this.debug = !this.debug } })
+      if (this.world) {
+        const nearest = this.nearestProp
+        if (nearest) {
+          let label: string
+          if (nearest.kind === 'gear') label = `比较 ${equipment(nearest.offer.slot, nearest.offer.id)!.name}`
+          else if (nearest.kind === 'heal') label = this.battle?.player.hp === this.maxHp ? '血瓶 · 生命已满' : '使用血瓶'
+          else if (nearest.kind === 'portal' && this.portalLocked) label = '传送门封闭'
+          else if (nearest.kind === 'portal' && this.fieldEnergy < this.portalCost && this.battle?.player.hp === 1) label = '门能不足'
+          else label = propLabel[nearest.kind]
+          const canConfirm = () => this.nearestProp === nearest
+          controls.push({ title: label, target: nearest.kind, bounds: confirm, hold: canConfirm,
+            act: () => { if (canConfirm()) this.interact() } })
+        } else controls.push({ title: '', bounds: confirm, hold: () => false, act: () => {} })
+        if (this.scene === 'field') controls.push({ title: '收集物品', icon: 'loot', bounds: loot,
+          primary: true, act: () => this.inspectLoot() })
+      }
+      return controls
     }
     switch (this.scene) {
       case 'title': {
         const primary = this.run
-          ? button('继续挑战', 394, () => this.resume())
+          ? button('继续挑战', 372, () => this.resume())
           : this.journal.data.profile.tutorial
-            ? button('开始挑战', 394, () => this.start())
-            : button('进入训练房', 394, () => this.train())
+            ? button('开始挑战', 372, () => this.start())
+            : button('进入训练房', 372, () => this.train())
         return [{ ...primary, primary: true },
           this.journal.data.profile.tutorial || this.run
-            ? button('训练房', 452, () => this.train())
-            : button('开始挑战', 452, () => this.start()),
-          button('设置与战绩', 510, () => this.open('settings'))]
+            ? button('训练房', 430, () => this.train())
+            : button('开始挑战', 430, () => this.start()),
+          button('首领训练', 488, () => { this.practiceStatus = undefined; this.open('practice') }),
+          halfButton('角色装备', 546, 0, () => this.showEquipment()),
+          halfButton('设置与战绩', 546, 1, () => this.open('settings'))]
       }
       case 'training':
         return [button(this.run ? '继续挑战' : '开始挑战', 359, () => this.run ? this.resume() : this.start(), undefined, true),
           button('再练一次', 418, () => this.train()), button('返回标题', 477, () => this.open('title'))]
       case 'paused':
         return [button('继续', 334, () => this.open(this.pausedScene), undefined, true),
-          button(this.pausedScene === 'training' ? '重开训练房' : '重进当前房间', 393,
-            () => this.pausedScene === 'training' ? this.train() : this.resume()),
-          button('返回标题', 452, () => this.open('title'))]
-      case 'reward': {
+          button(this.pausedScene === 'training' ? '重开训练房' : this.pausedScene === 'field' ? '回到检查点' : '重进当前房间', 393,
+            () => this.practiceRoom ? this.trainBoss(this.practiceRoom) : this.pausedScene === 'training' ? this.train() : this.resume()),
+          halfButton('角色装备', 452, 0, () => this.showEquipment()),
+          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title'))]
+      case 'equipment':
+      case 'reward':
+        return this.equipmentButtons()
+      case 'gearDecision':
+        return (['current', 'incoming'] as const).map(choice => ({
+          title: choice === 'current' ? '保留当前装备' : '替换装备', bounds: gearCards[choice], card: true,
+          act: () => this.chooseNearbyGear(choice),
+        }))
+      case 'route': {
         const run = this.run
-        if (run?.phase !== 'reward') return []
-        const offer = instrumentById(run.offer)!
-        return [button('装备 ' + offer.name, 359, () => this.reward(true), undefined, true),
-          button('保留 ' + instrumentById(run.instrument)!.name, 418, () => this.reward(false))]
+        if (!run || !this.world && run.phase !== 'route') return []
+        const actions = this.routePreview.map((route, index) =>
+          button(route.name, 430 + index * 74, () => this.enter(route.id), route.reward || route.detail))
+        if (this.world) actions.push(button('返回房间', 575, () => this.returnToRoom()))
+        else if (run.phase === 'route' && this.canRest(run)) actions.push(button('歇脚回血 · ' + this.shopPrice + ' 羽币', 575, () => this.rest()))
+        return actions
       }
-      case 'route':
-        return this.run ? routeOptions(this.run).map((room, index) =>
-          button(room.name, 475 + index * 74, () => this.enter(room.id), room.hint, index === 0)) : []
+      case 'shop':
+        return [...stock.map(({ name, price }, index) => {
+          const cost = this.merchantPrice(price)
+          const sold = !!((this.world?.state.purchases ?? 0) & 1 << index)
+          const full = index === 0 && this.battle?.player.hp === this.maxHp || index === 1 && this.fieldEnergy === travel.maxEnergy
+          return button(sold ? '已售 · ' + name : `${name}  ${cost}枚`, 312 + index * 61,
+            () => this.buy(index), undefined, !sold && !full && this.purse >= cost)
+        }), button('返回房间', 509, () => this.returnToRoom())]
+      case 'story':
+        return [button('合上记事', 444, () => this.returnToRoom(), undefined, true)]
       case 'ending':
-        return [button('再次挑战', 369, () => this.start(), undefined, true), button('返回标题', 428, () => this.open('title'))]
-      case 'settings':
-        return [button(this.journal.data.profile.muted ? '音效已关闭' : '音效已开启', 335, () => this.toggleSound()),
-          button('返回标题', 394, () => this.open('title'))]
+        return [button('再次挑战', 369, () => this.start(this.ending?.challenge), undefined, true), button('返回标题', 428, () => this.open('title'))]
+      case 'settings': {
+        const { music, effects, reducedMotion, leftHanded } = this.settings
+        const on = (active: boolean) => active ? '开启' : '关闭'
+        return [
+          button('音乐 · ' + on(music), 320, () => this.toggle('music')),
+          button('音效 · ' + on(effects), 374, () => this.toggle('muted')),
+          button('减弱动效 · ' + on(reducedMotion), 428, () => this.toggle('reducedMotion')),
+          button(leftHanded ? '左手布局' : '右手布局', 482, () => this.toggle('leftHanded')),
+          button('返回标题', 536, () => this.open('title')),
+        ]
+      }
+      case 'practice': {
+        const { feathers, lifeBonus, wins, bosses } = this.journal.data.profile
+        const actions = rooms.filter(room => room.kind === 'boss' && (wins > 0 || bosses.includes(room.id)))
+          .map((room, index) => button(room.name, 290 + index * 54, () => this.trainBoss(room.id)))
+        if (lifeBonus < MAX_LIFE_BONUS && feathers >= this.lifeCost)
+          actions.push(button(`起始生命 +1 · ${this.lifeCost} 回声`, 398, () => this.upgradeLife()))
+        if (wins && !this.run) actions.push(button('单生命挑战', 452, () => this.start(true)))
+        return [...actions, button('返回标题', 506, () => this.open('title'))]
+      }
       default:
         return []
     }
   }
 
+  private equipmentButtons(): Button[] {
+    const loadout = this.equipmentLoadout
+    const actions: Button[] = [
+      { title: '返回', bounds: { x: 272, y: 22, w: 66, h: 40 }, act: () => this.closeEquipment() },
+      ...gearSlots.map((slot, index) => ({
+        title: slotLabels[slot], detail: gearById(slot, loadout[slot])!.name,
+        bounds: { x: 20 + index * 108, y: 119, w: 104, h: 45 }, primary: this.equipmentSlot === slot,
+        act: () => this.selectEquipmentSlot(slot),
+      })),
+    ]
+    if (this.scene === 'equipment') return actions
+    const run = this.run
+    if (run?.phase !== 'reward') return actions
+    const offer = this.selectedOffer
+    if (offer) actions.push({
+      title: this.comparesEquipment ? '装备 ' + equipment(offer.slot, offer.id)!.name : '查看待替换装备',
+      bounds: { x: 20, y: 585, w: 158, h: 42 }, primary: true,
+      act: () => {
+        if (this.selectedOffer !== offer) return
+        if (this.comparesEquipment) this.reward(true)
+        else this.selectOffer(this.rewardSelection)
+      },
+    })
+    const potion = this.potionPreview
+    if (potion && this.battle!.player.hp < this.battle!.maxHp) actions.push({
+      title: '使用血瓶', bounds: { x: 20, y: 585, w: 158, h: 42 }, primary: true,
+      act: () => { if (this.potionPreview === potion) this.usePotion(potion) },
+    })
+    if (!run.field) {
+      actions.push({ title: '保留当前装备', bounds: { x: 182, y: 585, w: 158, h: 42 }, act: () => this.reward(false) })
+      if (this.canTune(run)) actions.push({
+        title: '重整掉落 · ' + this.shopPrice + ' 羽币', bounds: { x: 130, y: 22, w: 135, h: 40 }, act: () => this.tune(),
+      })
+    }
+    return actions
+  }
+
+  private lootIndexAt(point: Point) {
+    if (inside(point, lootStrip)) return this.lootTiles.find(tile => inside(point, tile.bounds))?.index
+  }
+
+  private lootKey(index: number) {
+    const run = this.run
+    if (this.scene !== 'reward' || run?.phase !== 'reward') return
+    const id = run.lootIds?.[index]
+    const offer = run.offers[index]
+    if (!id || !offer) return
+    const drop = run.field?.drops.find(item => item.id === id)
+    if (drop?.kind === 'gear' && drop.wasEquipped) return
+    return gearReadKey(id, offer)
+  }
+
+  private selectEquipmentSlot(slot: GearSlot) {
+    const run = this.run
+    if (this.scene === 'reward' && run?.phase === 'reward' && slot !== this.offerTab) {
+      const candidate = run.offers.findIndex(offer => offer.slot === slot)
+      if (candidate >= 0) return this.selectOffer(candidate)
+      if (this.potionPreview) this.rewardSelection = -1
+    }
+    this.equipmentSlot = slot
+  }
+
+  private selectOffer(index: number, read = true) {
+    this.rewardSelection = index
+    const start = index * lootTileStep
+    const reveal = start + lootTileWidth - lootStrip.w
+    this.lootScroll = clamp(Math.max(reveal, Math.min(start, this.lootScroll)), 0, this.lootMaxScroll)
+    if (this.offerTab) this.equipmentSlot = this.offerTab
+    const key = this.lootKey(index)
+    if (read && key) this.comparedGear.add(key)
+  }
+
+  private chooseNearbyGear(choice: GearChoice) {
+    const drop = this.nearbyGear
+    if (this.scene !== 'gearDecision' || !drop) return
+    if (this.gearChoice !== choice) {
+      this.gearChoice = choice
+      if (choice === 'incoming') this.comparedGear.add(gearReadKey(drop.id, drop.offer))
+      return
+    }
+    if (choice === 'incoming') this.swapGear(drop)
+    this.open('battle')
+  }
+
+  private showEquipment() {
+    const scene = this.scene
+    if (scene !== 'title' && scene !== 'paused') return
+    this.equipmentReturn = scene
+    this.open('equipment')
+  }
+
+  private closeEquipment() {
+    if (this.scene === 'equipment') this.open(this.equipmentReturn)
+    else if (this.run?.phase === 'reward' && this.run.field) this.rememberField(() => this.open('field'))
+    else this.open('title')
+  }
+
   frame(now: number) {
-    if (!this.inBattle || !this.battle || this.battle.result) return
+    if (this.presentationNow !== undefined) {
+      this.sceneAge = Math.min(transitionMs, this.sceneAge + Math.max(0, now - this.presentationNow))
+    }
+    this.presentationNow = now
+    this.advanceConfirm(now)
+    if (!this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
     this.gesture.advance(now)
     this.clock.advance(now, () => this.step())
   }
 
   /** This is also the input boundary for deterministic simulation tests. */
   step() {
-    if (!this.inBattle || !this.battle || this.battle.result) return
+    if (!this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
     const commands = this.commands
     this.commands = []
-    this.battle.step(commands)
+    const field = this.scene === 'field'
+    this.battle.step(commands, field)
     if (!this.journal.data.profile.muted) for (const id of new Set(this.battle.sounds)) this.sound(id)
+    if (this.world) {
+      for (const target of this.battle.targets) this.world.addDefeat(target, this.battle.targets.length)
+      this.collectResources(false)
+    }
+    if (field) return
     if (this.battle.result) {
       this.resetInput()
-      if (this.scene === 'training') {
+      if (this.practiceRoom) {
+        this.practiceStatus = this.battle.result === 'clear' ? '已击败首领' : '再练一次，留意首领收招'
+        this.open('practice')
+      } else if (this.scene === 'training') {
         this.save({ ...this.journal.data, profile: { ...this.journal.data.profile, tutorial: true } })
       } else {
         this.finishRoom(this.battle)
@@ -126,62 +423,208 @@ export class Game {
   }
 
   contact(event: Contact) {
+    if (this.heldLoot) {
+      this.contactLoot(event, this.heldLoot)
+      return
+    }
     if (event.kind === 'down') {
-      const hit = this.buttons().find(button => inside(event.point, button.bounds))
-      if (hit && !this.heldButton && this.gesture.phase === 'idle') {
-        this.heldButton = { id: event.id, button: hit }
+      const sinceChange = event.ms - (this.sceneChangedAt ?? -Infinity)
+      if (sinceChange >= 0 && sinceChange < inputGuardMs) return
+      if (!this.heldButton && this.lootCount && inside(event.point, lootStrip)) {
+        this.heldLoot = { id: event.id, start: event.point, scroll: this.lootScroll, moved: false, index: this.lootIndexAt(event.point) }
         return
       }
-      if (this.heldButton || hit || !inside(event.point, combatTouch)) return
+      const hit = this.buttons().find(button => inside(event.point, button.bounds))
+      if (hit && !this.heldButton && this.gesture.phase === 'idle') {
+        const finished = hit.hold ? !hit.hold() : false
+        this.heldButton = { id: event.id, button: hit, since: event.ms, finished }
+        if (hit.hold && !finished) this.commands.push({ kind: 'brace' })
+        return
+      }
+      if (this.heldButton || hit || !inside(event.point, this.viewport.screen)) return
     }
     if (this.heldButton?.id === event.id) {
+      const held = this.heldButton
+      const within = inside(event.point, held.button.bounds)
+      if (held.button.hold && !within && !held.finished) {
+        held.finished = true
+        this.commands.push({ kind: 'cancel' })
+      }
       if (event.kind === 'up' || event.kind === 'cancel') {
-        const button = this.heldButton.button
+        const button = held.button
+        if (event.kind === 'up' && within && button.hold) this.advanceConfirm(event.ms)
+        if (button.hold && this.inBattle) this.commands.push({ kind: 'cancel' })
         this.heldButton = undefined
-        if (event.kind === 'up' && inside(event.point, button.bounds)) button.act()
+        if (event.kind === 'up' && within && !button.hold) {
+          const previous = this.scene
+          button.act()
+          if (previous !== this.scene) this.sceneChangedAt = event.ms
+        }
       }
       return
     }
     if (this.heldButton) return
-    if (this.inBattle && !this.battle?.result) this.gesture.contact(event)
+    if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.gesture.contact(event)
+  }
+
+  private advanceConfirm(now: number) {
+    const held = this.heldButton
+    if (!held?.button.hold || held.finished) return
+    if (!held.button.hold()) {
+      held.finished = true
+      this.commands.push({ kind: 'cancel' })
+      return
+    }
+    if (now - held.since < confirmHoldMs) return
+    held.finished = true
+    const previous = this.scene
+    held.button.act()
+    if (previous !== this.scene) this.sceneChangedAt = now
+  }
+
+  private contactLoot(event: Contact, touch: NonNullable<Game['heldLoot']>) {
+    if (event.id !== touch.id || event.kind === 'down') return
+    if (event.kind === 'cancel') {
+      this.heldLoot = undefined
+      return
+    }
+    const dx = event.point.x - touch.start.x
+    const dy = event.point.y - touch.start.y
+    touch.moved ||= Math.max(Math.abs(dx), Math.abs(dy)) >= lootDragThreshold
+    if (touch.moved) this.lootScroll = clamp(touch.scroll - dx, 0, this.lootMaxScroll)
+    if (event.kind === 'up') {
+      this.heldLoot = undefined
+      if (!touch.moved && touch.index !== undefined && this.lootIndexAt(event.point) === touch.index) this.selectOffer(touch.index)
+    }
   }
 
   hide() {
-    if (this.inBattle && !this.battle?.result) this.pause()
+    if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
+    this.presentationNow = undefined
+    this.sceneChangedAt = undefined
     this.resetInput()
   }
 
   train() {
-    this.battle = new Battle(training, STARTER)
+    this.practiceRoom = undefined
+    this.world = undefined
+    this.battle = new Battle(training, STARTER_LOADOUT)
     this.open('training')
   }
 
-  start() {
-    const run: Run = { room: 'gate', campaign: 'valley', depth: 0, seed: this.seed(), hp: MAX_HP, instrument: STARTER.id, phase: 'battle' }
+  start(challenge = false) {
+    if (this.error || this.run || challenge && !this.journal.data.profile.wins) return
+    const maxHp = challenge ? 1 : MAX_HP + this.journal.data.profile.lifeBonus
+    const run: Run = { room: 'gate', campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT, seed: this.seed() >>> 0,
+      hp: maxHp, maxHp, loadout: { ...STARTER_LOADOUT }, coins: 0, phase: 'battle', expedition: { energy: travel.maxEnergy, sealed: false } }
     this.save({ ...this.journal.data, run }, () => this.resume())
   }
 
   resume() {
     const run = this.run
-    if (!run) return
+    if (!run || this.error) return
+    this.practiceRoom = undefined
+    this.notice = undefined
     this.battle = undefined
-    if (run.phase === 'battle') this.battle = new Battle(roomById(run.room)!, instrumentById(run.instrument)!, run.hp)
+    this.world = undefined
+    this.comparedGear.clear()
+    const snapshot = run.phase === 'field' || run.phase === 'reward' ? run.field : undefined
+    if (run.expedition && (run.phase === 'battle' || snapshot)) {
+      const room = seededRoom(roomById(run.room)!, run.seed, run.depth, run.layout ?? 1)
+      this.world = new FieldActivity(room, run.seed, run.depth, isFinal(run),
+        buildOffers(run, room, roomBenefits(run).bonusRewards), snapshot)
+      this.fieldCoins = run.coins
+      this.fieldEnergy = run.expedition.energy
+      this.battle = new Battle(room, run.loadout, run.hp, run.maxHp, run.seed ^ run.depth)
+      if (snapshot) this.battle.openClearedField()
+    } else if (run.phase === 'battle') {
+      this.battle = new Battle(roomById(run.room)!, run.loadout, run.hp, run.maxHp, run.seed ^ run.depth)
+    }
+    const openedChest = snapshot && this.world?.openChest()
+    if (openedChest) this.collectResources(true)
     this.open(run.phase)
+    if (run.phase === 'reward' && run.field && (openedChest || gearDrops(run.field).length !== run.offers.length)) {
+      this.inspectLoot(run.lootIds?.[0])
+    } else if (openedChest) this.rememberField()
   }
 
   reward(equip: boolean) {
     const run = this.run
-    if (this.scene !== 'reward' || run?.phase !== 'reward') return
-    const { offer, ...base } = run
-    this.save({ ...this.journal.data, run: { ...base, phase: 'route', instrument: equip ? offer : base.instrument } },
+    if (this.error || this.scene !== 'reward' || run?.phase !== 'reward') return
+    if (run.field) {
+      if (equip) this.swapFieldGear(run)
+      else this.closeEquipment()
+      return
+    }
+    const offer = run.offers[this.rewardSelection]
+    const loadout = equip && offer ? applyOffer(run.loadout, offer) : run.loadout
+    this.save({ ...this.journal.data, run: { ...runBase(run), loadout, phase: 'route', choices: run.choices, rested: false } },
       () => this.open('route'))
+  }
+
+  private swapFieldGear(run: Extract<Run, { phase: 'reward' }>) {
+    if (!this.world || !this.comparesEquipment) return
+    const id = run.lootIds?.[this.rewardSelection]
+    const drop = gearDrops(this.world.state).find(item => item.id === id)
+    if (drop) this.swapGear(drop)
+  }
+
+  private swapGear(drop: GearDrop) {
+    const { world, battle, run } = this
+    if (!world || !battle || !run || drop.offer.slot === 'pair' || !world.state.drops.includes(drop)) return
+    const { slot } = drop.offer
+    const affixes = battle.loadout.affixes?.[slot]
+    const previous = { slot, id: battle.loadout[slot], ...(affixes?.length ? { affixes: [...affixes] } : {}) }
+    const loadout = applyOffer(battle.loadout, drop.offer)
+    const field = world.snapshot()
+    field.drops = field.drops.map(item => item === drop ? { ...drop, offer: previous, wasEquipped: true } : item)
+    const equip = () => {
+      world.state.drops = [...field.drops]
+      battle.equip(loadout)
+      this.rewardSelection = -1
+      this.notice = `已装备 ${equipment(slot, drop.offer.id)!.name}`
+    }
+    if (this.scene === 'reward') this.save({ ...this.journal.data, run: { ...this.fieldReward(run, field), loadout } }, equip)
+    else equip()
+  }
+
+  private usePotion(potion: Potion) {
+    const { world, battle, run } = this
+    if (!world || !battle || !run || !world.state.drops.includes(potion)) return
+    const hp = Math.min(battle.maxHp, battle.player.hp + potion.amount)
+    if (hp === battle.player.hp) {
+      this.notice = '生命已满 · 血瓶留在原地'
+      return
+    }
+    const field = world.snapshot()
+    field.drops = field.drops.filter(drop => drop !== potion)
+    const heal = () => {
+      world.state.drops = [...field.drops]
+      this.notice = `恢复 ${hp - battle.player.hp} 点生命`
+      battle.player.hp = hp
+      this.rewardSelection = -1
+      this.lootScroll = Math.min(this.lootScroll, this.lootMaxScroll)
+    }
+    if (this.scene === 'battle') { heal(); return }
+    const next: Run = this.scene === 'reward' ? this.fieldReward(run, field) : { ...this.fieldBase(run), phase: 'field', field }
+    this.save({ ...this.journal.data, run: { ...next, hp } }, heal)
   }
 
   enter(id: string) {
     const run = this.run
-    if (this.scene !== 'route' || run?.phase !== 'route' || !routeOptions(run).some(room => room.id === id)) return
+    if (this.error || this.scene !== 'route' || !run || !this.routePreview.some(choice => choice.id === id)) return
+    const base = this.world ? this.fieldBase(run) : runBase(run)
+    if (this.world) {
+      if (this.portalLocked || this.fieldEnergy < this.portalCost && base.hp <= 1) return
+      const short = this.fieldEnergy < this.portalCost
+      if (short) base.hp--
+      base.expedition = { energy: short ? this.fieldEnergy : this.fieldEnergy - this.portalCost, sealed: short }
+    } else if (run.campaign === SHOWCASE_CAMPAIGN) base.expedition = { energy: travel.maxEnergy, sealed: false }
     const depth = run.depth + 1
-    this.save({ ...this.journal.data, run: { ...run, depth, room: id, phase: 'battle' } }, () => this.resume())
+    const profile = this.journal.data.profile
+    const bosses = roomById(id)?.kind === 'boss' && !profile.bosses.includes(id) ? [...profile.bosses, id] : profile.bosses
+    this.save({ profile: { ...profile, bosses, bestDepth: Math.max(profile.bestDepth, depth + 1) },
+      run: { ...base, ...(run.campaign === SHOWCASE_CAMPAIGN ? { layout: ROOM_LAYOUT } : {}), depth, room: id, phase: 'battle' } }, () => this.resume())
   }
 
   private finishRoom(battle: Battle) {
@@ -189,26 +632,186 @@ export class Game {
     if (battle.result === 'dead' || isFinal(run)) {
       const result = battle.result === 'dead' ? 'loss' : 'win'
       const profile = { ...this.journal.data.profile }
-      if (result === 'win') profile.wins++
-      else profile.losses++
+      const challenge = run.maxHp === 1
+      const feathers = Math.min(PURSE_LIMIT - profile.feathers, run.depth + (result === 'win' ? 4 : 0))
+      profile.feathers += feathers
+      profile.bestDepth = Math.max(profile.bestDepth, run.depth + 1)
+      if (result === 'win') {
+        profile.wins++
+        if (challenge) profile.challengeWins++
+      } else profile.losses++
       this.save({ profile, run: null }, () => {
-        this.ending = { result, seed: run.seed, depth: run.depth, campaign: run.campaign }
+        this.ending = { result, seed: run.seed, depth: run.depth, campaign: run.campaign, feathers, challenge }
         this.open('ending')
       })
       return
     }
-    const alternatives = battle.room.rewardIds.filter(id => id !== run.instrument)
-    const items = alternatives.length ? alternatives : battle.room.rewardIds
-    const rng = randomSource(run.seed ^ (run.depth + 1) * 0x9e3779b1)
-    const offer = items[Math.floor(rng() * items.length)]
-    const base = { ...run, hp: Math.min(MAX_HP, battle.player.hp + clearHealing(run)) }
-    const checkpoint: Run = offer ? { ...base, phase: 'reward', offer } : { ...base, phase: 'route' }
+    const benefits = roomBenefits(run)
+    if (this.world) {
+      this.world.openChest()
+      this.collectResources(true)
+      const bonus = Math.round(benefits.coins * (1 + battle.stats.coinsBonus))
+      this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + bonus)
+      battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
+      this.rememberField(() => {
+        battle.openClearedField()
+        this.notice = '清场 · 点宝箱图标查看本房掉落'
+        this.open('field')
+      })
+      return
+    }
+    const choices = routeChoices(run).map(choice => choice.room.id)
+    const offers = buildOffers(run, battle.room, benefits.bonusRewards)
+    const base = { ...runBase(run), hp: Math.min(run.maxHp, battle.player.hp + benefits.healing),
+      coins: Math.min(PURSE_LIMIT, run.coins + Math.round(benefits.coins * (1 + battle.stats.coinsBonus))) }
+    const checkpoint: Run = offers.length ? { ...base, phase: 'reward', choices, offers, tuned: false } :
+      { ...base, phase: 'route', choices, rested: false }
     this.save({ ...this.journal.data, run: checkpoint }, () => this.open(checkpoint.phase))
   }
 
-  private toggleSound() {
+  private collectResources(all: boolean) {
+    if (!this.world || !this.battle) return
+    const { coins, energy } = this.world.scoop(all ? undefined : this.battle.player)
+    this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + Math.round(coins * (1 + this.battle.stats.coinsBonus)))
+    this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + energy)
+  }
+
+  private fieldBase(run: Run): RunBase {
+    return { ...runBase(run), hp: this.battle!.player.hp, loadout: this.battle!.loadout, coins: this.fieldCoins,
+      expedition: { energy: this.fieldEnergy, sealed: this.battle?.result !== 'clear' && !!run.expedition?.sealed } }
+  }
+
+  private rememberField(after?: () => void) {
+    if (!this.world || !this.battle || !this.run) return
+    if (this.battle.result !== 'clear') { after?.(); return }
+    this.save({ ...this.journal.data, run: { ...this.fieldBase(this.run), phase: 'field', field: this.world.snapshot() } }, after)
+  }
+
+  private fieldReward(run: Run, field: FieldState): Extract<Run, { phase: 'reward' }> {
+    const drops = gearDrops(field)
+    return { ...this.fieldBase(run), phase: 'reward', choices: routeChoices(run).map(choice => choice.room.id),
+      field, offers: drops.map(drop => drop.offer), lootIds: drops.map(drop => drop.id), tuned: false }
+  }
+
+  private inspectLoot(focusedId?: string) {
+    const run = this.run
+    if (!this.world || !run || this.scene !== 'field' && !this.viewingFieldLoot) return
+    const reward = this.fieldReward(run, this.world.snapshot())
+    this.save({ ...this.journal.data, run: reward }, () => {
+      this.open('reward')
+      const focused = reward.lootIds?.indexOf(focusedId ?? '') ?? -1
+      if (focused >= 0) this.selectOffer(focused, false)
+    })
+  }
+
+  private interact() {
+    const nearby = this.nearestProp
+    if (!nearby || !this.world) return
+    switch (nearby.kind) {
+      case 'chest':
+        this.world.openChest()
+        if (this.scene === 'field') this.collectResources(true)
+        this.rememberField(() => { this.notice = '宝箱已开' })
+        break
+      case 'gear':
+        if (nearby.offer.slot !== 'pair') {
+          this.nearbyGear = nearby
+          this.equipmentSlot = nearby.offer.slot
+          this.open('gearDecision')
+        }
+        break
+      case 'heal': this.usePotion(nearby); break
+      case 'shop': this.notice = undefined; this.open('shop'); break
+      case 'echo': this.open('story'); break
+      case 'portal':
+        if (this.portalLocked) this.notice = '传送门封闭 · 先清场'
+        else if (this.fieldEnergy < this.portalCost && this.battle!.player.hp <= 1) this.notice = '能量不足 · 清场或购买风晶'
+        else this.open('route')
+    }
+  }
+
+  private returnToRoom() {
+    if (this.world) this.open(this.battle?.result === 'clear' ? 'field' : 'battle')
+  }
+
+  private merchantPrice(price: number) { return Math.max(1, price - (this.battle?.stats.bargain ?? 0)) }
+
+  private buy(index: number) {
+    if (this.scene !== 'shop' || !this.world || !this.battle || !this.run) return
+    const flag = 1 << index
+    const price = this.merchantPrice(stock[index].price)
+    if (this.world.state.purchases & flag) return
+    if (this.fieldCoins < price) { this.notice = '羽币不足'; return }
+    const { player } = this.battle
+    const shop = this.world.props.find(prop => prop.kind === 'shop')!
+    if (index === 0 && player.hp === this.battle.maxHp || index === 1 && this.fieldEnergy === travel.maxEnergy) {
+      this.notice = index === 0 ? '生命已满' : '能量已满'
+      return
+    }
+    if (index === 2) {
+      const offers = buildOffers({ ...this.run, seed: (this.run.seed ^ 0x23ab9ef1) >>> 0 }, this.battle.room, 1, this.world.offers)
+      const offer = offers[this.run.seed % offers.length]
+      if (!offer) return
+      this.world.drop({ ...shop, id: 'shop-gear', kind: 'gear', offer })
+    }
+    if (index === 0) player.hp = Math.min(this.battle.maxHp, player.hp + 2)
+    if (index === 1) this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + 35)
+    this.fieldCoins -= price
+    this.world.state.purchases |= flag
+    this.rememberField(() => { this.notice = index === 2 ? '装备已放在商店旁' : '购买成功' })
+  }
+
+  private get shopPrice() {
+    return Math.max(1, serviceCost - (this.run ? resolveLoadout(this.run.loadout).bargain : 0))
+  }
+
+  private canTune(run: Extract<Run, { phase: 'reward' }>) {
+    return run.campaign === SHOWCASE_CAMPAIGN && run.coins >= this.shopPrice && !run.tuned && roomById(run.room)?.kind === 'boss'
+  }
+
+  private tune() {
+    const run = this.run
+    if (run?.phase !== 'reward' || !this.canTune(run)) return
+    const offers = buildOffers(run, roomById(run.room)!, run.offers.length - 1, run.offers)
+    if (!offers.length) return
+    this.save({ ...this.journal.data, run: { ...run, coins: run.coins - this.shopPrice, offers, tuned: true } },
+      () => this.selectOffer(0))
+  }
+
+  private canRest(run: Extract<Run, { phase: 'route' }>) {
+    return run.campaign === SHOWCASE_CAMPAIGN && (run.room === 'bell' || run.room === 'kiln') &&
+      !run.rested && run.hp < run.maxHp && run.coins >= this.shopPrice
+  }
+
+  private rest() {
+    const run = this.run
+    if (run?.phase !== 'route' || !this.canRest(run)) return
+    this.save({ ...this.journal.data, run: { ...run, coins: run.coins - this.shopPrice,
+      hp: Math.min(run.maxHp, run.hp + 2), rested: true } })
+  }
+
+  private trainBoss(id: string) {
+    const room = roomById(id)
+    if (!room || room.kind !== 'boss') return
+    this.practiceRoom = id
+    this.world = undefined
+    const maxHp = MAX_HP + this.journal.data.profile.lifeBonus
+    this.battle = new Battle(room, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp)
+    this.open('battle')
+  }
+
+  private get lifeCost() { return 8 + this.journal.data.profile.lifeBonus * 8 }
+
+  private upgradeLife() {
     const { profile } = this.journal.data
-    this.save({ ...this.journal.data, profile: { ...profile, muted: !profile.muted } })
+    if (profile.lifeBonus >= MAX_LIFE_BONUS || profile.feathers < this.lifeCost) return
+    this.save({ ...this.journal.data, profile: { ...profile,
+      lifeBonus: profile.lifeBonus + 1, feathers: profile.feathers - this.lifeCost } })
+  }
+
+  private toggle(key: keyof Pick<Profile, 'muted' | 'music' | 'reducedMotion' | 'leftHanded'>) {
+    const { profile } = this.journal.data
+    this.save({ ...this.journal.data, profile: { ...profile, [key]: !profile[key] } })
   }
 
   private save(data: Save, then: () => void = () => {}) {
@@ -229,21 +832,37 @@ export class Game {
   }
 
   private pause() {
-    if (this.scene !== 'battle' && this.scene !== 'training') return
+    if (this.scene !== 'battle' && this.scene !== 'training' && this.scene !== 'field') return
     this.pausedScene = this.scene
     this.open('paused')
   }
 
   private open(scene: Scene) {
     this.resetInput()
+    if (scene !== this.scene) {
+      this.sceneAge = 0
+      this.sceneChangedAt = this.presentationNow
+    }
     this.scene = scene
-    if (scene === 'title') this.battle = undefined
+    this.gearChoice = undefined
+    if (scene !== 'gearDecision') this.nearbyGear = undefined
+    if (scene === 'reward') {
+      this.lootScroll = 0
+      if (this.viewingFieldLoot) this.rewardSelection = -1
+      else this.selectOffer(0)
+    }
+    if (scene === 'title' || scene === 'practice') {
+      this.battle = undefined
+      this.world = undefined
+      this.practiceRoom = undefined
+    }
   }
 
   private resetInput() {
     this.gesture.cancel()
     this.commands = []
     this.heldButton = undefined
+    this.heldLoot = undefined
     this.clock.reset()
     this.battle?.cancelInput()
   }

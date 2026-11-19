@@ -1,6 +1,9 @@
-import { MAX_HP } from './config.ts'
-import { hasRoomAt, isCampaign, isFinal, type Campaign } from './campaign.ts'
-import { instrumentById, roomById } from './content.ts'
+import { FIELD, MAX_HP } from './config.ts'
+import { hasRoomAt, isCampaign, isFinal, routeOptions, SHOWCASE_CAMPAIGN, type Campaign } from './campaign.ts'
+import { gearById, instrumentById, loadoutFromInstrument, roomById, type GearSlot, type Loadout } from './content.ts'
+import { validAffixes } from './gear-effects.ts'
+import { inside, type Rect } from './math.ts'
+import { ROOM_LAYOUT, seededRoom, type Expedition, type FieldState, type RoomLayout } from './room-world.ts'
 
 export interface StoragePort {
   get(key: string): string | undefined
@@ -9,41 +12,138 @@ export interface StoragePort {
 
 export interface Profile {
   muted: boolean
+  music: boolean
+  reducedMotion: boolean
+  leftHanded: boolean
   tutorial: boolean
   wins: number
   losses: number
+  challengeWins: number
+  bestDepth: number
+  feathers: number
+  lifeBonus: number
+  bosses: string[]
 }
 
-interface RunBase {
+export const MAX_LIFE_BONUS = 2
+export const PURSE_LIMIT = 99
+export const gearSlots = ['tap', 'charge', 'accessory'] as const
+export interface Offer { slot: GearSlot | 'pair'; id: string; affixes?: readonly string[] }
+
+export interface RunBase {
   seed: number
   room: string
   campaign: Campaign
   depth: number
+  layout?: RoomLayout
   hp: number
-  instrument: string
+  maxHp: number
+  loadout: Loadout
+  coins: number
+  expedition?: Expedition
 }
-export type Run = RunBase & ({ phase: 'battle' | 'route' } | { phase: 'reward'; offer: string })
+export type Run = RunBase & (
+  { phase: 'battle' } |
+  { phase: 'field'; field: FieldState } |
+  { phase: 'route'; choices: string[]; rested: boolean } |
+  { phase: 'reward'; choices: string[]; offers: Offer[]; tuned: boolean; field?: FieldState; lootIds?: string[] }
+)
 export interface Save { profile: Profile; run: Run | null }
-type Envelope = Save & { version: 3; revision: number }
+type Envelope = Save & { version: 4; revision: number }
 
-const defaults: Profile = { muted: false, tutorial: false, wins: 0, losses: 0 }
+const defaults: Profile = {
+  muted: false, music: true, reducedMotion: false, leftHanded: false, tutorial: false,
+  wins: 0, losses: 0, challengeWins: 0, bestDepth: 0, feathers: 0, lifeBonus: 0, bosses: [],
+}
 const keys = ['pigeon-valley.a', 'pigeon-valley.b']
+const maxFieldDrops = 32
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+export function equipment(slot: Offer['slot'], id: string) {
+  return slot === 'pair' ? instrumentById(id) : gearById(slot, id)
+}
+
+function validOffer(offer: unknown, campaign: Campaign, tap: unknown): offer is Offer {
+  if (!object(offer) || typeof offer.id !== 'string') return false
+  if (offer.slot === 'pair') {
+    return offer.affixes === undefined && campaign !== SHOWCASE_CAMPAIGN && typeof tap === 'string' &&
+      !!instrumentById(tap) && !!instrumentById(offer.id)
+  }
+  const slot = gearSlots.find(slot => slot === offer.slot)
+  return slot !== undefined && !!gearById(slot, offer.id) && validAffixes(slot, offer.affixes)
+}
+
+function validField(value: unknown, bounds: Rect) {
+  if (!object(value) || typeof value.chestOpen !== 'boolean' || !count(value.purchases) || value.purchases > 7 ||
+      !Array.isArray(value.drops) || value.drops.length > maxFieldDrops) return false
+  if (value.chestLoot !== undefined && !validOffer(value.chestLoot, SHOWCASE_CAMPAIGN, undefined)) return false
+  const ids = new Set<string>()
+  return value.drops.every(drop => {
+    if (!object(drop) || typeof drop.id !== 'string' || drop.id.length > 32 || ids.has(drop.id) ||
+        typeof drop.x !== 'number' || typeof drop.y !== 'number' || !inside({ x: drop.x, y: drop.y }, bounds)) return false
+    ids.add(drop.id)
+    if (drop.kind === 'gear') return (drop.wasEquipped === undefined || drop.wasEquipped === true) &&
+      validOffer(drop.offer, SHOWCASE_CAMPAIGN, undefined)
+    if (drop.kind === 'heal') return count(drop.amount) && drop.amount > 0 && drop.amount <= MAX_HP + MAX_LIFE_BONUS
+    return (drop.kind === 'coin' || drop.kind === 'energy') && count(drop.amount) && drop.amount > 0 && drop.amount <= 100
+  })
+}
 
 function validRun(value: unknown): value is Run | null {
   if (value === null) return true
   if (!object(value)) return false
-  const { seed, room, campaign, depth, hp, instrument, phase, offer } = value
-  if (!count(seed) || seed > 0xffffffff || !count(hp) || hp < 1 || hp > MAX_HP ||
-      !count(depth) || !isCampaign(campaign) || typeof room !== 'string' ||
-      typeof instrument !== 'string' || !instrumentById(instrument)) return false
-  const definition = roomById(room)
-  const position = { seed, campaign, depth }
-  if (!definition || !hasRoomAt(position, room)) return false
-  if (isFinal(position) && phase !== 'battle') return false
-  return phase === 'battle' || phase === 'route' ||
-    (phase === 'reward' && typeof offer === 'string' && definition.rewardIds.includes(offer))
+  const { seed, room, campaign, depth, hp, maxHp, coins, loadout, phase, choices, offers, tuned } = value
+  if (!count(seed) || seed > 0xffffffff || !count(hp) || !count(maxHp) || hp < 1 || hp > maxHp ||
+      maxHp > MAX_HP + MAX_LIFE_BONUS || maxHp !== 1 && maxHp < MAX_HP || !count(coins) || coins > PURSE_LIMIT ||
+      !count(depth) || !isCampaign(campaign) || typeof room !== 'string' || !object(loadout) ||
+      !gearSlots.every(slot => typeof loadout[slot] === 'string' && equipment(slot, loadout[slot]))) return false
+  const affixes = loadout.affixes
+  if (affixes !== undefined && (!object(affixes) || Array.isArray(affixes) ||
+      Object.keys(affixes).some(key => !gearSlots.some(slot => key === slot)) ||
+      !gearSlots.every(slot => validAffixes(slot, affixes[slot])))) return false
+  const position = { seed, campaign, depth, room }
+  if (!hasRoomAt(position, room)) return false
+  const layout = value.layout
+  if (layout !== undefined && (layout !== 2 && layout !== ROOM_LAYOUT || campaign !== SHOWCASE_CAMPAIGN)) return false
+  const expedition = value.expedition
+  if (expedition !== undefined && (!object(expedition) || campaign !== SHOWCASE_CAMPAIGN ||
+      !count(expedition.energy) || expedition.energy > 100 || typeof expedition.sealed !== 'boolean')) return false
+  if (phase === 'battle') return true
+  const field = value.field
+  const bounds = layout && field !== undefined ? seededRoom(roomById(room)!, seed, depth, layout).bounds ?? FIELD : FIELD
+  if (phase === 'field') return !isFinal(position) && expedition !== undefined && validField(field, bounds)
+  if (isFinal(position) || !Array.isArray(choices) || choices.length < 1 || choices.length > 2 ||
+      new Set(choices).size !== choices.length || !choices.every(id =>
+        typeof id === 'string' && hasRoomAt({ ...position, depth: depth + 1 }, id))) return false
+  if (phase === 'route') return typeof value.rested === 'boolean'
+  return phase === 'reward' && typeof tuned === 'boolean' && Array.isArray(offers) &&
+    offers.length >= (field === undefined ? 1 : 0) && offers.length <= (field === undefined ? 2 : maxFieldDrops) &&
+    (field !== undefined || new Set(offers.map(offer => object(offer) && `${offer.slot}/${offer.id}`)).size === offers.length) &&
+    offers.every(offer => validOffer(offer, campaign, loadout.tap)) &&
+    (field === undefined || expedition !== undefined && validField(field, bounds) && Array.isArray(value.lootIds) &&
+      value.lootIds.length === offers.length && new Set(value.lootIds).size === offers.length &&
+      value.lootIds.every((id, index) => typeof id === 'string' && (field as FieldState).drops.some(drop =>
+        drop.kind === 'gear' && drop.id === id && drop.offer.id === offers[index].id && drop.offer.slot === offers[index].slot &&
+        JSON.stringify(drop.offer.affixes ?? []) === JSON.stringify(offers[index].affixes ?? []))))
+}
+
+function migrateRun(raw: unknown, version: number): unknown {
+  if (version === 1 && raw === undefined) return null
+  if (version >= 4 || !object(raw)) return raw
+  const { instrument, phase, offer, ...previous } = raw
+  const campaign = version < 3 ? 'prototype' : previous.campaign
+  const { seed, depth, room } = previous
+  if (typeof instrument !== 'string' || !instrumentById(instrument) || !isCampaign(campaign) ||
+      campaign === SHOWCASE_CAMPAIGN || !count(seed) || !count(depth) || typeof room !== 'string') return undefined
+  const base = { ...previous, campaign, phase, maxHp: MAX_HP, loadout: loadoutFromInstrument(instrument), coins: 0 }
+  if (phase === 'battle') return base
+  const choices = routeOptions({ campaign, seed, depth, room }).map(next => next.id)
+  if (phase === 'route') return { ...base, choices, rested: false }
+  if (phase === 'reward' && typeof offer === 'string' && roomById(room)?.rewardIds.includes(offer)) {
+    return { ...base, choices, offers: [{ slot: 'pair', id: offer }], tuned: false }
+  }
+  return undefined
 }
 
 function decode(raw: string | undefined): Envelope | undefined {
@@ -51,14 +151,20 @@ function decode(raw: string | undefined): Envelope | undefined {
   try {
     const value: unknown = JSON.parse(raw)
     if (!object(value) || !count(value.revision) || !object(value.profile)) return undefined
-    if (value.version !== 1 && value.version !== 2 && value.version !== 3) return undefined
-    const profile = { ...defaults, ...value.profile }
-    if (typeof profile.muted !== 'boolean' || typeof profile.tutorial !== 'boolean' ||
-        !count(profile.wins) || !count(profile.losses)) return undefined
-    const storedRun = value.version === 1 && value.run === undefined ? null : value.run
-    const run = value.version < 3 && object(storedRun) ? { ...storedRun, campaign: 'prototype' } : storedRun
+    if (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4) return undefined
+    const profile = { ...defaults, ...(value.version < 4 ? { music: value.profile.muted !== true } : {}), ...value.profile }
+    if (typeof profile.muted !== 'boolean' || typeof profile.music !== 'boolean' ||
+        typeof profile.reducedMotion !== 'boolean' || typeof profile.leftHanded !== 'boolean' ||
+        typeof profile.tutorial !== 'boolean' || !count(profile.wins) || !count(profile.losses) ||
+        !count(profile.challengeWins) || profile.challengeWins > profile.wins || !count(profile.bestDepth) ||
+        !count(profile.feathers) || profile.feathers > PURSE_LIMIT || !count(profile.lifeBonus) ||
+        profile.lifeBonus > MAX_LIFE_BONUS || !Array.isArray(profile.bosses) ||
+        new Set(profile.bosses).size !== profile.bosses.length ||
+        !profile.bosses.every(id => typeof id === 'string' && roomById(id)?.kind === 'boss')) return undefined
+    const run = migrateRun(value.run, value.version)
     if (!validRun(run)) return undefined
-    return { version: 3, revision: value.revision, profile, run }
+    if (value.version < 4 && run && roomById(run.room)?.kind === 'boss') profile.bosses = [run.room]
+    return { version: 4, revision: value.revision, profile, run }
   } catch {
     return undefined
   }
@@ -66,7 +172,7 @@ function decode(raw: string | undefined): Envelope | undefined {
 
 /** Store profile and checkpoint as one transaction, retaining the previously written slot. */
 export class SaveJournal {
-  private current: Envelope = { version: 3, revision: 0, profile: { ...defaults }, run: null }
+  private current: Envelope = { version: 4, revision: 0, profile: { ...defaults, bosses: [] }, run: null }
   private slot = -1
   readonly recovered: boolean
 
@@ -91,7 +197,7 @@ export class SaveJournal {
   get data(): Readonly<Save> { return this.current }
 
   commit(save: Save) {
-    const next: Envelope = { ...save, version: 3, revision: this.current.revision + 1 }
+    const next: Envelope = { ...save, version: 4, revision: this.current.revision + 1 }
     const raw = JSON.stringify(next)
     if (!decode(raw)) throw new Error('Invalid game checkpoint')
     const slot = this.slot === 0 ? 1 : 0

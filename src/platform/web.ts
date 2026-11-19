@@ -1,26 +1,54 @@
-import type { BattleSound } from '../battle.ts'
 import { Game } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
+import { musicFor, musicPath, soundPath, type Music, type Sound } from './audio.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
-const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!)
-const audio = new Map<BattleSound, HTMLAudioElement>()
-const seed = parseRunSeed(new URLSearchParams(location.search).get('seed'))
+const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!, () => document.createElement('canvas'), (path, ready) => {
+  const image = new Image()
+  image.onload = () => ready({ image, width: image.naturalWidth, height: image.naturalHeight })
+  image.src = path
+})
+const audio = new Map<Sound, HTMLAudioElement>()
+const songs = new Map<Music, HTMLAudioElement>()
+const params = new URLSearchParams(location.search)
+const seed = parseRunSeed(params.get('seed'))
+let currentMusic: Music | undefined
+let audioReady = false
 const game = new Game(new SaveJournal({
   get: key => localStorage.getItem(key) ?? undefined,
   set: (key, value) => localStorage.setItem(key, value),
-}), id => {
-  const sound = audio.get(id) ?? new Audio('sound/' + id + '.wav')
+}), playSound, seed === undefined ? undefined : () => seed, params.get('debug') === '1')
+
+function playSound(id: Sound) {
+  const sound = audio.get(id) ?? new Audio(soundPath(id))
+  sound.volume = id === 'warning' ? .44 : .72
   audio.set(id, sound)
   sound.currentTime = 0
   void sound.play().catch(() => {})
-}, seed === undefined ? undefined : () => seed)
+}
+
+function syncMusic() {
+  const next = audioReady && !document.hidden ? musicFor(game) : undefined
+  if (next === currentMusic) return
+  if (currentMusic) songs.get(currentMusic)?.pause()
+  currentMusic = next
+  if (!next) return
+  const song = songs.get(next) ?? new Audio(musicPath(next))
+  songs.set(next, song)
+  song.loop = true
+  song.volume = .55
+  void song.play().catch(() => {
+    if (currentMusic !== next) return
+    currentMusic = undefined
+    audioReady = false
+  })
+}
 
 function resize() {
   const { width, height } = canvas.getBoundingClientRect()
-  renderer.resize({ width, height, ratio: window.devicePixelRatio })
+  game.resize(renderer.resize({ width, height, ratio: window.devicePixelRatio }))
 }
 
 for (const [name, kind] of [
@@ -31,9 +59,16 @@ for (const [name, kind] of [
     if (kind === 'down') {
       if (event.button !== 0) return
       canvas.setPointerCapture(event.pointerId)
+      audioReady = true
+      syncMusic()
     }
     const rect = canvas.getBoundingClientRect()
+    const previousScene = game.scene
     game.contact({ kind, id: event.pointerId, point: renderer.point(event.clientX - rect.left, event.clientY - rect.top), ms: performance.now() })
+    if (kind === 'up' && game.scene !== previousScene) {
+      if (game.settings.effects) playSound('confirm')
+      syncMusic()
+    }
   })
 }
 canvas.addEventListener('contextmenu', event => event.preventDefault())
@@ -41,6 +76,9 @@ window.addEventListener('resize', resize)
 const hide = () => {
   game.hide()
   for (const sound of audio.values()) sound.pause()
+  for (const song of songs.values()) song.pause()
+  currentMusic = undefined
+  audioReady = false
 }
 window.addEventListener('blur', hide)
 document.addEventListener('visibilitychange', () => { if (document.hidden) hide() })
@@ -48,6 +86,7 @@ resize()
 
 function frame(now: number) {
   game.frame(now)
+  syncMusic()
   renderer.draw(game)
   requestAnimationFrame(frame)
 }

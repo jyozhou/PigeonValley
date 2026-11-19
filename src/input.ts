@@ -1,38 +1,44 @@
-import { feel } from './config.ts'
+import { CHARGE_STAGES, feel } from './config.ts'
 import { angleTo, distance, type Point } from './math.ts'
 
 export type Contact = { kind: 'down' | 'move' | 'up' | 'cancel'; id: number; point: Point; ms: number }
+export interface AimInput { angle?: number; heldMs: number }
 export type Command =
-  | { kind: 'dash'; angle: number }
-  | { kind: 'tap'; point: Point }
-  | { kind: 'aim' | 'release'; angle?: number }
+  | { kind: 'tap' }
+  | { kind: 'brace' }
+  | ({ kind: 'aim' | 'release' } & AimInput)
   | { kind: 'cancel' }
 
 interface ActiveTouch {
   id: number
   start: Point
   since: number
-  phase: 'pending' | 'charge' | 'swipe'
+  aiming: boolean
+  dragged: boolean
   angle?: number
 }
 
 export class Gesture {
   private touch?: ActiveTouch
-  constructor(private readonly emit: (command: Command) => void) {}
+  constructor(private readonly emit: (command: Command) => void, private readonly firstChargeMs: () => number | undefined = () => undefined) {}
 
-  get phase() { return this.touch?.phase ?? 'idle' }
+  get phase() { return this.touch ? (this.touch.aiming ? 'aim' : 'pending') : 'idle' }
 
   advance(ms: number) {
     const touch = this.touch
-    if (touch?.phase === 'pending' && ms - touch.since >= feel.holdMs) {
-      touch.phase = 'charge'
-      this.emit({ kind: 'aim' })
-    }
+    if (!touch) return
+    const heldMs = Math.max(0, ms - touch.since)
+    if (!touch.aiming && heldMs < feel.holdPreviewMs) return
+    touch.aiming = true
+    this.emit({ kind: 'aim', angle: touch.angle, heldMs })
   }
 
   contact(event: Contact) {
     if (event.kind === 'down') {
-      if (!this.touch) this.touch = { id: event.id, start: event.point, since: event.ms, phase: 'pending' }
+      if (!this.touch) {
+        this.touch = { id: event.id, start: event.point, since: event.ms, aiming: false, dragged: false }
+        this.emit({ kind: 'brace' })
+      }
       return
     }
     const touch = this.touch
@@ -41,19 +47,22 @@ export class Gesture {
       this.cancel()
       return
     }
-    this.advance(event.ms)
-    const length = distance(touch.start, event.point)
-    if (touch.phase === 'pending' && length >= feel.swipeDistance) {
-      touch.phase = 'swipe'
-      this.emit({ kind: 'dash', angle: angleTo(touch.start, event.point) })
-    } else if (touch.phase === 'charge' && length >= feel.aimDeadZone) {
-      touch.angle = angleTo(touch.start, event.point)
-      this.emit({ kind: 'aim', angle: touch.angle })
+    const heldMs = Math.max(0, event.ms - touch.since)
+    const angle = distance(touch.start, event.point) >= feel.aimDeadZone
+      ? angleTo(touch.start, event.point) : undefined
+    touch.angle = angle
+    touch.dragged ||= angle !== undefined
+    if (event.kind === 'up') {
+      this.touch = undefined
+      if (touch.dragged || heldMs >= (this.firstChargeMs() ?? CHARGE_STAGES[0].ms)) this.emit({ kind: 'release', angle, heldMs })
+      else {
+        if (touch.aiming) this.emit({ kind: 'cancel' })
+        this.emit({ kind: 'tap' })
+      }
+    } else {
+      touch.aiming ||= touch.dragged || heldMs >= feel.holdPreviewMs
+      if (touch.aiming) this.emit({ kind: 'aim', angle, heldMs })
     }
-    if (event.kind !== 'up') return
-    if (touch.phase === 'charge') this.emit({ kind: 'release', angle: touch.angle })
-    if (touch.phase === 'pending') this.emit({ kind: 'tap', point: event.point })
-    this.touch = undefined
   }
 
   cancel() {

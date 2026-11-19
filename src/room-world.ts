@@ -1,0 +1,331 @@
+import { FIELD, PLAYER_RADIUS } from './config.ts'
+import { enemyById, type Room } from './content.ts'
+import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
+import type { Offer } from './save.ts'
+
+export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
+export const ROOM_LAYOUT = 3
+export type RoomLayout = 2 | typeof ROOM_LAYOUT
+export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
+export type Prop = Point & { kind: PropKind }
+export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
+export type Potion = Point & { id: string; kind: 'heal'; amount: number }
+export type Drop = GearDrop | Potion | (Point & { id: string; kind: 'coin' | 'energy'; amount: number })
+export type Nearby = Prop | GearDrop | Potion
+export interface FieldState { chestOpen: boolean; purchases: number; drops: Drop[]; chestLoot?: Offer }
+export interface Expedition { energy: number; sealed: boolean }
+
+const variants: Readonly<Record<string, readonly string[]>> = {
+  sentry: ['sentry', 'wind-knot'], skimmer: ['skimmer', 'sail-ray'], lantern: ['lantern', 'cinder-moth'],
+  weaver: ['weaver', 'cinder-moth'], drummer: ['drummer', 'wind-knot'],
+}
+
+function legacyRoom(template: Room, seed: number, depth: number): Room {
+  if (template.kind !== 'combat') return template
+  const rng = randomSource(seed ^ Math.imul(depth + 1, 0x85ebca6b))
+  const warmup = depth === 0
+  const mirror = !warmup && rng() < .36
+  const flip = (x: number) => mirror ? FIELD.x * 2 + FIELD.w - x : x
+  const start = { ...template.start, x: flip(template.start.x) }
+  const spawns = template.spawns.map(spawn => {
+    const options = variants[spawn.enemy]
+    const enemy = depth >= 2 && options && rng() < .38 ? options[1] : spawn.enemy
+    return { enemy, x: flip(spawn.x), y: spawn.y }
+  })
+  const blocked = [{ ...start, radius: PLAYER_RADIUS + 10 }, ...spawns.map(spawn => ({ ...spawn, radius: enemyById(spawn.enemy)!.radius + 8 }))]
+  const platforms: Rect[] = []
+  const fits = (candidate: Rect) => !blocked.some(point => inside(point, pad(candidate, point.radius))) &&
+    !platforms.some(rect => inside(candidate, pad(rect, 12)) ||
+      (candidate.x < rect.x + rect.w + 12 && candidate.x + candidate.w + 12 > rect.x &&
+       candidate.y < rect.y + rect.h + 34 && candidate.y + candidate.h + 34 > rect.y))
+  for (const original of template.platforms) {
+    const geometry = { ...original, x: mirror ? flip(original.x + original.w) : original.x }
+    const w = clamp(geometry.w + Math.floor((rng() - .5) * (warmup ? 15 : 54)), 58, 198)
+    const x = clamp(geometry.x + Math.floor((rng() - .5) * (warmup ? 18 : 78)), FIELD.x + 14, FIELD.x + FIELD.w - w - 14)
+    const candidate = { x, y: geometry.y + Math.floor((rng() - .5) * (warmup ? 20 : 62)), w, h: geometry.h }
+    if (fits(candidate)) platforms.push(candidate)
+    else if (fits(geometry)) platforms.push(geometry)
+  }
+  if (!warmup && rng() < .62) {
+    const shelf = { x: 60 + Math.floor(rng() * 355), y: 228 + Math.floor(rng() * 298), w: 72 + Math.floor(rng() * 25), h: 10 }
+    if (fits(shelf)) platforms.push(shelf)
+  }
+  if (!warmup) {
+    for (const spawn of spawns) {
+      const r = enemyById(spawn.enemy)!.radius + 8
+      const candidate = { x: spawn.x + Math.floor((rng() - .5) * 54), y: spawn.y + Math.floor((rng() - .5) * 47) }
+      if (inside(candidate, pad(FIELD, -r)) && distance(start, candidate) > 80 &&
+          !platforms.some(platform => inside(candidate, pad(platform, r))) &&
+          !spawns.some(other => other !== spawn && distance(candidate, other) < r + enemyById(other.enemy)!.radius)) {
+        Object.assign(spawn, candidate)
+      }
+    }
+  }
+  return { ...template, start, platforms, spawns }
+}
+
+const roomSizes = [
+  { w: [456, 530], h: [540, 636] },
+  { w: [708, 864], h: [560, 690] },
+  { w: [486, 590], h: [790, 960] },
+] as const
+
+function sizedRoom(template: Room, seed: number, depth: number): Room {
+  if (template.kind === 'training') return template
+  let roomSalt = 0
+  for (const letter of template.id) roomSalt = Math.imul(roomSalt, 31) + letter.charCodeAt(0) | 0
+  const rng = randomSource(seed ^ roomSalt ^ Math.imul(depth + 1, 0xc2b2ae35))
+  const pick = ([min, max]: readonly [number, number]) => Math.round(min + (max - min) * rng())
+  if (depth === 0 && template.id === 'gate') {
+    const y = pick([52, FIELD.y])
+    const bounds = { x: FIELD.x, y, w: pick([552, 665]), h: FIELD.y + FIELD.h - y }
+    return { ...legacyRoom(template, seed, depth), bounds }
+  }
+
+  const boss = template.kind === 'boss'
+  const shape = Math.floor(rng() * roomSizes.length)
+  const size = roomSizes[shape]
+  const bounds = { x: FIELD.x, y: FIELD.y, w: pick(boss ? [628, 746] : size.w), h: pick(boss ? [635, 782] : size.h) }
+  const mirror = rng() < .5
+  const point = (x: number, y: number) => ({
+    x: Math.round(bounds.x + (mirror ? 1 - x : x) * bounds.w),
+    y: Math.round(bounds.y + y * bounds.h),
+  })
+  const map = (p: Point) => point((p.x - FIELD.x) / FIELD.w, (p.y - FIELD.y) / FIELD.h)
+  const start = map(template.start)
+  const spawns = template.spawns.map(spawn => {
+    const alternate = variants[spawn.enemy]?.[1]
+    const enemy = depth >= 2 && alternate && rng() < .38 ? alternate : spawn.enemy
+    return { ...map(spawn), enemy }
+  })
+  for (const spawn of spawns) {
+    const radius = enemyById(spawn.enemy)!.radius
+    const next = { x: spawn.x + pick([-25, 25]), y: spawn.y + pick([-29, 29]) }
+    if (inside(next, pad(bounds, -radius - 18)) && distance(next, start) >= radius + 95 &&
+      spawns.every(other => other === spawn || distance(next, other) > radius + enemyById(other.enemy)!.radius + 30)) {
+      Object.assign(spawn, next)
+    }
+  }
+
+  const actors = [{ ...start, radius: PLAYER_RADIUS + 15 }, ...spawns.map(spawn => ({ ...spawn, radius: enemyById(spawn.enemy)!.radius + 15 }))]
+  const platforms: Rect[] = []
+  const add = (rect: Rect) => {
+    if (!inside(rect, pad(bounds, -14)) || !inside({ x: rect.x + rect.w, y: rect.y + rect.h }, pad(bounds, -14))) return
+    if (actors.some(actor => inside(actor, pad(rect, actor.radius)))) return
+    if (platforms.some(wall => rect.x < wall.x + wall.w + 28 && rect.x + rect.w + 28 > wall.x &&
+      rect.y < wall.y + wall.h + 32 && rect.y + rect.h + 32 > wall.y)) return
+    platforms.push(rect)
+  }
+  const place = (x: number, y: number, width: number, height = 12) => {
+    const center = point(x, y)
+    add({ x: Math.round(center.x - width / 2), y: center.y, w: width, h: height })
+  }
+  if (!boss) {
+    const sway = pick([-3, 3]) / 100
+    if (shape === 0) {
+      place(.26, .68 + sway, pick([116, 152]))
+      place(.74, .72 - sway, pick([104, 151]))
+      place(.49, .31 + sway, pick([136, 192]))
+    } else if (shape === 1) {
+      place(.34, .49 + sway, pick([24, 34]), pick([98, 153]))
+      place(.69, .31 - sway, pick([24, 36]), pick([84, 133]))
+      place(.75, .68 + sway, pick([142, 214]))
+      place(.22, .28 - sway, pick([108, 166]))
+    } else {
+      place(.26, .24 + sway, pick([119, 171]))
+      place(.74, .43 - sway, pick([118, 172]))
+      place(.27, .62 + sway, pick([132, 182]))
+      place(.70, .79 - sway, pick([96, 146]))
+    }
+  }
+  const limit = boss ? 3 : shape === 0 ? 4 : 5
+  for (const original of template.platforms) {
+    if (platforms.length >= limit) break
+    const x = (original.x + original.w / 2 - FIELD.x) / FIELD.w
+    const y = (original.y - FIELD.y) / FIELD.h
+    place(x + pick([-3, 3]) / 100, y + pick([-4, 4]) / 100, clamp(Math.round(original.w * bounds.w / FIELD.w), 65, 212))
+  }
+  for (const [x, y] of [[.23, .2], [.77, .36], [.25, .53], [.76, .82]] as const) {
+    if (platforms.length >= 3) break
+    place(x, y, 78)
+  }
+  return { ...template, bounds, start, platforms, spawns }
+}
+
+export function seededRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout = ROOM_LAYOUT): Room {
+  if (layout === 1) return legacyRoom(template, seed, depth)
+  const room = sizedRoom(template, seed, depth)
+  if (layout === 2 || room.kind !== 'combat' || !room.bounds) return room
+  const bounds = room.bounds
+
+  if (depth === 0 && room.id === 'gate') {
+    const platforms = room.platforms.map(shelf => shelf.x < bounds.x + bounds.w / 2
+      ? { ...shelf, x: bounds.x, w: shelf.x + shelf.w - bounds.x, h: 21 }
+      : { ...shelf, w: bounds.x + bounds.w - shelf.x, h: 22 })
+    for (const shelf of [...platforms]) {
+      const width = Math.round(shelf.w * .43)
+      platforms.push({ x: shelf.x === bounds.x ? shelf.x : shelf.x + shelf.w - width,
+        y: shelf.y + shelf.h, w: width, h: 31 })
+    }
+    return { ...room, platforms }
+  }
+
+  const rng = randomSource(seed ^ Math.imul(depth + 7, 0x77eb5421))
+  const mirrored = room.start.x > bounds.x + bounds.w / 2
+  const point = (x: number, y: number) => ({ x: Math.round(bounds.x + (mirrored ? 1 - x : x) * bounds.w),
+    y: Math.round(bounds.y + y * bounds.h) })
+  const platforms: Rect[] = []
+  const block = (x0: number, y0: number, x1: number, y1: number) => {
+    const a = point(x0, y0), b = point(x1, y1)
+    platforms.push({ x: Math.min(a.x, b.x), y: a.y, w: Math.abs(a.x - b.x), h: b.y - a.y })
+  }
+  const shelf = (side: 'left' | 'right', y: number, width: number, depth: number) => {
+    const lip = .041
+    if (side === 'left') {
+      block(0, y, width, y + lip)
+      block(0, y + lip, width * .59, y + lip + depth)
+    } else {
+      block(1 - width, y, 1, y + lip)
+      block(1 - width * .59, y + lip, 1, y + lip + depth)
+    }
+  }
+
+  const rise = (rng() - .5) * .066
+  const reach = (rng() - .5) * .06
+  if (bounds.w >= 700) {
+    // The middle pier divides fire lanes. Both the upper and lower routes stay open.
+    const center = .50 + reach
+    block(center - .075, .32 + rise, center + .075, .68 + rise)
+    block(center - .172, .46 + rise, center - .075, .54 + rise)
+    block(center + .075, .46 + rise, center + .172, .54 + rise)
+    shelf('left', .63 - rise, .245 - reach, .077)
+    shelf('right', .70 + rise, .26 + reach, .078)
+  } else if (bounds.h >= 790) {
+    // Stagger the wall shelves around one continuous ascent lane.
+    shelf('left', .19 + rise, .31 + reach, .060)
+    shelf('right', .335 - rise, .32 - reach, .079)
+    shelf('left', .49 + rise, .322 + reach, .071)
+    shelf('right', .635 - rise, .31 - reach, .065)
+    shelf('left', .734 + rise * .55, .28 + reach, .044)
+  } else {
+    // Side pockets below the terraces and a short cap over the central crossing.
+    shelf('left', .61 + rise, .35 + reach, .10)
+    shelf('right', .445 - rise, .37 - reach, .108)
+    block(.37 + reach, .227 + rise, .63 + reach, .282 + rise)
+    block(.43 + reach, .282 + rise, .57 + reach, .319 + rise)
+  }
+
+  const open = (p: Point, r: number) => inside(p, pad(bounds, -r)) && platforms.every(rect => !inside(p, pad(rect, r)))
+  if (!open(room.start, PLAYER_RADIUS + 6)) return room
+  const spawns: Room['spawns'] = []
+  for (const spawn of room.spawns) {
+    const radius = enemyById(spawn.enemy)!.radius
+    const fits = (p: Point) => open(p, radius + 9) && distance(p, room.start) > radius + 105 &&
+      spawns.every(other => distance(p, other) > radius + enemyById(other.enemy)!.radius + 35)
+    let closest: Point | undefined = fits(spawn) ? spawn : undefined
+    let best = closest ? 0 : Infinity
+    for (let row = 0; row < 6 && best > 0; row++) for (let col = 0; col < 9; col++) {
+      const candidate = point(.10 + col * .10, .16 + row * .117)
+      const score = distance(candidate, spawn)
+      if (score < best && fits(candidate)) { best = score; closest = candidate }
+    }
+    if (!closest) return room
+    spawns.push({ ...closest, enemy: spawn.enemy })
+  }
+  return { ...room, platforms, spawns }
+}
+
+function restingY(room: Room, x: number, from: number, margin: number) {
+  const bounds = room.bounds ?? FIELD
+  let y = bounds.y + bounds.h - margin
+  for (const shelf of room.platforms) if (x >= shelf.x && x <= shelf.x + shelf.w && shelf.y >= from + margin) y = Math.min(y, shelf.y - margin)
+  const clearance = room.bounds ? PLAYER_RADIUS : 0
+  for (;;) {
+    const wall = room.platforms.find(rect => x >= rect.x - clearance && x <= rect.x + rect.w + clearance &&
+      y > rect.y - margin && y < rect.y + rect.h + margin)
+    if (!wall) return y
+    y = wall.y - margin
+  }
+}
+
+export function propsIn(room: Room, seed: number, depth: number, final: boolean): Prop[] {
+  const bounds = room.bounds ?? FIELD
+  const nearLeft = room.start.x < bounds.x + bounds.w / 2
+  const fromStart = (offset: number) => room.start.x + (nearLeft ? offset : -offset)
+  const prop = (kind: PropKind, offset: number): Prop => {
+    const x = clamp(fromStart(offset), bounds.x + 30, bounds.x + bounds.w - 30)
+    return { kind, x, y: restingY(room, x, room.start.y - 54, 16) }
+  }
+  const rng = randomSource(seed ^ Math.imul(depth + 7, 0xc2b2ae35))
+  const props = final ? [] : [prop('chest', 48), prop('portal', 146)]
+  if (!final && (room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
+  if (room.id === 'gate' || room.id === 'kiln') props.push(prop('echo', -59))
+  return props
+}
+
+export class FieldActivity {
+  readonly props: Prop[]
+  readonly state: FieldState
+  private defeated = new Set<number>()
+
+  constructor(readonly room: Room, seed: number, depth: number, final: boolean, readonly offers: readonly Offer[], restored?: FieldState) {
+    this.props = propsIn(room, seed, depth, final)
+    this.state = restored ? { ...restored, drops: [...restored.drops] } :
+      { chestOpen: false, purchases: 0, drops: [], ...(offers[1] ? { chestLoot: offers[1] } : {}) }
+  }
+
+  addDefeat(target: Point & { id: number; hp: number }, total: number) {
+    if (target.hp > 0 || this.defeated.has(target.id)) return
+    this.defeated.add(target.id)
+    const prefix = `enemy-${target.id}`
+    this.drop({ id: `${prefix}-coin`, kind: 'coin', amount: 1, x: target.x - 21, y: target.y })
+    this.drop({ id: `${prefix}-energy`, kind: 'energy', amount: Math.ceil(33 / total), x: target.x + 20, y: target.y })
+    if (this.defeated.size === 1 && this.offers[0]) {
+      this.drop({ id: 'enemy-gear', kind: 'gear', offer: this.offers[0], x: target.x, y: target.y - 8 })
+    }
+  }
+
+  openChest() {
+    const chest = this.props.find(prop => prop.kind === 'chest')
+    if (!chest || this.state.chestOpen) return false
+    this.state.chestOpen = true
+    this.drop({ id: 'chest-coin', kind: 'coin', amount: 2, x: chest.x - 16, y: chest.y })
+    this.drop({ id: 'chest-heal', kind: 'heal', amount: 1, x: chest.x - 12, y: chest.y })
+    if (this.state.chestLoot) {
+      this.drop({ id: 'chest-gear', kind: 'gear', offer: this.state.chestLoot, x: chest.x + 16, y: chest.y })
+    }
+    return true
+  }
+
+  drop(drop: Drop) {
+    const bounds = this.room.bounds ?? FIELD
+    const x = clamp(drop.x, bounds.x + 11, bounds.x + bounds.w - 11)
+    this.state.drops.push({ ...drop, x, y: restingY(this.room, x, drop.y - 10, drop.kind === 'gear' ? 14 : 8) })
+  }
+
+  scoop(player?: Point) {
+    let coins = 0
+    let energy = 0
+    this.state.drops = this.state.drops.filter(drop => {
+      if (drop.kind === 'gear' || drop.kind === 'heal' || player && distance(player, drop) > travel.pickupRadius) return true
+      if (drop.kind === 'coin') coins += drop.amount
+      if (drop.kind === 'energy') energy += drop.amount
+      return false
+    })
+    return { coins, energy }
+  }
+
+  nearby(player: Point, cleared: boolean) {
+    const options: Nearby[] = this.props.filter(prop => prop.kind !== 'chest' || !this.state.chestOpen)
+    for (const drop of this.state.drops) if (drop.kind === 'heal' || drop.kind === 'gear' && !cleared) options.push(drop)
+    let nearest: Nearby | undefined
+    let reach = travel.reach
+    for (const option of options) {
+      const d = distance(player, option)
+      if (d <= reach) { nearest = option; reach = d }
+    }
+    return nearest
+  }
+
+  snapshot() { return { ...this.state, drops: [...this.state.drops] } }
+}

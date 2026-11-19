@@ -1,290 +1,1317 @@
-import { FIELD, HEIGHT, MAX_HP, WIDTH } from './config.ts'
-import { instrumentById } from './content.ts'
-import { type Game } from './game.ts'
-import { randomSource, type Point, type Rect } from './math.ts'
+import type { BattleVisual } from './battle.ts'
+import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, WIDTH } from './config.ts'
+import { roomById } from './content.ts'
+import { affixById, elementArt, elements } from './gear-effects.ts'
+import { gearCards, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
+import { equipmentCard, loadoutAttributes, slotLabels } from './loot.ts'
+import { clamp, distance, inside, randomSource, type Point, type Rect } from './math.ts'
+import { drawBird, type BirdPose } from './pixel-art.ts'
+import { travel, type Drop, type Prop } from './room-world.ts'
+import { equipment, type Offer } from './save.ts'
 
 export interface Viewport {
   width: number
   height: number
   ratio: number
   safe?: { left: number; top: number; right: number; bottom: number }
+  hudTop?: number
 }
 
 type Context = CanvasRenderingContext2D
-const ink = '#ece7d0'
-const muted = '#9fbabb'
-const gold = '#f5d593'
-const teal = '#a6e9ce'
-const shadow = '#101a28'
-const enemyColors: Readonly<Record<string, string>> = {
-  sentry: '#b6adce', skimmer: '#a0d7c5', drummer: '#e1b087',
-  lantern: '#e8ce8e', needle: '#b7c8ef', weaver: '#d1abdc',
-  keeper: '#b8a9e1', chorus: '#e2a9cf',
-}
+type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
+type Backdrop = 'title' | 'valley' | 'hollow'
+type Artwork = { image: CanvasImageSource; width: number; height: number }
+type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
+type Effect = BattleVisual & { began: number; duration: number }
+type PlayerAnimation = { pose?: BirdPose['pose']; since: number }
+
+const navy = '#101b2c'
+const ink = '#f6ecd6'
+const muted = '#aebccc'
+const gold = '#f7d38d'
+const mint = '#a9e5cf'
+const threat = '#ff9ba4'
+const gained = '#a9efb9'
+const surface = '#17263a'
+const stroke = '#476075'
 
 function rect(ctx: Context, x: number, y: number, w: number, h: number, color: string) {
   ctx.fillStyle = color
   ctx.fillRect(x, y, w, h)
 }
 
-function text(ctx: Context, value: string, x: number, y: number, size: number, color = ink, align: CanvasTextAlign = 'left', bold = false) {
+function line(ctx: Context, ax: number, ay: number, bx: number, by: number, color: string, width = 1) {
+  ctx.beginPath()
+  ctx.moveTo(ax, ay)
+  ctx.lineTo(bx, by)
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.stroke()
+}
+
+function ring(ctx: Context, x: number, y: number, r: number, color: string, width = 1) {
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.lineWidth = width
+  ctx.strokeStyle = color
+  ctx.stroke()
+}
+
+function circle(ctx: Context, x: number, y: number, r: number, color: string) {
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fillStyle = color
+  ctx.fill()
+}
+
+function path(ctx: Context, points: readonly number[], color: string, edge?: string) {
+  ctx.beginPath()
+  ctx.moveTo(points[0], points[1])
+  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1])
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
+  if (edge) {
+    ctx.strokeStyle = edge
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+}
+
+function plate(ctx: Context, x: number, y: number, w: number, h: number, color: string, rim?: string, cut = 5) {
+  path(ctx, [x + cut, y, x + w, y, x + w, y + h - cut, x + w - cut, y + h, x, y + h, x, y + cut], color, rim)
+}
+
+function diamond(ctx: Context, x: number, y: number, rx: number, ry: number, color: string, edge?: string) {
+  path(ctx, [x, y - ry, x + rx, y, x, y + ry, x - rx, y], color, edge)
+}
+
+function sparkle(ctx: Context, x: number, y: number, r: number, color: string) {
+  const arm = r * .22
+  path(ctx, [x, y - r, x + arm, y - arm, x + r, y, x + arm, y + arm,
+    x, y + r, x - arm, y + arm, x - r, y, x - arm, y - arm], color)
+}
+
+function text(
+  ctx: Context, value: string, x: number, y: number, size: number, color = ink,
+  align: CanvasTextAlign = 'left', bold = false, width = 320,
+) {
   ctx.font = (bold ? 'bold ' : '') + size + 'px sans-serif'
   ctx.textAlign = align
   ctx.textBaseline = 'middle'
   ctx.fillStyle = color
-  ctx.fillText(value, x, y)
+  ctx.fillText(value, x, y, width)
 }
 
-function circle(ctx: Context, x: number, y: number, r: number, color: string, stroke = false) {
-  ctx.beginPath()
-  ctx.arc(x, y, r, 0, Math.PI * 2)
-  if (stroke) {
-    ctx.strokeStyle = color
-    ctx.stroke()
-  } else {
-    ctx.fillStyle = color
-    ctx.fill()
+function feather(ctx: Context, x: number, y: number, size: number, color: string) {
+  path(ctx, [x, y, x + size * .24, y - size * .62, x + size, y - size, x + size * .81, y - size * .33, x + size * .33, y], color)
+  line(ctx, x - size * .12, y + size * .18, x + size * .72, y - size * .69, navy)
+}
+
+const sceneryRng = randomSource(1394)
+const skyMotifs = Array.from({ length: 96 }, () => ({ x: Math.floor(sceneryRng() * WIDTH), y: 9 + Math.floor(sceneryRng() * 496), bright: sceneryRng() > .89 }))
+const peaks = [408, 437, 425, 398, 382, 367, 319, 306, 352, 357, 391, 378, 335, 290, 307, 286, 332, 320, 293, 372, 409, 397, 379, 403, 378, 409, 429, 394, 415, 428]
+const environment = {
+  title: ['#111c34', '#36445c', '#617881', '#302f48', '#32475b', '#25394b', '#172b43', '#bfd1bb'],
+  valley: ['#162839', '#294a55', '#57706d', '#233448', '#2d5360', '#254552', '#1e3443', '#80a498'],
+  hollow: ['#181321', '#302238', '#5a333e', '#271c2a', '#503b5d', '#432e50', '#2b263e', '#d29b87'],
+}
+
+function valleyLandmarks(ctx: Context) {
+  for (const [x, y, width] of [[0, 333, 97], [59, 369, 87], [249, 317, 78], [290, 356, 72]]) {
+    path(ctx, [x, y, x + width, y, x + width - 9, y + 12, x + width - 26, y + 15,
+      x + width - 41, y + 63, x + 16, y + 73, x, y + 82], '#304e5d')
+    line(ctx, x + 3, y + 2, x + width - 7, y + 2, '#74998563')
+    for (let k = 11; k < width - 8; k += 13) {
+      rect(ctx, x + k, y + 5, 1, 10 + k % 16, '#233a50')
+      rect(ctx, x + k + 3, y - 2, 5, 2, '#94aa8260')
+    }
+  }
+  for (const [x, y, length] of [[88, 350, 54], [278, 331, 66], [318, 368, 40]]) {
+    line(ctx, x, y, x, y + length, '#81998c55')
+    path(ctx, [x - 5, y + length - 6, x + 4, y + length - 6, x + 7, y + length + 7, x - 7, y + length + 7], '#36596a', '#8caa9466')
+    line(ctx, x, y + length + 7, x + 2, y + length + 15, '#c8aa7660')
+  }
+  const mist = ctx.createLinearGradient(0, 339, 0, 490)
+  mist.addColorStop(0, '#a5cec500')
+  mist.addColorStop(.48, '#a5cec518')
+  mist.addColorStop(1, '#a5cec500')
+  ctx.fillStyle = mist
+  ctx.fillRect(0, 339, WIDTH, 151)
+}
+
+function kilnVault(ctx: Context) {
+  const shell = [0, 0, WIDTH, 0, WIDTH, HEIGHT, 336, HEIGHT, 336, 278, 312, 216, 270, 162,
+    221, 125, 180, 111, 139, 125, 90, 162, 48, 216, 24, 278, 24, HEIGHT, 0, HEIGHT]
+  path(ctx, shell, '#1c182a')
+  for (const [left, top, width] of [[30, 150, 300], [69, 214, 222], [108, 286, 144]]) {
+    const right = left + width
+    const mid = left + width / 2
+    const edge = '#85626d43'
+    path(ctx, [left - 10, HEIGHT, left - 10, top + 95, left + width * .13, top + 34, mid, top - 12,
+      right - width * .13, top + 34, right + 10, top + 95, right + 10, HEIGHT, right - 8, HEIGHT,
+      right - 8, top + 96, right - width * .19, top + 47, mid, top + 10,
+      left + width * .19, top + 47, left + 8, top + 96, left + 8, HEIGHT], '#392b40', edge)
+    for (const x of [left, right]) for (let y = top + 115; y < 620; y += 28) rect(ctx, x - 8, y, 16, 1, '#93747c32')
+  }
+  const glow = ctx.createLinearGradient(0, 160, 0, 416)
+  glow.addColorStop(0, '#f6a47200')
+  glow.addColorStop(.47, '#f6a47232')
+  glow.addColorStop(1, '#a0556100')
+  ctx.fillStyle = glow
+  ctx.fillRect(83, 160, 194, 256)
+  ring(ctx, 180, 291, 52, '#d17a784d', 2)
+  ring(ctx, 180, 291, 41, '#a76a755c')
+  diamond(ctx, 180, 291, 30, 43, '#703e53', '#b87371')
+  diamond(ctx, 180, 291, 17, 30, '#a95a58')
+  sparkle(ctx, 180, 291, 21, '#e7a781')
+  for (const x of [47, 90, 270, 313]) {
+    rect(ctx, x - 6, 412, 12, 171, '#241e33')
+    for (let y = 424; y < 555; y += 33) rect(ctx, x - 3, y, 6, 14, '#be77546a')
+  }
+  for (const { x, y, bright } of skyMotifs) {
+    if (y < 128 || x < 24 || x > 336 || !bright) continue
+    sparkle(ctx, x, y, 2, '#efa47c66')
   }
 }
 
-function line(ctx: Context, a: Point, b: Point, color: string, width = 1) {
-  ctx.strokeStyle = color
-  ctx.lineWidth = width
-  ctx.beginPath()
-  ctx.moveTo(a.x, a.y)
-  ctx.lineTo(b.x, b.y)
-  ctx.stroke()
-  ctx.lineWidth = 1
+function scenery(ctx: Context, key: Backdrop) {
+  const [sky, cloud, glow, floor, far, near, ridge, light] = environment[key]
+  const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT)
+  gradient.addColorStop(0, sky)
+  gradient.addColorStop(.54, cloud)
+  gradient.addColorStop(.79, glow)
+  gradient.addColorStop(1, floor)
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, WIDTH, HEIGHT)
+  if (key === 'hollow') {
+    kilnVault(ctx)
+    return
+  }
+  const moon = key === 'title' ? { x: 180, y: 274, r: 83 } : { x: 275, y: 209, r: 47 }
+  circle(ctx, moon.x, moon.y, moon.r + 10, '#ffffff08')
+  ring(ctx, moon.x, moon.y, moon.r + 17, '#d9e5df20')
+  ring(ctx, moon.x, moon.y, moon.r + 23, '#d9e5df12')
+  circle(ctx, moon.x, moon.y, moon.r, key === 'title' ? '#d9d5a9' : light)
+  for (const { x, y, bright } of skyMotifs) {
+    if ((x - moon.x) ** 2 + (y - moon.y) ** 2 < (moon.r + 3) ** 2) continue
+    rect(ctx, x, y, bright ? 2 : 1, bright ? 2 : 1, bright ? '#dbe8d55f' : '#dbe8d52a')
+    if (bright && x % 3 === 1) rect(ctx, x - 2, y + 1, 6, 1, '#dbe8d55f')
+  }
+  const constellation = [[34, 182], [61, 158], [91, 169], [116, 136], [154, 149]]
+  constellation.forEach(([x, y], index) => {
+    const next = constellation[index + 1]
+    if (next) line(ctx, x, y, next[0], next[1], '#b3d2d62e')
+    sparkle(ctx, x, y, index === 3 ? 5 : 2.5, '#c1e1e276')
+  })
+  for (let band = 0; band < 3; band++) {
+    const points = [0, HEIGHT]
+    for (let i = 0; i < peaks.length; i++) {
+      const x = i * 12
+      const y = Math.floor((peaks[(i + band * 6) % peaks.length] + band * 57) / 5) * 5
+      points.push(x, y, x + 12, y)
+    }
+    points.push(WIDTH, HEIGHT)
+    path(ctx, points, [far, near, ridge][band])
+  }
+  if (key === 'valley') valleyLandmarks(ctx)
+  else {
+    for (const [x, y] of [[42, 409], [84, 457], [285, 406], [326, 459]]) {
+      rect(ctx, x, y, 2, 68, '#385465')
+      line(ctx, x - 15, y + 7, x + 13, y + 7, '#62848568')
+      for (let i = 0; i < 5; i++) rect(ctx, x - 13 + i * 5, y + 8, 3, 4 + i % 2, '#7b9c9070')
+    }
+  }
+  const foreground = ctx.createLinearGradient(0, 454, 0, HEIGHT)
+  foreground.addColorStop(0, '#14233700')
+  foreground.addColorStop(1, '#14233790')
+  ctx.fillStyle = foreground
+  ctx.fillRect(0, 454, WIDTH, HEIGHT - 454)
 }
 
-const decor = randomSource(1394)
-const stars = Array.from({ length: 86 }, () => ({ x: decor() * WIDTH, y: 12 + decor() * 441, size: decor() > 0.92 ? 2 : 1 }))
-const ridges = [35, 58, 71, 67, 90, 104, 110, 87, 71, 63, 55, 78, 105, 129, 145, 122, 106, 93, 107, 137, 159, 145, 126, 115]
-const palette: Record<string, string> = {
-  n: '#192838', w: '#fff0d2', b: '#c4dacf', p: '#94cdbc', s: '#edb988', t: '#778baf', o: '#f5cc86', k: '#36475b',
-}
-const sprite = [
-  '......nw.nw.....', '.....nwwnwwn....', '....nbwwwwbn....', '...nbbbbwwwwn...',
-  '...nbnssnwwwn...', '....nswsowwn....', '.....nsssnn.....', '...nwnppwnn.....',
-  '..nwwpbpwnsn....', '..nwbpppbonon...', '..nbwbttooon....', '...nptttnnn.....',
-  '...nbtttbnn.....', '....nksknn......', '....nsnkn.......', '...no.nsn.......',
-]
-
-function playerSprite(ctx: Context, x: number, y: number, scale: number, flipped = false) {
-  const left = Math.round(x - 8 * scale)
-  const top = Math.round(y - 8 * scale)
-  for (let row = 0; row < sprite.length; row++) {
-    for (let col = 0; col < sprite[row].length; col++) {
-      const color = palette[sprite[row][col]]
-      if (color) rect(ctx, left + (flipped ? 15 - col : col) * scale, top + row * scale, scale, scale, color)
+function platform(ctx: Context, r: Rect, hollow: boolean) {
+  const { x, y, w, h } = r
+  const rim = hollow ? '#d1a186' : '#a4c298'
+  const seam = hollow ? '#332739' : '#25394a'
+  const face = hollow ? '#50364a' : '#354e5a'
+  const cap = hollow ? '#9b655a' : '#668771'
+  rect(ctx, x, y, w, h, face)
+  for (let row = 0; row * 16 + 7 < h; row++) {
+    const top = y + row * 16 + 6
+    const height = Math.min(13, y + h - top - 1)
+    const offset = row % 2 ? 16 : 0
+    for (let col = -offset, i = 0; col < w; col += 32, i++) {
+      const start = Math.max(1, col + 1)
+      const end = Math.min(w - 1, col + 30)
+      if (end - start < 2) continue
+      const tone = (i + row + Math.floor(x / 19)) % 3
+      rect(ctx, x + start, top, end - start, height, hollow ? ['#604154', '#54394d', '#6a4858'][tone] :
+        ['#3c5863', '#48626d', '#3e5263'][tone])
+      rect(ctx, x + start, top + height, end - start, 1, seam)
+      if (!hollow && end - start > 16 && height >= 7 && tone === 1) {
+        line(ctx, x + start + 3, top + 2, x + start + 8, top + 4, '#65818a')
+        line(ctx, x + start + 8, top + 4, x + start + 13, top + 3, '#65818a')
+      }
+    }
+  }
+  rect(ctx, x, y + h - 2, w, 2, seam)
+  rect(ctx, x, y, w, 2, rim)
+  rect(ctx, x, y + 2, w, 4, cap)
+  rect(ctx, x, y, w, 1, hollow ? '#e8bb9988' : '#d2e4b69a')
+  if (h > 10) {
+    rect(ctx, x, y + 6, 1, h - 7, hollow ? '#b0786b65' : '#829b9166')
+    rect(ctx, x + w - 1, y + 5, 1, h - 6, '#151d2da0')
+    const edgeShade = ctx.createLinearGradient(0, y, 0, y + h)
+    edgeShade.addColorStop(0, '#e3c9a21a')
+    edgeShade.addColorStop(.24, '#dddfdc06')
+    edgeShade.addColorStop(.79, '#16203317')
+    edgeShade.addColorStop(1, '#11172564')
+    ctx.fillStyle = edgeShade
+    ctx.fillRect(x + 1, y + 6, w - 2, h - 7)
+  }
+  if (hollow) {
+    for (let px = x + 9; px < x + w - 8; px += 21) rect(ctx, px, y + 2, 2, 2, '#e1bc92')
+    if (h >= 35) for (let py = y + 16; py < y + h - 9; py += 27) {
+      rect(ctx, x + 3, py, 4, 8, '#a6686388')
+      rect(ctx, x + w - 7, py, 4, 8, '#b2796888')
+    }
+  } else {
+    for (let px = x + 3; px < x + w - 9; px += 15) {
+      const depth = 3 + (px + y) % 5
+      rect(ctx, px, y + 2, 7, 2, '#829e7d')
+      rect(ctx, px + 2, y + 4, 2, Math.min(depth, h - 5), '#6d8c73')
     }
   }
 }
 
-function background(ctx: Context, title: boolean, hollow: boolean) {
-  const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT)
-  gradient.addColorStop(0, hollow ? '#211e38' : '#122332')
-  gradient.addColorStop(0.63, hollow ? '#4b3550' : '#20434a')
-  gradient.addColorStop(1, hollow ? '#2a213c' : '#14252e')
-  ctx.fillStyle = gradient
-  ctx.fillRect(0, 0, WIDTH, HEIGHT)
-  for (const { x, y, size } of stars) rect(ctx, Math.floor(x), Math.floor(y), size, size, size === 2 ? '#83aeb0' : '#4b737c')
-  const moon = title ? { x: 180, y: 280, r: 67 } : { x: 274, y: 181, r: 42 }
-  circle(ctx, moon.x, moon.y, moon.r + 11, hollow ? '#523c59' : '#294c50')
-  circle(ctx, moon.x, moon.y, moon.r, title ? '#e5d9a9' : hollow ? '#7e536d' : '#406369')
-  for (let band = 0; band < 3; band++) {
-    ridges.forEach((ridge, index) => {
-      const y = 500 + band * 47 - ridges[(index + band * 7) % ridges.length] * (1 - band * 0.09)
-      const colors = hollow ? ['#533f62', '#443650', '#2f2946'] : ['#2e575c', '#24424b', '#172e39']
-      rect(ctx, index * 15, Math.floor(y / 4) * 4, 15, HEIGHT - y + 5, colors[band])
-    })
-  }
-}
-
-function platform(ctx: Context, r: Rect) {
-  rect(ctx, r.x, r.y + 3, r.w, r.h + 2, '#142b35')
-  rect(ctx, r.x, r.y, r.w, 3, '#89ac9d')
-  rect(ctx, r.x + 2, r.y + 3, r.w - 4, 4, '#547d79')
-  for (let x = r.x + 8; x < r.x + r.w - 3; x += 14) rect(ctx, x, r.y + 7, 2, 3, '#436263')
-}
-
-function panel(ctx: Context, y: number, h: number) {
-  rect(ctx, 24, y, 312, h, '#122331')
-  rect(ctx, 24, y, 312, 2, '#58857a')
-  rect(ctx, 24, y + h - 2, 312, 2, '#365d5d')
-}
-
-function drawChest(ctx: Context, x: number, y: number, open: boolean) {
-  rect(ctx, x - 14, y - 3, 28, 11, '#493830')
-  rect(ctx, x - 12, y - 2, 24, 7, '#ab7850')
-  if (open) {
-    rect(ctx, x - 14, y - 13, 28, 4, '#d4a36a')
-    rect(ctx, x - 12, y - 9, 24, 4, '#654637')
-    rect(ctx, x - 2, y - 23, 4, 7, teal)
+function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
+  const { x, y } = prop
+  if (prop.kind === 'chest') {
+    chest(ctx, x, y + 6, !!game.world?.state.chestOpen)
+  } else if (prop.kind === 'portal') {
+    const locked = game.portalLocked
+    const color = locked ? '#ce957f' : '#a6f0dc'
+    const pulse = game.settings.reducedMotion ? 0 : Math.sin(now / 300) * 2
+    rect(ctx, x - 26, y + 10, 52, 5, '#1a2c40')
+    path(ctx, [x - 22, y + 11, x - 22, y - 23, x - 14, y - 34, x + 14, y - 34, x + 22, y - 23, x + 22, y + 11], '#244653', color)
+    path(ctx, [x - 16, y + 9, x - 16, y - 20, x - 10, y - 28, x + 10, y - 28, x + 16, y - 20, x + 16, y + 9],
+      locked ? '#493441' : '#376970')
+    diamond(ctx, x, y - 11 - pulse, 6, 12, color)
+    if (locked) for (let dy = -18; dy < 5; dy += 8) rect(ctx, x - 15, y + dy, 30, 2, '#c48773')
+    for (const side of [-1, 1]) rect(ctx, x + side * 20 - 2, y + 3, 5, 3, color)
+  } else if (prop.kind === 'shop') {
+    rect(ctx, x - 21, y - 22, 3, 36, '#9d7566')
+    rect(ctx, x + 18, y - 22, 3, 36, '#9d7566')
+    plate(ctx, x - 25, y - 27, 50, 10, '#624151', gold, 3)
+    for (let i = 0; i < 4; i++) rect(ctx, x - 21 + i * 11, y - 24, 7, 5, '#c88181')
+    plate(ctx, x - 19, y + 1, 38, 9, '#785959', '#ca9c76', 2)
+    circle(ctx, x, y - 8, 7, '#995f49')
+    circle(ctx, x, y - 8, 4, gold)
+    rect(ctx, x - 1, y - 12, 2, 7, '#b67a4f')
   } else {
-    rect(ctx, x - 14, y - 8, 28, 6, '#d4a36a')
-    rect(ctx, x - 2, y - 5, 4, 6, gold)
+    rect(ctx, x - 10, y + 5, 20, 9, '#3d5362')
+    plate(ctx, x - 8, y - 18, 16, 25, '#486370', mint, 3)
+    line(ctx, x + 1, y - 11, x + 1, y + 1, '#d7e5b6', 1.5)
+    diamond(ctx, x - 2, y + 1, 3, 2, '#d7e5b6')
   }
 }
 
-function renderButtons(ctx: Context, game: Game) {
-  for (const { bounds: r, title, detail, primary } of game.buttons()) {
-    const small = r.w < 80
-    rect(ctx, r.x, r.y + (small ? 3 : 4), r.w, r.h, '#0b1922')
-    rect(ctx, r.x, r.y, r.w, r.h, primary ? '#c4e5cb' : '#213b47')
-    rect(ctx, r.x, r.y, r.w, 2, primary ? '#e2f1d5' : '#507a76')
-    const center = r.x + r.w / 2
-    text(ctx, title, center, r.y + (detail ? 20 : r.h / 2), small ? 13 : 17, primary ? '#18332f' : ink, 'center', true)
-    if (detail) text(ctx, detail, center, r.y + 43, 12, primary ? '#36574c' : muted, 'center')
+function lootArt(ctx: Context, drop: Drop, now: number, reduced: boolean) {
+  const { x } = drop
+  const y = drop.y + (reduced ? 0 : Math.sin(now / 230 + x) * 2)
+  if (drop.kind === 'coin') {
+    circle(ctx, x, y, 6, '#544255')
+    circle(ctx, x, y, 4.5, '#f3c26b')
+    rect(ctx, x - 1, y - 3, 2, 6, '#b27f59')
+  } else if (drop.kind === 'energy') {
+    diamond(ctx, x, y, 5, 8, '#7ed5dc', '#2b556a')
+    diamond(ctx, x - 1, y - 2, 1, 3, '#e1f8d8')
+  } else if (drop.kind === 'heal') {
+    potionIcon(ctx, x, y)
+  } else if (drop.kind === 'gear') {
+    diamond(ctx, x, y, 11, 13, '#8f80b73c')
+    plate(ctx, x - 7, y - 7, 14, 14, '#38506c', '#e4c99d', 3)
+    text(ctx, drop.offer.slot === 'tap' ? '速' : drop.offer.slot === 'charge' ? '蓄' : '饰', x, y, 8, '#ffedbd', 'center', true)
+    rect(ctx, x - 1, y - 20, 2, 6, '#fae0aeb0')
   }
 }
 
-function renderBattle(ctx: Context, game: Game) {
-  const battle = game.battle
-  if (!battle) return
-  const { player } = battle
-  const left = 22
-  text(ctx, battle.room.name, left, 63, 18, ink, 'left', true)
-  for (let i = 0; i < MAX_HP; i++) {
-    const x = left + i * 17
-    rect(ctx, x, 82, 12, 5, i < player.hp ? '#f09a8c' : '#43505a')
-    if (i < player.hp) rect(ctx, x, 82, 10, 1, '#ffe1c6')
-  }
-  rect(ctx, FIELD.x, FIELD.y, 1, FIELD.h, '#618781')
-  rect(ctx, FIELD.x + FIELD.w - 1, FIELD.y, 1, FIELD.h, '#618781')
-  rect(ctx, FIELD.x, FIELD.y, FIELD.w, 1, '#618781')
-  platform(ctx, { x: FIELD.x, y: FIELD.y + FIELD.h, w: FIELD.w, h: 13 })
-  for (const r of battle.room.platforms) platform(ctx, r)
-  if (battle.room.id === 'gate') drawChest(ctx, 278, 365, battle.result === 'clear')
+function potionIcon(ctx: Context, x: number, y: number) {
+  plate(ctx, x - 7, y - 4, 14, 12, '#9d4c60', '#feb4c4', 3)
+  rect(ctx, x - 3, y - 8, 6, 5, '#d2ad8e')
+  rect(ctx, x - 1, y - 2, 2, 7, '#ffdfd5')
+  rect(ctx, x - 3, y, 6, 2, '#ffdfd5')
+}
 
-  for (const target of battle.targets) {
-    if (!target.hp) continue
-    const { x, y, data } = target
-    const r = data.radius
-    const idleColor = enemyColors[data.id] ?? gold
-    const color = target.flash > battle.tick ? '#ffffff' : target.warning ? '#ffaf87' : idleColor
-    const pixels = data.behavior === 'boss' ? 4 : 2
-    if (target.warning) {
-      circle(ctx, x, y, r + 5, '#ffad8d', true)
-      const spread = target.warningSpread
-      if (spread === 360) {
-        circle(ctx, x, y, r + 12, '#ffad8d', true)
-      } else {
-        const offsets = spread > 12 ? [-spread / 2, 0, spread / 2] : [0]
-        for (const offset of offsets) {
-          const angle = target.aim + offset * Math.PI / 180
-          line(ctx, target, { x: x + Math.cos(angle) * 46, y: y + Math.sin(angle) * 46 }, '#ffad8d')
+function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
+  const { bounds, room } = battle
+  const edge = hollow ? '#a1767552' : '#819caa4a'
+  rect(ctx, bounds.x, bounds.y, 1, bounds.h, edge)
+  rect(ctx, bounds.x + bounds.w - 1, bounds.y, 1, bounds.h, edge)
+  rect(ctx, bounds.x, bounds.y, bounds.w, 1, edge)
+  platform(ctx, { x: bounds.x, y: bounds.y + bounds.h - 3, w: bounds.w, h: 16 }, hollow)
+  for (const block of room.platforms) platform(ctx, block, hollow)
+}
+
+function chest(ctx: Context, x: number, y: number, open: boolean) {
+  if (open) {
+    path(ctx, [x - 15, y - 8, x - 13, y - 16, x + 11, y - 16, x + 16, y - 8,
+      x + 13, y - 6, x - 13, y - 6], '#755250', '#e3b37c')
+    line(ctx, x - 11, y - 14, x + 10, y - 14, '#eec78ba5')
+    path(ctx, [x - 15, y - 8, x + 15, y - 8, x + 15, y - 2, x - 15, y - 2], '#332838', '#9c7055')
+    line(ctx, x - 12, y - 4, x + 12, y - 4, '#d6a16b')
+    sparkle(ctx, x + .4, y - 15, 5.3, '#ffe0a0')
+    diamond(ctx, x + 9, y - 12, 1.1, 2.1, '#aee3d3')
+  } else {
+    path(ctx, [x - 15, y - 4, x - 15, y - 8, x - 11, y - 12, x + 11, y - 12, x + 15, y - 8, x + 15, y - 4],
+      '#9b624d', '#e3b37c')
+    line(ctx, x - 10, y - 10, x + 10, y - 10, '#eec78ba5')
+  }
+  plate(ctx, x - 15, y - 3, 30, 11, '#825449', '#c58c62', 2.7)
+  line(ctx, x - 11, y - 1, x + 11, y - 1, '#e9b883')
+  line(ctx, x - 10, y + 4, x + 10, y + 4, '#5f3940')
+  for (const side of [-1, 1]) {
+    rect(ctx, x + side * 11 - 1.5, y - 3, 3, 9, '#e7b480')
+    rect(ctx, x + side * 11 - .4, y + 2, 1, 1.5, '#725145')
+  }
+  diamond(ctx, x, y, 3.7, 4.2, '#f2cb8d', '#8d5d4e')
+  rect(ctx, x - .5, y -.8, 1, 2.1, '#604455')
+}
+
+const foePalette: Record<string, string> = {
+  sentry: '#d2b3dd', skimmer: '#89d4c7', drummer: '#d99b8a', lantern: '#f3be7a',
+  needle: '#aebbef', weaver: '#d9a2d6', keeper: '#b5afd9', chorus: '#e8a2bf',
+  'wind-knot': '#aec78f', 'sail-ray': '#9cdbd7', 'cinder-moth': '#f0a77f',
+}
+
+type Battle = NonNullable<Game['battle']>
+type Target = Battle['targets'][number]
+type Bullet = Battle['bullets'][number]
+
+function telegraph(ctx: Context, battle: Battle, target: Target) {
+  const { x, y, aim, warningSpread, telegraph: warning, data } = target
+  if (!target.warning && !warning) return
+  const r = data.radius + 4
+  const isRing = warning?.kind === 'ring' || warningSpread === 360
+  const angle = warning?.angle ?? aim
+  const length = data.behavior === 'boss' ? 108 : 53
+  const color = warning && warning.endsAt - battle.tick <= 7 ? '#ffdfb4' : threat
+  ring(ctx, x, y, r, color, 1.5)
+  if (isRing) {
+    ring(ctx, x, y, r + 8, color)
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4
+      line(ctx, x + Math.cos(a) * (r + 7), y + Math.sin(a) * (r + 7), x + Math.cos(a) * (r + 14), y + Math.sin(a) * (r + 14), color)
+    }
+  } else {
+    const directions = warning?.directions ?? [angle]
+    for (const direction of directions.slice(0, 10)) {
+      const dx = Math.cos(direction)
+      const dy = Math.sin(direction)
+      const turn = warning?.curve ?? 0
+      const px = x + dx * (r + length) / 2, py = y + dy * (r + length) / 2
+      if (turn) line(ctx, x + dx * r, y + dy * r, px, py, color)
+      line(ctx, turn ? px : x + dx * r, turn ? py : y + dy * r,
+        x + Math.cos(direction + turn * .27) * length, y + Math.sin(direction + turn * .27) * length, color)
+    }
+  }
+}
+
+function wingedFoe(ctx: Context, target: Target, color: string, core: string, tick: number, reduced: boolean) {
+  const id = target.data.id
+  const rise = reduced ? 0 : Math.round(Math.sin(tick / (id === 'cinder-moth' ? 4 : 8)) * 4)
+  const reach = id === 'sail-ray' ? 23 : id === 'weaver' ? 20 : 18
+  const ember = id === 'cinder-moth'
+  const glaze = ember ? '#864d59' : '#36546d'
+  for (const side of [-1, 1]) {
+    const outer = -7 + rise
+    path(ctx, [side * 3, -4, side * 9, outer - 4, side * reach, outer - 3, side * (reach - 3), outer + 4,
+      side * (reach - 6), outer + 4, side * (reach - 8), outer + 8, side * 8, 8, side * 3, 4], '#23364e', color)
+    path(ctx, [side * 6, -2, side * 11, outer - 1, side * (reach - 3), outer, side * 10, 4], glaze)
+    for (let i = 0; i < 3; i++) line(ctx, side * (8 + i * 2), outer + i, side * (12 + i * 2), outer + i, color)
+    if (ember || id === 'weaver') {
+      line(ctx, side * 3, -7, side * 7, -13, color)
+      sparkle(ctx, side * 8, -14, 2.5, core)
+    }
+  }
+  const face = target.x < target.previous.x ? -1 : 1
+  path(ctx, [-6, -6, -3, -10, 4, -10, 8, -5, 7, 5, 3, 10, -3, 10, -7, 6], glaze, color)
+  if (id === 'skimmer') {
+    path(ctx, [face * 5, -4, face * 12, -1, face * 5, 1], '#f5c791')
+    rect(ctx, face * 2 - 1, -5, 2, 2, '#fff4d8')
+  } else {
+    rect(ctx, -4, -4, 8, 4, '#192a40')
+    rect(ctx, -3, -3, 2, 2, '#fff4d8')
+    rect(ctx, 2, -3, 2, 2, '#fff4d8')
+  }
+  sparkle(ctx, 0, 3, 4, core)
+  if (id === 'sail-ray' || ember) {
+    line(ctx, -3, 10, -7, 14 + rise, color)
+    line(ctx, 3, 10, 7, 14 + rise, color)
+  }
+}
+
+function stationaryFoe(ctx: Context, id: string, color: string, core: string, tick: number) {
+  if (id === 'drummer') {
+    plate(ctx, -13, -8, 26, 16, '#573f5d', color, 4)
+    path(ctx, [-12, -8, -7, -12, 7, -12, 12, -8, 7, -4, -7, -4], '#87637a', color)
+    for (const x of [-9, -3, 3, 9]) line(ctx, x, -2, x - 2, 6, '#e3b286')
+    sparkle(ctx, 0, -8, 3, core)
+    rect(ctx, -6, 8, 12, 3, '#273349')
+    return
+  }
+  if (id === 'wind-knot') {
+    ring(ctx, 0, 0, 13, '#597972', 2)
+    path(ctx, [-11, -4, -3, -10, 6, -7, 10, 4, 2, 10, -7, 7], '#27444d', color)
+    for (let i = 0; i < 3; i++) {
+      const angle = tick / 54 + i * Math.PI * 2 / 3
+      sparkle(ctx, Math.round(Math.cos(angle) * 13), Math.round(Math.sin(angle) * 13), 3.4, color)
+    }
+    sparkle(ctx, 0, 0, 6, core)
+    return
+  }
+  const needle = id === 'needle'
+  const lantern = id === 'lantern'
+  const half = needle ? 7 : 10
+  path(ctx, [-half - 5, -6, -half + 2, -4, half - 2, -4, half + 5, -6, half + 3, 2, 0, 7, -half - 3, 2], '#314762', color)
+  path(ctx, [-half, -5, -half + 4, -11, 0, needle ? -16 : -12, half - 4, -11, half, -5,
+    half, 7, 0, 13, -half, 7], lantern ? '#664859' : '#28394f', color)
+  if (lantern) {
+    rect(ctx, -5, -5, 10, 11, '#c58060')
+    rect(ctx, -2, -5, 4, 11, '#ffcd97')
+    line(ctx, -7, 7, 7, 7, color)
+  } else {
+    path(ctx, [-half + 1, -3, -4, -7, 0, -4, 4, -7, half - 1, -3, half - 4, 4, 0, 7, -half + 4, 4], '#536782')
+    sparkle(ctx, 0, 0, needle ? 7 : 5, core)
+    rect(ctx, -half + 3, -3, 2, 2, '#e3e8d6')
+    rect(ctx, half - 5, -3, 2, 2, '#e3e8d6')
+    rect(ctx, -2, 8, 4, 2, '#bd997d')
+  }
+}
+
+function wingedBoss(ctx: Context, chorus: boolean, color: string, core: string, tick: number, reduced: boolean) {
+  const rise = reduced ? 0 : Math.round(Math.sin(tick / 17) * 2)
+  const metal = chorus ? '#925a79' : '#546b94'
+  ring(ctx, 0, -4, 17, chorus ? '#8a657b80' : '#7897b580')
+  for (const sign of [-1, 1]) {
+    path(ctx, [sign * 5, -8, sign * 15, -11 + rise, sign * 21, -14 + rise, sign * 20, -6 + rise,
+      sign * 16, 3, sign * 13, 6, sign * 10, 10, sign * 6, 8], '#26324b', color)
+    for (let i = 0; i < 3; i++) {
+      const x = sign * (11 + i * 3)
+      if (chorus) {
+        rect(ctx, x - 1, -7 + rise, 3, 12 - i * 2, metal)
+        rect(ctx, x - 1, -7 + rise, 3, 2, color)
+      } else line(ctx, sign * 7, 2 + i, x, -7 - i + rise, metal, 1.4)
+    }
+    sparkle(ctx, sign * 17, -12 + rise, 2.8, core)
+  }
+  path(ctx, [-8, -4, -7, -10, -3, -12, 0, -10, 3, -12, 7, -10, 8, -4,
+    7, 8, 0, 14, -7, 8], metal, color)
+  path(ctx, [-7, -2, -3, -5, 0, -2, 3, -5, 7, -2, 4, 4, -4, 4], '#233047')
+  rect(ctx, -5, -1, 3, 2, '#fff1d3')
+  rect(ctx, 3, -1, 3, 2, '#fff1d3')
+  sparkle(ctx, 0, 7, 5, core)
+  sparkle(ctx, 0, -16, 3, color)
+}
+
+function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
+  const { data } = target
+  const x = Math.round(target.x)
+  const y = Math.round(target.y)
+  const r = data.radius
+  const color = target.flash > tick ? '#fff6e0' : foePalette[data.id] ?? gold
+  if (data.behavior === 'dummy') {
+    line(ctx, x, y - r - 16, x, y - r, color)
+    path(ctx, [x - 3, y - r, x + 4, y - r, x + r, y + r - 3, x + r - 3, y + r, x - r + 3, y + r, x - r, y + r - 3], '#724d43', color)
+    rect(ctx, x - 2, y - 3, 4, r + 3, color)
+    return
+  }
+  const boss = data.behavior === 'boss'
+  const core = target.warning || target.telegraph ? threat : boss && target.phase > 1 ? '#eaa8f4' : gold
+  ctx.save()
+  ctx.translate(x, y)
+  const scale = r / (boss ? 15 : 13)
+  ctx.scale(scale, scale)
+  if (boss) wingedBoss(ctx, data.id === 'chorus', color, core, tick, reduced)
+  else if (data.behavior === 'skimmer' || data.behavior === 'weave') wingedFoe(ctx, target, color, core, tick, reduced)
+  else stationaryFoe(ctx, data.id, color, core, reduced ? 0 : tick)
+  ctx.restore()
+  if (boss) return
+  if (data.hp > 1) {
+    rect(ctx, x - r, y + r + 5, r * 2, 3, navy)
+    rect(ctx, x - r, y + r + 5, r * 2 * target.hp / data.hp, 2, color)
+  }
+}
+
+function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
+  const x = Math.round(bullet.x)
+  const y = Math.round(bullet.y)
+  const r = bullet.radius
+  if (bullet.hostile) {
+    const color = bullet.style === 'arc' ? '#e6aaff' : bullet.style === 'cross' || bullet.style === 'aimed' ? '#ffaf8e' : '#ff92a6'
+    if (bullet.style === 'arc') {
+      if (!reducedMotion) line(ctx, x - bullet.vx * .056, y - bullet.vy * .056, x, y, '#c386dfb2', 2)
+      diamond(ctx, x, y, r + 2, r + 1, '#654476')
+      diamond(ctx, x, y, r, r, color)
+      rect(ctx, x - 1, y - 1, 2, 2, '#fff2d2')
+    } else if (bullet.style === 'ring') {
+      circle(ctx, x, y, r + 1, '#512b50')
+      ring(ctx, x, y, Math.max(2, r - 1), color, 2)
+    } else {
+      diamond(ctx, x, y, r + 2, r + 2, '#502747')
+      diamond(ctx, x, y, r, r, color)
+      rect(ctx, x - 1, y - 1, 2, 2, '#fff2d2')
+    }
+    return
+  }
+  const trailLife = reducedMotion ? .011 : bullet.charged ? .042 : .026
+  const tx = x - bullet.vx * trailLife
+  const ty = y - bullet.vy * trailLife
+  const color = bullet.payload?.critical ? gold : bullet.color
+  if (bullet.charged && !reducedMotion) line(ctx, tx, ty, x, y, color + '50', 7)
+  line(ctx, tx, ty, x, y, color, bullet.charged ? 3 : 1.5)
+  if (bullet.charged || bullet.payload?.critical) diamond(ctx, x, y, 4, 3, color)
+  if (bullet.orbit) ring(ctx, x, y, 5, color)
+  rect(ctx, x - 1, y - 1, 2, 2, '#fff7dc')
+}
+
+function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boolean) {
+  for (const effect of effects) {
+    const t = (now - effect.began) / effect.duration
+    const { x, y, direction = 0, kind, charged } = effect
+    const color = effect.color ?? (kind === 'hurt' ? threat : gold)
+    if (kind === 'dry' || kind === 'windup') continue
+    const completeness = 1 - t
+    ctx.globalAlpha = completeness * (reduced ? .65 : 1)
+    if (kind === 'fire') {
+      const r = charged ? 17 : 10
+      const dx = Math.cos(direction)
+      const dy = Math.sin(direction)
+      const px = x + dx * 12
+      const py = y + dy * 12
+      const length = r + r * t
+      path(ctx, [px - dy * r * .28, py + dx * r * .28, px + dx * length, py + dy * length, px + dy * r * .28, py - dx * r * .28, px + dx * 3, py + dy * 3], color)
+      if (charged) {
+        ring(ctx, px, py, 5 + t * 17, color)
+        if (!reduced) for (const sign of [-1, 1]) diamond(ctx, px + dx * length * .48 + sign * dy * r * .73,
+          py + dy * length * .48 - sign * dx * r * .73, 2, 3, color)
+      }
+    } else if (kind === 'launch' || kind === 'land') {
+      if (!reduced) {
+        for (let i = -1; i <= 1; i++) {
+          const angle = direction + Math.PI + i * .43
+          const distance = 12 + t * (i === 0 ? 30 : 19)
+          const px = x + Math.cos(angle) * distance
+          const py = y + Math.sin(angle) * distance
+          feather(ctx, px, py, Math.max(2, 5 - t * 3), mint)
+        }
+      }
+    } else if (kind === 'stomp') {
+      const r = 5 + t * 27
+      line(ctx, x - r, y - t * 7, x + r, y - t * 7, color, 2)
+      if (!reduced) {
+        for (const offset of [-1, 0, 1]) {
+          diamond(ctx, x + offset * r, y - 5 - t * (16 - Math.abs(offset) * 7), 2, 3, color)
+        }
+      }
+    } else {
+      const r = kind === 'clear' || kind === 'phase' ? 11 + t * 34 : 6 + t * 18
+      ring(ctx, x, y, r, color, kind === 'hurt' ? 2 : 1)
+      if (!reduced && (kind === 'hit' || kind === 'death' || kind === 'phase')) {
+        for (let i = 0; i < 4; i++) {
+          const angle = i * Math.PI / 2 + .4
+          diamond(ctx, x + Math.cos(angle) * r, y + Math.sin(angle) * r, 2, 2, color)
         }
       }
     }
-    if (data.behavior === 'dummy') line(ctx, { x, y: y - 24 }, { x, y: y - 8 }, '#a6b39f')
-    rect(ctx, Math.round(x) - r, Math.round(y) - r + pixels * 2, r * 2, (r - pixels * 2) * 2, '#242b3b')
-    rect(ctx, Math.round(x) - r + pixels * 2, Math.round(y) - r, (r - pixels * 2) * 2, r * 2, color)
-    rect(ctx, Math.round(x) - r / 2, Math.round(y) - pixels, r, pixels * 2, '#243144')
-    rect(ctx, Math.round(x) - pixels, Math.round(y) - pixels, pixels * 2, pixels * 2, '#fff5d4')
-    if (data.behavior === 'boss') {
-      rect(ctx, Math.round(x) - r / 2, Math.round(y) - r - 4, r, 4, idleColor)
-      if (data.alternate) rect(ctx, Math.round(x) - pixels, Math.round(y) - r - 9, pixels * 2, 5, '#f7dbac')
-    } else if (data.behavior === 'skimmer' || data.behavior === 'patrol' || data.behavior === 'weave') {
-      rect(ctx, Math.round(x) - r - 4, Math.round(y) - 3, 6, 3, idleColor)
-      rect(ctx, Math.round(x) + r - 2, Math.round(y) - 3, 6, 3, idleColor)
-    }
-    if (data.hp > 1) {
-      rect(ctx, x - r, y + r + 7, r * 2, 3, '#18232d')
-      rect(ctx, x - r, y + r + 7, r * 2 * target.hp / data.hp, 3, color)
+    if (effect.amount) {
+      const value = String(Number(effect.amount.toFixed(2)))
+      const yText = y - 24 - (reduced ? 0 : t * 24)
+      const size = (effect.amount >= 4 ? 15 : 13) / COMBAT_ZOOM
+      ctx.globalAlpha = Math.min(1, completeness * 2.8)
+      text(ctx, value, x + 1, yText + 1, size, '#151923', 'center', true)
+      text(ctx, value, x, yText, size, color, 'center', true)
     }
   }
-  for (const bullet of battle.bullets) {
-    const x = Math.floor(bullet.x)
-    const y = Math.floor(bullet.y)
-    const r = bullet.radius
-    if (bullet.hostile) {
-      rect(ctx, x - r, y - r, 2 * r, 2 * r, '#552d43')
-      rect(ctx, x - r + 1, y - r + 1, 2 * r - 2, 2 * r - 2, bullet.color)
-    } else {
-      line(ctx, { x: x - bullet.vx * 0.021, y: y - bullet.vy * 0.021 }, { x, y }, bullet.color, bullet.charged ? 3 : 1)
-    }
-    rect(ctx, x - 1, y - 1, 2, 2, '#fff7d3')
-  }
-  for (const effect of battle.effects) circle(ctx, effect.x, effect.y, 6 + (15 - effect.expires + battle.tick) * 0.9, effect.color, true)
-  if (battle.chargeSince !== undefined) {
-    const a = battle.aim
-    const length = 27 + battle.charge * 41
-    line(ctx, player, { x: player.x + Math.cos(a) * length, y: player.y + Math.sin(a) * length }, teal)
-    circle(ctx, player.x, player.y, 17 + battle.charge * 6, teal, true)
-  }
-  if (!player.invulnerable || Math.floor(player.invulnerable / 4) % 2 === 0) {
-    playerSprite(ctx, player.x, player.y, 2, Math.cos(player.face) < 0)
-  }
-  if (game.debug) {
-    circle(ctx, player.x, player.y, player.radius, '#57ffbb', true)
-    for (const target of battle.targets) if (target.hp) circle(ctx, target.x, target.y, target.data.radius, '#57ffbb', true)
-    for (const bullet of battle.bullets) circle(ctx, bullet.x, bullet.y, bullet.radius, '#57ffbb', true)
-    ctx.strokeStyle = '#57ffbb'
-    for (const platform of battle.room.platforms) ctx.strokeRect(platform.x, platform.y, platform.w, platform.h)
-    text(ctx, '帧 ' + battle.tick + ' · ' + game.touchPhase + ' · 弹体 ' + battle.bullets.length, left, 125, 11, '#57ffbb')
-    if (game.run) text(ctx, '种子 ' + game.run.seed, left, 143, 11, '#57ffbb')
-  }
+  ctx.globalAlpha = 1
+}
 
-  if (battle.room.kind === 'training') {
-    const tips = {
-      move: ['短划起飞', '沿想移动的方向短划。飞行中再划可以变向。'],
-      tap: ['点射风铃', '点一下屏幕，音弹会瞄向风铃。'],
-      charge: ['蓄射第二只风铃', '长按后向目标方向拖动，松手蓄射。'],
-      done: ['练习完成', ''],
-    }[battle.tutorial]
-    text(ctx, tips[0], 180, 568, 18, ink, 'center', true)
-    text(ctx, tips[1], 180, 596, 12, muted, 'center')
-  } else {
-    text(ctx, battle.instrument.name + ' · ' + battle.instrument.family, left, 566, 15, gold)
-    text(ctx, battle.room.region === 'hollow' ? '星窑' : '风门', 336, 566, 13, muted, 'right')
-    text(ctx, '短划移动  /  点按点射  /  长按蓄射', left, 594, 12, muted)
+function heart(ctx: Context, x: number, y: number, full: boolean) {
+  path(ctx, [x - 6, y - 3, x - 4, y - 5, x - 2, y - 5, x, y - 3, x + 2, y - 5, x + 4, y - 5, x + 6, y - 3, x + 6, y, x, y + 5, x - 6, y], full ? '#f591a5' : '#435068')
+  if (full) rect(ctx, x - 4, y - 3, 2, 1, '#ffe0cb')
+}
+
+function lifeGem(ctx: Context, x: number, y: number, full: boolean) {
+  path(ctx, [x, y + 6, x - 6.2, y + .2, x - 6.1, y - 3, x - 4, y - 5.5, x - 1.7, y - 5.5,
+    x, y - 3.5, x + 1.7, y - 5.5, x + 4, y - 5.5, x + 6.1, y - 3, x + 6.2, y + .2],
+  full ? '#bd627d' : '#223249', full ? '#3b283c' : '#73879a78')
+  if (full) {
+    path(ctx, [x, y + 4, x - 5.1, y - .4, x - 4.6, y - 3.2, x - 2.8, y - 4.7, x, y - 2.6,
+      x + 2.8, y - 4.7, x + 5, y - 2.9, x + 4.7, y - .4], '#f7a9ba')
+    line(ctx, x - 4.3, y - 2.7, x - 2.6, y - 3.5, '#ffe2d8')
   }
 }
 
-function overlay(ctx: Context, game: Game) {
-  rect(ctx, 0, 0, WIDTH, HEIGHT, 'rgba(10, 22, 31, 0.78)')
-  if (game.error) {
-    panel(ctx, 235, 275)
-    text(ctx, game.error, 180, 288, 22, ink, 'center', true)
-    text(ctx, '检查本地存储后重试。', 180, 321, 13, muted, 'center')
+function combatHeader(ctx: Context, game: Game, battle: Battle, view: Rect) {
+  const { safe } = game.hud
+  const left = safe.x + (game.settings.leftHanded ? 66 : 18)
+  const y = safe.y + 25
+  const shade = ctx.createLinearGradient(0, view.y, 0, y + 48)
+  shade.addColorStop(0, '#09121daf')
+  shade.addColorStop(.54, '#09121d65')
+  shade.addColorStop(1, '#09121d00')
+  ctx.fillStyle = shade
+  ctx.fillRect(view.x, view.y, view.w, y + 48 - view.y)
+  for (let i = 0; i < battle.maxHp; i++) lifeGem(ctx, left + i * 15, y, battle.player.hp > i)
+  const energy = game.energy
+  if (energy === undefined) return
+  const x = left + battle.maxHp * 15 + 10
+  line(ctx, x - 13, y - 6, x - 13, y + 6, '#adbbc449')
+  circle(ctx, x, y, 6.3, '#735234')
+  ring(ctx, x, y, 5.9, '#d3a765')
+  circle(ctx, x + .2, y + .2, 4.3, '#c49552')
+  feather(ctx, x - 2.7, y + 3.2, 5.5, '#fff0b9')
+  text(ctx, String(game.purse), x + 11, y + .5, 13, '#f6db9f', 'left', true)
+  const tone = energy < game.portalCost ? threat : mint
+  const ex = x + 49
+  line(ctx, ex - 13, y - 6, ex - 13, y + 6, '#adbbc449')
+  diamond(ctx, ex, y, 5, 7, '#243f48', tone)
+  path(ctx, [ex, y - 5.4, ex + 3.4, y - .3, ex, y + 5, ex - .5, y], tone)
+  line(ctx, ex - 2.4, y - .1, ex, y - 4.2, '#e1fff0')
+  text(ctx, `${energy}/${travel.maxEnergy}`, ex + 11, y - 1.3, 12, tone, 'left', true)
+  rect(ctx, ex + 11, y + 7, 49, 1, '#b6c9ce4d')
+  rect(ctx, ex + 11, y + 7, 49 * energy / travel.maxEnergy, 1, tone + 'bb')
+}
+
+function combatBossBar(ctx: Context, target: Target, center: number, top: number) {
+  const { hp, data } = target
+  const bar = { x: center - 76, y: top + 49, w: 152, h: 4 }
+  plate(ctx, bar.x - 6, bar.y - 4, bar.w + 12, 14, '#102030d9', '#718296b5', 3)
+  rect(ctx, bar.x, bar.y, bar.w, bar.h, '#514558')
+  rect(ctx, bar.x, bar.y, bar.w * hp / data.hp, bar.h, '#ed99af')
+  for (const phase of data.phases.slice(1)) {
+    const x = bar.x + (bar.w * phase.atHp) / data.hp
+    if (x > bar.x && x < bar.x + bar.w) rect(ctx, x, bar.y, 1, bar.h, navy)
+  }
+}
+
+function battleFooter(ctx: Context, game: Game, battle: Battle) {
+  if (!game.inBattle) return
+  const { center, confirm } = game.hud
+  if (game.world) {
+    const { x, y, w, h } = confirm
+    const shade = ctx.createLinearGradient(0, y, 0, y + h)
+    shade.addColorStop(0, '#1323317f')
+    shade.addColorStop(1, '#081422bf')
+    ctx.fillStyle = shade
+    ctx.fillRect(x, y, w, h)
+    rect(ctx, x, y, w, 1, '#b7cec69d')
+    rect(ctx, x, y + 1, w, 1, '#0b1525b9')
     return
   }
-  const run = game.run
-  if (game.scene === 'reward' && run?.phase === 'reward') {
-    const offer = instrumentById(run.offer)!
-    const current = instrumentById(run.instrument)!
-    panel(ctx, 191, 303)
-    const rewardTitle = run.depth === 0 ? '打开了风门宝箱' : run.room === 'bell' ? '钟守已倒下 · 恢复生命' : '回收了敌人的掉落'
-    text(ctx, rewardTitle, 180, 220, 19, gold, 'center', true)
-    text(ctx, offer.name + ' · ' + offer.family, 42, 259, 15, offer.color, 'left', true)
-    text(ctx, offer.notes, 42, 281, 12, ink)
-    text(ctx, '当前装备 · ' + current.name, 42, 312, 13, muted)
-    text(ctx, current.notes, 42, 333, 12, muted)
-  } else if (game.scene === 'route') {
-    panel(ctx, 358, 267)
-    text(ctx, '选择下一间房', 180, 394, 23, ink, 'center', true)
-    text(ctx, '剩余生命 ' + run?.hp + ' / ' + MAX_HP, 180, 432, 13, muted, 'center')
-  } else if (game.scene === 'ending') {
-    panel(ctx, 218, 276)
-    const win = game.ending?.result === 'win'
-    const fullWin = win && game.ending?.campaign === 'valley'
-    text(ctx, fullWin ? '归音' : win ? '风门之外' : '挑战结束', 180, 263, 25, win ? gold : ink, 'center', true)
-    const line = fullWin ? '窑火渐息。山谷又响起了归鸟的歌。' :
-      win ? '钟声渐远，去往山谷深处的路打开了。' : '回到风门，开始下一次挑战。'
-    text(ctx, line, 180, 305, 13, muted, 'center')
-    text(ctx, '种子 ' + game.ending?.seed, 180, 332, 12, muted, 'center')
-  } else if (game.scene === 'settings') {
-    panel(ctx, 199, 270)
-    text(ctx, '设置与战绩', 180, 246, 25, ink, 'center', true)
-    const { wins, losses } = game.journal.data.profile
-    text(ctx, '通过 ' + wins + ' 局  ·  失利 ' + losses + ' 局', 180, 294, 14, muted, 'center')
-  } else {
-    panel(ctx, 234, 313)
-    const paused = game.scene === 'paused'
-    text(ctx, paused ? '暂停' : '练习完成', 180, 283, 25, ink, 'center', true)
-    if (!paused) text(ctx, '现在可以前往风门挑战。', 180, 321, 14, muted, 'center')
+  if (battle.room.kind === 'training') {
+    const tips = {
+      move: ['向下短划，松手起飞', '任意方向短划，会向反方向弹起。'],
+      tap: ['点按击中风铃', '地面点按起跳，空中点按自动射击。'],
+      charge: ['用蓄射击中第二只风铃', '静止长按蓄力，松手自动射击并下落。'],
+      stomp: ['从上方踩中最后一只风铃', '起飞后回落，踩中会反弹并短暂无敌。'],
+      done: ['练习完成', ''],
+    }[battle.tutorial]
+    text(ctx, tips[0], center, confirm.y + 8, 15, ink, 'center', true)
+    text(ctx, tips[1], center, confirm.y + 29, 11, ink, 'center')
   }
+}
+
+function debugBodies(ctx: Context, battle: Battle) {
+  for (const target of battle.targets) if (target.hp) ring(ctx, target.x, target.y, target.data.radius, '#76ffd2')
+  for (const bullet of battle.bullets) ring(ctx, bullet.x, bullet.y, bullet.radius, '#76ffd2')
+  ring(ctx, battle.player.x, battle.player.y, battle.player.radius, '#76ffd2')
+}
+
+function project(point: Point, camera: Point, view: Rect): Point {
+  return { x: view.x + (point.x - camera.x) * COMBAT_ZOOM, y: view.y + (point.y - camera.y) * COMBAT_ZOOM }
+}
+
+function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect, safe: Rect) {
+  const active = battle.targets.filter(target => target.hp > 0)
+  if (active.some(target => inside(project(target, camera, view), view))) return
+  const target = active.reduce<Target | undefined>((nearest, next) =>
+    !nearest || distance(next, battle.player) < distance(nearest, battle.player) ? next : nearest, undefined)
+  if (!target) return
+  const spot = project(target, camera, view)
+  const x = clamp(spot.x, safe.x + 17, safe.x + safe.w - 17)
+  const y = clamp(spot.y, safe.y + 61, safe.y + safe.h - 66)
+  const angle = Math.atan2(spot.y - y, spot.x - x)
+  const dx = Math.cos(angle), dy = Math.sin(angle)
+  ring(ctx, x, y, 10, '#422e43')
+  path(ctx, [x + dx * 7, y + dy * 7, x - dx * 5 - dy * 4, y - dy * 5 + dx * 4,
+    x - dx * 5 + dy * 4, y - dy * 5 - dx * 4], threat)
+}
+
+function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect, animation: PlayerAnimation,
+    effects: Effect[], now: number, hollow: boolean, terrain?: Layer) {
+  const { player } = battle
+  const reduced = game.settings.reducedMotion
+  const bounds = battle.bounds
+  const { safe, center } = game.hud
+  ctx.save()
+  ctx.translate(view.x, view.y)
+  ctx.scale(COMBAT_ZOOM, COMBAT_ZOOM)
+  ctx.translate(-camera.x, -camera.y)
+  if (terrain) ctx.drawImage(terrain as unknown as CanvasImageSource, bounds.x, bounds.y, bounds.w, bounds.h + 14)
+  else terrainArt(ctx, battle, hollow)
+  const world = game.world
+  if (world) {
+    for (const prop of world.props) roomProp(ctx, prop, game, now)
+    for (const drop of world.state.drops) lootArt(ctx, drop, now, reduced)
+    const nearest = game.inBattle ? game.nearestProp : undefined
+    if (nearest) {
+      for (let part = 1; part < 9; part += 2) {
+        const from = part / 9, to = (part + 1) / 9
+        line(ctx, player.x + (nearest.x - player.x) * from, player.y + (nearest.y - player.y) * from,
+          player.x + (nearest.x - player.x) * to, player.y + (nearest.y - player.y) * to, '#badfc28c')
+      }
+      ring(ctx, nearest.x, nearest.y, 17, '#a9e5cf80')
+    }
+  } else if (battle.room.id === 'gate') chest(ctx, 176, 676, battle.result === 'clear')
+  for (const target of battle.targets) {
+    if (!target.hp) continue
+    telegraph(ctx, battle, target)
+    enemy(ctx, target, battle.tick, reduced)
+    if (target.elements) {
+      let index = 0
+      for (const element of elements) {
+        if ((target.elements[element] ?? 0) > battle.tick) {
+          diamond(ctx, target.x - 9 + index++ * 6, target.y - target.data.radius - 8, 2, 2, elementArt[element].color)
+        }
+      }
+    }
+  }
+  for (const bullet of battle.bullets) if (!bullet.hostile) projectile(ctx, bullet, reduced)
+  hitEffects(ctx, effects, now, reduced)
+  const face = battle.isAiming ? battle.aim : player.face
+  const charge = battle.charge
+  const full = battle.chargeLevel === battle.maxCharge
+  const aimColor = full ? gold : mint
+  if (battle.isAiming) {
+    const unitX = Math.cos(face)
+    const unitY = Math.sin(face)
+    const marker = 29 + charge * 40
+    line(ctx, player.x + 19 * unitX, player.y + 19 * unitY, player.x + marker * unitX, player.y + marker * unitY, aimColor, 1.5)
+    diamond(ctx, player.x + marker * unitX, player.y + marker * unitY, 3, 3, aimColor)
+    ring(ctx, player.x, player.y, 18 + charge * 5, full ? '#f7d38dcc' : '#a9e5cf88')
+    const spacing = Math.min(7, 36 / battle.maxCharge)
+    for (let i = 0; i < battle.chargeLevel; i++) diamond(ctx, player.x - (battle.chargeLevel - 1) * spacing / 2 + i * spacing,
+      player.y + 23, Math.min(2, spacing / 2), 3, aimColor)
+  }
+  let cue: Effect | undefined
+  for (let index = effects.length - 1; index >= 0; index--) {
+    const effect = effects[index]
+    if (!effect.hostile && (effect.kind === 'hurt' || effect.kind === 'fire' || effect.kind === 'launch' ||
+        effect.kind === 'land' || effect.kind === 'stomp')) {
+      cue = effect
+      break
+    }
+  }
+  let pose: BirdPose['pose'] = 'idle'
+  if (cue?.kind === 'hurt') pose = 'hurt'
+  else if (battle.isAiming) pose = 'charge'
+  else if (cue?.kind === 'stomp') pose = 'rebound'
+  else if (cue?.kind === 'land') pose = 'land'
+  else if (cue?.kind === 'fire') pose = cue.charged ? 'release' : 'shot'
+  else if (battle.isBraced && !battle.grounded) pose = 'hover'
+  else if (battle.isDiving) pose = 'fall'
+  else if (!battle.grounded) pose = player.vy < -12 ? 'lift' : player.vy > 12 ? 'fall' : 'glide'
+  if (player.hp > 0) {
+    if (player.invulnerable && !battle.stompProtected && !reduced && battle.tick % 11 < 4) ctx.globalAlpha = .67
+    const oneShot = pose === 'rebound' || pose === 'shot' || pose === 'release' || pose === 'land' || pose === 'hurt'
+    if (animation.pose !== pose) {
+      animation.pose = pose
+      animation.since = now
+    }
+    const start = oneShot && cue ? cue.began : animation.since
+    const frame = reduced ? 0 : Math.floor(Math.max(0, now - start) / (oneShot ? 38 : 72))
+    drawBird(ctx, player.x, player.y, .87, { pose, frame, diving: battle.isDiving, facing: face,
+      wind: battle.stats[battle.isAiming || pose === 'release' ? 'charge' : 'tap'].family === '管乐' })
+    ctx.globalAlpha = 1
+    if (battle.stompProtected) ring(ctx, player.x, player.y, 21, '#ffe39d9e')
+    else if (player.invulnerable > 0) ring(ctx, player.x, player.y, 12, '#f4bcc17e')
+    if (battle.shieldActive) ring(ctx, player.x, player.y, 29, '#99e8ee', 2.5)
+    if (battle.parryActive) ring(ctx, player.x, player.y, 30, '#d5a4ff', 2.5)
+    if (battle.isAiming || reduced) rect(ctx, Math.round(player.x) - 1, Math.round(player.y) - 1, 2, 2, '#fff9ec')
+  }
+  for (const bullet of battle.bullets) if (bullet.hostile) projectile(ctx, bullet, reduced)
+  if (game.debug) debugBodies(ctx, battle)
+  ctx.restore()
+  if (!game.inBattle) return
+  combatHeader(ctx, game, battle, view)
+  enemyDirection(ctx, battle, camera, view, safe)
+  if (game.scene === 'field' && world) {
+    const portal = world.props.find(prop => prop.kind === 'portal')
+    if (portal) {
+      const point = project(portal, camera, view)
+      if (!inside(point, view)) {
+        const x = clamp(point.x, safe.x + 24, safe.x + safe.w - 24)
+        const y = clamp(point.y, safe.y + 59, safe.y + safe.h - 66)
+        diamond(ctx, x, y, 8, 9, '#254d55', mint)
+        text(ctx, '门', x, y, 9, mint, 'center')
+      }
+    }
+  }
+  const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
+  if (boss) combatBossBar(ctx, boss, center, safe.y)
+  if (player.hp > 0 && (battle.ammo <= 1 || effects.some(effect => effect.kind === 'dry'))) {
+    const point = project(player, camera, view)
+    text(ctx, `♪ ${battle.ammo}/${battle.maxAmmo}`, point.x, point.y - 27, 10, battle.ammo ? gold : threat, 'center', true)
+  }
+  if (game.debug) {
+    text(ctx, `帧 ${battle.tick} · ${game.touchPhase} · 弹体 ${battle.bullets.length}`, safe.x + 18, safe.y + 72, 11, '#76ffd2')
+    if (game.run) text(ctx, `种子 ${game.run.seed} · ${bounds.w}×${bounds.h}`, safe.x + 18, safe.y + 89, 11, '#76ffd2')
+  }
+  battleFooter(ctx, game, battle)
+}
+
+function titleArt(ctx: Context, now: number, reduced: boolean) {
+  const drift = reduced ? 0 : Math.sin(now / 650)
+  const headline = '鸽 谷'
+  line(ctx, 97, 133, 129, 133, '#c1cbbf88')
+  line(ctx, 231, 133, 263, 133, '#c1cbbf88')
+  text(ctx, 'PIGEON VALLEY', 180, 133, 12, mint, 'center', true)
+  text(ctx, headline, 180, 189, 60, '#172438', 'center', true)
+  text(ctx, headline, 180, 184, 60, ink, 'center', true)
+  diamond(ctx, 180, 220, 5, 3, lightTitle)
+  platform(ctx, { x: 112, y: 340, w: 136, h: 13 }, false)
+  ctx.globalAlpha = .6
+  feather(ctx, 108 + drift * 2, 287 + drift * 4, 13, '#f1e1b4')
+  feather(ctx, 254 - drift * 2, 256 + drift * 5, 8, '#f1e1b4')
+  ctx.globalAlpha = 1
+  drawBird(ctx, 188, 287 + drift * 3, 2.3, { pose: 'idle', frame: reduced ? 0 : Math.floor(now / 115), facing: 0 })
+  text(ctx, '风钟失声之后', 180, 357, 11, '#e2d9b5', 'center')
+}
+
+const lightTitle = '#d9d8b6'
+
+function header(ctx: Context, value: string, y: number, detail?: string) {
+  line(ctx, 60, y, 80, y, '#9aadba80')
+  line(ctx, 280, y, 300, y, '#9aadba80')
+  diamond(ctx, 54, y, 2, 3, mint)
+  diamond(ctx, 306, y, 2, 3, mint)
+  text(ctx, value, 180, y, 23, ink, 'center', true, 193)
+  if (detail) text(ctx, detail, 180, y + 29, 12, muted, 'center', false, 274)
+}
+
+function gearText(ctx: Context, value: string, x: number, y: number, maxWidth: number, color: string, lines = 3) {
+  ctx.font = '11px sans-serif'
+  const rows: string[] = []
+  let row = ''
+  for (const char of value) {
+    if (row && ctx.measureText(row + char).width > maxWidth) {
+      rows.push(row)
+      row = ''
+    }
+    row += char
+  }
+  if (row) rows.push(row)
+  rows.slice(0, lines).forEach((line, index) => {
+    const display = index === lines - 1 && rows.length > lines ? line.slice(0, -1) + '…' : line
+    text(ctx, display, x, y + index * 13, 11, color, 'left', false, maxWidth)
+  })
+}
+
+function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<typeof equipmentCard>, candidate = false,
+    changed?: readonly boolean[], selected = false) {
+  const accent = candidate ? gold : mint
+  const label = candidate ? '待替换' : '当前装备'
+  plate(ctx, x, y, w, h, selected ? '#2d434d' : '#233449', selected ? accent : stroke, 8)
+  if (selected) {
+    rect(ctx, x + 3, y + 15, 2, h - 30, accent)
+    sparkle(ctx, x + w - 12, y + 13, 4, accent)
+  }
+  diamond(ctx, x + 15, y + 15, 3, 4, accent)
+  text(ctx, `${label} · ${gear.family}`, x + 24, y + 15, 11, accent, 'left', false, w - 43)
+  text(ctx, gear.name, x + 12, y + 37, 18, gear.color, 'left', true, w - (gear.pattern ? 60 : 24))
+  const pattern = gear.pattern
+  if (pattern) {
+    const px = x + w - 48
+    const origin = px + (pattern.radial ? 18 : 6)
+    plate(ctx, px, y + 25, 36, 24, '#152435', '#526b7b', 3)
+    for (const [index, angle] of pattern.headings.entries()) {
+      const reach = pattern.radial ? 12 : pattern.sequential ? 24 - index * Math.min(5, 17 / pattern.headings.length) : 23
+      const tip = { x: origin + Math.cos(angle) * reach, y: y + 37 + Math.sin(angle) * (pattern.radial ? 8 : 14) }
+      if (!pattern.sequential) line(ctx, origin, y + 37, tip.x, tip.y, gear.color + '80')
+      diamond(ctx, tip.x, tip.y, 1.5, 2, gear.color)
+    }
+  }
+  line(ctx, x + 12, y + 52, x + w - 12, y + 52, '#6f82978c')
+  gear.attributes.forEach((value, index) => text(ctx, value, x + 12, y + 64 + index * 14, 11, accent, 'left', false, w - 24))
+  const detailY = y + 64 + gear.attributes.length * 14
+  gearText(ctx, gear.detail, x + 12, detailY, w - 24, ink, gear.attributes.length ? 2 : 4)
+  gear.affixes.forEach((value, index) => {
+    const row = y + h - 25 + index * 15
+    const color = changed?.[index] ? candidate ? gained : threat : gold
+    if (changed?.[index]) text(ctx, candidate ? '+' : '−', x + 15, row, 12, color, 'center', true)
+    else diamond(ctx, x + 15, row, 2, 3, color)
+    text(ctx, value, x + 23, row, 11, color, 'left', false, w - 34)
+    if (changed?.[index] && !candidate) line(ctx, x + 23, row, x + 23 + Math.min(w - 34, ctx.measureText(value).width), row, color)
+  })
+}
+
+function lootIcon(ctx: Context, slot: Offer['slot'], x: number, y: number, color: string) {
+  plate(ctx, x - 11, y - 11, 22, 22, '#101c2f', undefined, 3)
+  if (slot === 'tap') {
+    path(ctx, [x - 7, y - 2, x + 1, y - 2, x + 1, y - 5, x + 8, y, x + 1, y + 5, x + 1, y + 2, x - 7, y + 2], color)
+  } else if (slot === 'charge') {
+    ring(ctx, x, y, 7, color)
+    diamond(ctx, x, y, 3, 5, color)
+  } else if (slot === 'accessory') {
+    ring(ctx, x, y - 4, 3, color)
+    diamond(ctx, x, y + 3, 5, 5, color)
+  } else {
+    line(ctx, x - 5, y + 6, x + 5, y - 6, color, 2)
+    line(ctx, x - 5, y - 6, x + 5, y + 6, color, 2)
+  }
+}
+
+function roomLootStrip(ctx: Context, game: Game) {
+  const { x, y, w, h } = lootStrip
+  rect(ctx, x, y, w, h, '#101d3066')
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x, y, w, h)
+  ctx.clip()
+  for (const tile of game.lootTiles) {
+    const { selected, pressed } = tile
+    const left = tile.bounds.x
+    const top = y + Number(pressed)
+    plate(ctx, left, top, tile.bounds.w, h - 1, selected ? '#3a4349' : '#22364c', selected ? gold : stroke)
+    if (tile.kind === 'heal') {
+      potionIcon(ctx, left + 17, top + 15)
+      text(ctx, '血瓶', left + 33, top + 18, 12, threat, 'left', true)
+      text(ctx, `恢复 ${tile.amount} 生命`, left + 7, top + 40, 10, ink)
+      continue
+    }
+    const { offer } = tile
+    const gear = equipment(offer.slot, offer.id)!
+    lootIcon(ctx, offer.slot, left + 17, top + 15, gear.color)
+    text(ctx, slotLabels[offer.slot], left + 33, top + 10, 9, muted, 'left', false, 47)
+    text(ctx, gear.name, left + 33, top + 23, 12, gear.color, 'left', true, 47)
+    if (tile.unread) {
+      plate(ctx, left + 73, top + 2, 11, 13, gold, undefined, 2)
+      text(ctx, '!', left + 78.5, top + 8, 10, '#253248', 'center', true, 8)
+    }
+    const badges = offer.affixes ?? []
+    if (!badges.length) text(ctx, '无词条', left + 7, top + 40, 10, muted)
+    badges.forEach((id, index) => {
+      const affix = affixById(id)!
+      const badgeX = left + 5 + index * 39
+      const tint = affix.element ? elementArt[affix.element.element].color : mint
+      rect(ctx, badgeX, top + 33, 37, 14, tint + '24')
+      text(ctx, affix.badge, badgeX + 18.5, top + 40, 10, tint, 'center', true, 33)
+    })
+  }
+  ctx.restore()
+  if (!game.lootCount) text(ctx, '本房已无掉落', x + w / 2, y + h / 2, 12, muted, 'center')
+  const max = game.lootMaxScroll
+  if (max > 0) {
+    const thumb = Math.max(20, w * w / (w + max))
+    rect(ctx, x, y + h + 4, w, 3, '#34495d')
+    rect(ctx, x + (w - thumb) * game.lootScroll / max, y + h + 4, thumb, 3, mint)
+  }
+}
+
+type Attributes = ReturnType<typeof loadoutAttributes>
+
+const attributeColors = ['#dee9eb', '#ffb082', '#d9c4ff', '#a6e0e3']
+
+function instrumentEmblem(ctx: Context, gear: ReturnType<typeof equipmentCard>) {
+  const { x, y, w, h } = gearCards.incoming
+  const cx = x + w / 2, cy = y + h / 2
+  plate(ctx, x, y, w, h, '#162638', '#3d576d', 8)
+  ring(ctx, cx, cy, 51, '#607f9550')
+  ring(ctx, cx, cy, 40, '#7190a040')
+  sparkle(ctx, cx - 43, cy - 38, 5, '#86acba')
+  sparkle(ctx, cx + 48, cy + 25, 6, gold)
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) feather(ctx, cx + side * (40 + i * 7), cy + 30 - i * 8, 8, '#6887967f')
+  }
+  if (gear.family === '弦乐') {
+    path(ctx, [cx - 27, cy - 24, cx - 15, cy - 23, cx + 28, cy + 23, cx + 16, cy + 23,
+      cx - 19, cy + 28, cx - 25, cy + 19], '#426078', gear.color)
+    for (let i = 0; i < 5; i++) line(ctx, cx - 19 + i * 7, cy - 15 + i * 8, cx - 19 + i * 7, cy + 24, gear.color + '99')
+  } else if (gear.family === '管乐') {
+    for (let i = 0; i < 4; i++) {
+      const px = cx - 24 + i * 13
+      plate(ctx, px, cy - 24 + i * 6, 9, 48 - i * 5, '#416279', gear.color, 3)
+      rect(ctx, px + 2, cy + 3, 5, 2, gear.color + 'aa')
+    }
+  } else {
+    ring(ctx, cx, cy - 14, 11, gear.color)
+    diamond(ctx, cx, cy + 11, 16, 22, '#426078', gear.color)
+    sparkle(ctx, cx, cy + 11, 11, gear.color)
+  }
+}
+
+function attributePanel(ctx: Context, before: Attributes, after: Attributes | undefined, charge: boolean) {
+  const x = 31, right = 156
+  plate(ctx, 20, 174, 146, 336, '#1b2b40', '#59728a', 8)
+  text(ctx, '角色总属性', x, 190, 13, ink, 'left', true)
+  text(ctx, charge ? '蓄射' : '点射', right, 190, 10, muted, 'right')
+  let y = 213
+  before.groups.forEach((group, groupIndex) => {
+    line(ctx, x, y - 10, right, y - 10, '#6f8b9b55')
+    const color = attributeColors[groupIndex]
+    group.forEach(({ label, value, score }, index) => {
+      const next = after?.groups[groupIndex][index]
+      text(ctx, label, x, y, 11, color, 'left', false, 67)
+      const labelWidth = ctx.measureText(label).width
+      const changed = next && next.value !== value
+      text(ctx, changed ? `${value} → ${next.value}` : value, right, y, 12,
+        changed && next.score > score ? gained : changed && next.score < score ? threat : color,
+        'right', true, right - x - labelWidth - 5)
+      y += 16
+    })
+    y += 4
+  })
+  const effects = before.effects.map(label => ({ label, lost: after !== undefined && !after.effects.includes(label) }))
+  const added = after?.effects.filter(label => !before.effects.includes(label)) ?? []
+  if (!effects.length && !added.length) return
+  line(ctx, x, y - 9, right, y - 9, '#6f8b9b55')
+  text(ctx, '特殊效果', x, y + 2, 11, gold, 'left', true)
+  const tags = [...effects.map(({ label, lost }) => ({ label, lost, color: lost ? threat : ink })),
+    ...added.map(label => ({ label: `+ ${label}`, lost: false, color: gained }))]
+  let font = 11
+  let lines: typeof tags[]
+  for (;;) {
+    ctx.font = `${font}px sans-serif`
+    lines = [[]]
+    let used = 0
+    for (const tag of tags) {
+      const width = Math.min(right - x, ctx.measureText(tag.label).width)
+      if (used + width > right - x) { lines.push([]); used = 0 }
+      lines[lines.length - 1].push(tag)
+      used += width + 7
+    }
+    if (y + 17 + (lines.length - 1) * (font + 2) <= 499 || font === 9) break
+    font--
+  }
+  y += 17
+  for (const row of lines) {
+    let left = x
+    for (const { label, lost, color } of row) {
+      text(ctx, label, left, y, font, color, 'left', false, right - left)
+      const width = Math.min(right - left, ctx.measureText(label).width)
+      if (lost) line(ctx, left, y, left + width, y, color)
+      left += width + 7
+    }
+    y += font + 2
+  }
+}
+
+function equipmentPage(ctx: Context, game: Game) {
+  const loot = game.scene === 'reward'
+  const decision = game.scene === 'gearDecision'
+  plate(ctx, 11, 10, 338, loot ? 625 : 510, surface, '#668399', 10)
+  text(ctx, decision ? '附近装备' : '角色装备', 23, 40, 23, ink, 'left', true)
+  line(ctx, 121, 41, decision ? 327 : 162, 41, '#728b9c66')
+  sparkle(ctx, decision ? 331 : 166, 41, 4, gold)
+  plate(ctx, 20, 67, 320, 44, '#223850', '#4b6880', 8)
+  for (let i = 0; i < 3; i++) line(ctx, 188, 79 + i * 7, 328, 79 + i * 7, '#77969b29')
+  sparkle(ctx, 295, 79, 4, '#89b5c499')
+  sparkle(ctx, 312, 92, 3, '#e2bd7aaa')
+  circle(ctx, 51, 89, 17, '#345269')
+  drawBird(ctx, 54, 102, .91, { pose: 'idle', facing: 0, frame: 0 })
+  text(ctx, '阿翎', 85, 80, 16, ink, 'left', true)
+  const hp = game.battle?.player.hp ?? game.run?.hp ?? game.maxHp
+  for (let i = 0; i < game.maxHp; i++) heart(ctx, 90 + i * 13, 97, hp > i)
+  if (loot) text(ctx, game.viewingFieldLoot ? '本房掉落' : '战利品对比', 325, 90, 12, gold, 'right', true)
+
+  const loadout = game.equipmentLoadout
+  const comparison = decision || game.comparesEquipment ? game.rewardPreview : undefined
+  const compareStats = comparison && (!decision || game.gearChoice === 'incoming')
+  const potion = game.potionPreview
+  if (decision) {
+    const instruction = game.gearChoice === 'current' ? '再点上方装备，确认保留' : game.gearChoice === 'incoming' ?
+      '再点下方装备，确认替换' : '点选装备后，再点同一个框确认'
+    plate(ctx, 20, 119, 320, 45, '#203449', stroke, 8)
+    text(ctx, instruction, 180, 141, 13, game.gearChoice ? gold : ink, 'center', true)
+  }
+  const current = comparison?.current ?? equipmentCard(loadout, game.equipmentSlot)
+  equipmentItem(ctx, gearCards.current, current, false,
+    compareStats ? comparison.affixChanges.lost : undefined, game.gearChoice === 'current')
+  if (comparison) {
+    equipmentItem(ctx, gearCards.incoming, comparison.incoming, true,
+      compareStats ? comparison.affixChanges.gained : undefined, !decision || game.gearChoice === 'incoming')
+  } else if (potion) {
+    const { x, y, w, h } = gearCards.incoming
+    plate(ctx, x, y, w, h, '#27374a', gold, 8)
+    potionIcon(ctx, x + 24, y + 29)
+    text(ctx, '血瓶', x + 44, y + 30, 18, threat, 'left', true)
+    const restored = Math.min(game.maxHp, hp + potion.amount)
+    text(ctx, hp === restored ? '生命已满' : `生命 ${hp} → ${restored}`, x + 16, y + 66, 14, hp === restored ? muted : gained)
+    if (hp === restored) text(ctx, '血瓶留在原地', x + 16, y + 88, 11, muted)
+  } else if (loot) {
+    const { x, y, w, h } = gearCards.incoming
+    plate(ctx, x, y, w, h, '#182839', '#456176', 8)
+    sparkle(ctx, x + w / 2, y + 58, 13, '#628799')
+    text(ctx, game.lootCount ? '点选下方掉落查看' : '本房已无掉落', x + w / 2, y + 94, 12, muted, 'center')
+  } else instrumentEmblem(ctx, current)
+  attributePanel(ctx, loadoutAttributes(loadout, game.equipmentSlot),
+    compareStats ? loadoutAttributes(comparison.replacement, game.equipmentSlot) : undefined,
+    game.equipmentSlot === 'charge')
+  if (loot) roomLootStrip(ctx, game)
+  if (game.viewingFieldLoot && comparison) text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
+}
+
+function overlay(ctx: Context, game: Game, view: Rect) {
+  rect(ctx, view.x, view.y, view.w, view.h, '#101a2bd9')
+  const run = game.run
+  if (game.error) {
+    plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
+    header(ctx, game.error, 284, '检查本地存储后重试。')
+  } else if (game.scene === 'equipment' || game.scene === 'reward' || game.scene === 'gearDecision') {
+    equipmentPage(ctx, game)
+  } else if (game.scene === 'route') {
+    plate(ctx, 25, 323, 310, 307, surface, stroke, 8)
+    header(ctx, '选择下一间房', 358)
+    text(ctx, '生命 ' + (game.battle?.player.hp ?? run?.hp) + ' / ' + game.maxHp, 120, 390, 13, mint, 'center')
+    diamond(ctx, 190, 392, 3, 4, gold)
+    text(ctx, '羽币 ' + game.purse, 200, 390, 13, gold)
+    if (game.energy !== undefined) {
+      const short = game.energy < game.portalCost
+      text(ctx, short ? '能量不足 · 消耗 1 生命，下一房的门暂时封闭' :
+        `${game.battle?.result === 'clear' ? '' : '未回收物品将留在本房 · '}传送消耗 ${game.portalCost} 能量`,
+        180, 414, 11, short ? threat : muted, 'center', false, 290)
+    }
+  } else if (game.scene === 'shop') {
+    plate(ctx, 25, 199, 310, 369, surface, stroke, 8)
+    header(ctx, '行旅商店', 239, `羽币 ${game.purse}　·　门能 ${game.energy}`)
+    if (game.notice) text(ctx, game.notice, 180, 291, 11, mint, 'center')
+  } else if (game.scene === 'story') {
+    plate(ctx, 25, 207, 310, 304, surface, stroke, 8)
+    header(ctx, '谷中记事', 253)
+    game.storyLines.forEach((line, i) => text(ctx, line, 180, 300 + i * 33, 13, i === 0 ? gold : ink, 'center', false, 278))
+  } else if (game.scene === 'ending') {
+    plate(ctx, 25, 193, 310, 342, surface, stroke, 8)
+    const won = game.ending?.result === 'win'
+    const full = won && game.ending?.campaign !== 'prototype'
+    header(ctx, full ? '归音' : won ? '风门之外' : '挑战结束', 240,
+      full ? '阿翎敲响风钟。候鸟循着声音翻过山脊。' : won ? '钟声渐远，通往谷底的风门敞开了。' : '回到风门，开始下一次挑战。')
+    if (game.ending) {
+      text(ctx, '种子 ' + game.ending.seed + '　·　回声 +' + game.ending.feathers, 180, 308, 12, muted, 'center')
+      const depth = '到达第 ' + (game.ending.depth + 1) + ' 间'
+      text(ctx, game.ending.challenge ? '单生命挑战　·　' + depth : depth, 180, 330, 12, mint, 'center')
+    }
+    feather(ctx, 173, 354, 9, won ? gold : muted)
+  } else if (game.scene === 'settings') {
+    plate(ctx, 25, 128, 310, 503, surface, stroke, 8)
+    const { wins, losses, bestDepth } = game.journal.data.profile
+    header(ctx, '设置与战绩', 176, '通过 ' + wins + ' 局　·　失利 ' + losses + ' 局')
+    text(ctx, bestDepth ? '最远到达第 ' + bestDepth + ' 间' : '本地暂无挑战记录', 180, 231, 12, mint, 'center')
+  } else if (game.scene === 'practice') {
+    plate(ctx, 25, 140, 310, 482, surface, stroke, 8)
+    header(ctx, '首领训练', 184, game.practiceStatus)
+    const { feathers, bosses, wins } = game.journal.data.profile
+    text(ctx, '回声 ' + feathers, 180, 243, 14, gold, 'center')
+    if (!bosses.length && !wins) text(ctx, '在挑战中遇见首领后开放对应训练。', 180, 267, 12, muted, 'center')
+  } else {
+    plate(ctx, 25, 234, 310, 314, surface, stroke, 8)
+    const paused = game.scene === 'paused'
+    header(ctx, paused ? '暂停' : '练习完成', 276, paused ? game.battle?.room.name : '可以前往风门挑战。')
+  }
+}
+
+function controls(ctx: Context, game: Game) {
+  const buttons = game.buttons()
+  const active = game.scene === 'route' && !game.error ? game.routePreview : []
+  buttons.forEach((button, i) => {
+    if (!button.card) buttonArt(ctx, button, game.pressedButton === button.title, active[i], game.confirmProgress)
+  })
+}
+
+function interactionIcon(ctx: Context, target: Button['target'], x: number, y: number) {
+  if (target === 'heal') { potionIcon(ctx, x, y); return }
+  if (target === 'chest') {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(.57, .57)
+    chest(ctx, 0, 1, false)
+    ctx.restore()
+    return
+  }
+  if (target === 'portal') {
+    plate(ctx, x - 7, y - 9, 14, 17, '#264153', mint, 4)
+    diamond(ctx, x, y - 1, 3, 5, mint)
+  } else if (target === 'shop') {
+    plate(ctx, x - 8, y - 3, 16, 11, '#584554', gold, 2)
+    rect(ctx, x - 9, y - 7, 18, 4, gold)
+  } else if (target === 'echo') {
+    plate(ctx, x - 6, y - 9, 12, 17, '#344b5d', mint, 2)
+    line(ctx, x - 2, y - 3, x + 2, y - 3, ink)
+    line(ctx, x - 2, y + 1, x + 2, y + 1, ink)
+  } else sparkle(ctx, x, y, 8, gold)
+}
+
+function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game['routePreview'][number], progress = 0) {
+  const { x, y: top, w, h } = button.bounds
+  const y = top + (pressed ? 2 : 0)
+  const { title, detail, primary } = button
+  const compact = w < 80
+  if (route) {
+    const riskColor = route.risk === 'risky' ? threat : route.risk === 'safe' ? mint : gold
+    plate(ctx, x, y + 3, w, h, '#0a1425', undefined, 7)
+    plate(ctx, x, y, w, h, '#24364b', stroke, 7)
+    rect(ctx, x + 4, y + 9, 3, h - 18, riskColor)
+    text(ctx, title, x + 17, y + 17, 17, ink, 'left', true, w - 88)
+    text(ctx, route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通', x + w - 14, y + 16, 10, riskColor, 'right', true)
+    text(ctx, route.detail, x + 17, y + 35, 11, muted, 'left', false, w - 31)
+    if (route.reward) text(ctx, route.reward, x + 17, y + 51, 11, gold, 'left', false, w - 31)
+    return
+  }
+  if (button.icon === 'pause') {
+    const cx = x + w / 2, cy = y + h / 2 - 1
+    circle(ctx, cx, cy, 13.4, '#0d192bb3')
+    ring(ctx, cx, cy, 12.7, '#a5c3c278')
+    ring(ctx, cx, cy, 10.7, '#8198a942')
+    rect(ctx, cx - 4.2, cy - 5, 2.2, 10, ink)
+    rect(ctx, cx + 2.2, cy - 5, 2.2, 10, ink)
+    return
+  }
+  if (button.icon === 'loot') {
+    const cx = x + w / 2
+    const cy = y + 21
+    path(ctx, [cx, cy - 18, cx + 19, cy - 6, cx + 19, cy + 10, cx, cy + 19, cx - 19, cy + 10, cx - 19, cy - 6],
+      '#111e30c7', '#c8a577b3')
+    path(ctx, [cx, cy - 14, cx + 15, cy - 5, cx + 15, cy + 8, cx, cy + 15, cx - 15, cy + 8, cx - 15, cy - 5],
+      '#203347a6', '#79949c91')
+    ctx.save()
+    ctx.translate(cx, cy + 4)
+    ctx.scale(.83, .83)
+    chest(ctx, 0, 0, true)
+    ctx.restore()
+    return
+  }
+  if (button.hold) {
+    if (!button.target) return
+    ctx.font = 'bold 13px sans-serif'
+    const labelWidth = Math.min(w - 45, ctx.measureText(title).width)
+    const left = x + (w - labelWidth - 28) / 2
+    interactionIcon(ctx, button.target, left + 9, y + 26)
+    text(ctx, title, left + 25, y + 27, 13, '#112033', 'left', true, labelWidth)
+    text(ctx, title, left + 25, y + 26, 13, ink, 'left', true, labelWidth)
+    if (progress > 0) {
+      rect(ctx, x, top, w * progress, 2, mint)
+      sparkle(ctx, x + w * progress, top + .5, 3.2, '#e1f8d9')
+    }
+    return
+  }
+  plate(ctx, x, y + 3, w, h, '#0a1425', undefined, 6)
+  plate(ctx, x, y, w, h, primary ? '#ced9a6' : '#26394e', primary ? '#e7dfb7' : '#587184', 6)
+  if (!compact) {
+    line(ctx, x + w - 33, y + 10, x + w - 15, y + 10, primary ? '#98aa7d' : '#7291997d')
+    diamond(ctx, x + w - 12, y + 10, 2, 3, primary ? '#597860' : '#a4c2bb')
+  }
+  text(ctx, title, x + w / 2, y + (detail ? h * .38 : h / 2), compact ? 14 : 16, primary ? '#273549' : ink, 'center', true, w - 12)
+  if (detail) text(ctx, detail, x + w / 2, y + h * .78, 11, primary ? '#36495b' : muted, 'center', false, w - 16)
 }
 
 export class Renderer {
@@ -294,9 +1321,21 @@ export class Renderer {
   private ratio = 1
   private width = 1
   private height = 1
-  constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context) {}
+  private viewport: CombatViewport = { screen: COMBAT_VIEW, safe: COMBAT_VIEW }
+  private effects: Effect[] = []
+  private camera: Point = { x: 0, y: 0 }
+  private animation: PlayerAnimation = { since: 0 }
+  private previousBattle?: Battle
+  private renderedTick = -1
+  private readonly backdrops = new Map<Backdrop, Layer>()
+  private readonly artwork = new Map<'valley' | 'hollow', Artwork>()
+  private readonly requestedArt = new Set<'valley' | 'hollow'>()
+  private terrain?: { room: Battle['room']; layer: Layer }
 
-  resize({ width, height, ratio, safe }: Viewport) {
+  constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
+      private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {}
+
+  resize({ width, height, ratio, safe, hudTop }: Viewport) {
     this.width = width
     this.height = height
     this.ratio = Math.min(3, Math.max(1, ratio))
@@ -308,35 +1347,143 @@ export class Renderer {
     this.top = area.top + (h - HEIGHT * this.scale) / 2
     this.canvas.width = Math.round(width * this.ratio)
     this.canvas.height = Math.round(height * this.ratio)
+    this.terrain = undefined
+    const top = clamp(hudTop ?? area.top, area.top, Math.max(area.top, area.bottom - 1))
+    this.viewport = {
+      screen: { ...this.point(0, 0), w: width / this.scale, h: height / this.scale },
+      safe: { ...this.point(area.left, top), w: w / this.scale, h: Math.max(1, area.bottom - top) / this.scale },
+    }
+    return this.viewport
   }
 
   point(x: number, y: number): Point { return { x: (x - this.left) / this.scale, y: (y - this.top) / this.scale } }
 
   draw(game: Game) {
     const ctx = this.ctx
+    const now = Date.now()
     const scale = this.ratio * this.scale
-    ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0)
-    rect(ctx, 0, 0, this.width, this.height, shadow)
-    ctx.save()
-    ctx.setTransform(scale, 0, 0, scale, this.ratio * this.left, this.ratio * this.top)
+    const view = this.viewport.screen
+    const room = game.battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
+    const key = room?.region === 'hollow' ? 'hollow' : room ? 'valley' : 'title'
+    const cover = Math.max(this.width / WIDTH, this.height / HEIGHT)
+    ctx.setTransform(this.ratio * cover, 0, 0, this.ratio * cover,
+      this.ratio * (this.width - WIDTH * cover) / 2, this.ratio * (this.height - HEIGHT * cover) / 2)
     ctx.imageSmoothingEnabled = false
-    ctx.beginPath()
-    ctx.rect(0, 0, WIDTH, HEIGHT)
-    ctx.clip()
-    const title = !game.battle
-    background(ctx, title, game.battle?.room.region === 'hollow')
-    if (title) {
-      text(ctx, 'P I G E O N   V A L L E Y', 180, 127, 12, teal, 'center')
-      text(ctx, '鸽谷', 180, 175, 63, '#112633', 'center', true)
-      text(ctx, '鸽谷', 180, 171, 63, ink, 'center', true)
-      playerSprite(ctx, 180, 289, 5)
-      platform(ctx, { x: 144, y: 329, w: 72, h: 11 })
-    } else {
-      renderBattle(ctx, game)
+    this.backdrop(key)
+    ctx.setTransform(scale, 0, 0, scale, this.ratio * this.left, this.ratio * this.top)
+    if (game.battle) this.follow(game.battle, game.battle !== this.previousBattle)
+    this.updateEffects(game.battle, now)
+    if (game.battle) combat(ctx, game, game.battle, this.camera, view, this.animation, this.effects, now,
+      key === 'hollow', this.roomTerrain(game.battle, key === 'hollow'))
+    else if (game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice') titleArt(ctx, now, game.settings.reducedMotion)
+    if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result) overlay(ctx, game, view)
+    controls(ctx, game)
+    const transition = game.settings.reducedMotion ? 0 : game.transition
+    if (transition) {
+      ctx.globalAlpha = transition * .42
+      rect(ctx, view.x, view.y, view.w, view.h, navy)
+      ctx.globalAlpha = 1
     }
-    if (game.error || (game.scene !== 'title' && !game.inBattle) || game.battle?.result) overlay(ctx, game)
-    renderButtons(ctx, game)
-    if (game.journal.recovered && game.scene === 'title' && !game.error) text(ctx, '已检查本地存档并恢复可读取的记录', 180, 581, 12, muted, 'center')
-    ctx.restore()
+    if (game.journal.recovered && game.scene === 'title' && !game.error) {
+      text(ctx, '已恢复本地记录', 180, 625, 11, muted, 'center')
+    }
+  }
+
+  private backdrop(key: Backdrop) {
+    const region = key === 'hollow' ? 'hollow' : 'valley'
+    if (this.loadArt && !this.requestedArt.has(region)) {
+      this.requestedArt.add(region)
+      this.loadArt(region === 'valley' ? 'art/wind-valley.jpg' : 'art/star-kiln.jpg', art => {
+        if (art.width > 0 && art.height > 0) this.artwork.set(region, art)
+      })
+    }
+    const art = this.artwork.get(region)
+    if (art) {
+      const scale = Math.max(WIDTH / art.width, HEIGHT / art.height)
+      const w = art.width * scale, h = art.height * scale
+      const ctx = this.ctx
+      ctx.save()
+      ctx.imageSmoothingEnabled = true
+      ctx.drawImage(art.image, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
+      if (key === 'title') rect(ctx, 0, 0, WIDTH, HEIGHT, '#0c17294f')
+      ctx.restore()
+      return
+    }
+    let layer = this.backdrops.get(key)
+    if (!layer && this.makeLayer) {
+      const created = this.makeLayer()
+      created.width = WIDTH
+      created.height = HEIGHT
+      const ctx = created.getContext('2d')
+      if (ctx) {
+        scenery(ctx, key)
+        this.backdrops.set(key, created)
+        layer = created
+      }
+    }
+    if (layer) this.ctx.drawImage(layer as unknown as CanvasImageSource, 0, 0)
+    else scenery(this.ctx, key)
+  }
+
+  private roomTerrain(battle: Battle, hollow: boolean): Layer | undefined {
+    if (this.terrain?.room === battle.room) return this.terrain.layer
+    const layer = this.makeLayer?.()
+    if (!layer) return
+    const { x, y, w, h } = battle.bounds
+    const resolution = clamp(this.ratio * this.scale * COMBAT_ZOOM, 1, 2)
+    layer.width = Math.ceil(w * resolution)
+    layer.height = Math.ceil((h + 14) * resolution)
+    const ctx = layer.getContext('2d')
+    if (!ctx) return
+    const sx = layer.width / w, sy = layer.height / (h + 14)
+    ctx.setTransform(sx, 0, 0, sy, -x * sx, -y * sy)
+    terrainArt(ctx, battle, hollow)
+    this.terrain = { room: battle.room, layer }
+    return layer
+  }
+
+  private follow(battle: Battle, reset: boolean) {
+    const { player, bounds } = battle
+    const { screen, safe } = this.viewport
+    const w = screen.w / COMBAT_ZOOM, h = screen.h / COMBAT_ZOOM
+    const cameraAxis = (origin: number, length: number, span: number, focus: number, previous: number,
+      bias: number, leading: number, trailing: number) => {
+      const first = origin - leading / COMBAT_ZOOM
+      const last = origin + length + trailing / COMBAT_ZOOM - span
+      if (first >= last) return origin + length * bias - span * bias
+      const desired = reset ? focus - span * bias : clamp(previous, focus - span * .72, focus - span * .28)
+      return clamp(desired, first, last)
+    }
+    this.camera.x = cameraAxis(bounds.x, bounds.w, w, player.x, this.camera.x, .5,
+      safe.x - screen.x + 16, screen.x + screen.w - safe.x - safe.w + 16)
+    this.camera.y = cameraAxis(bounds.y, bounds.h, h, player.y, this.camera.y, .63,
+      safe.y - screen.y + 49, screen.y + screen.h - safe.y - safe.h + 69)
+  }
+
+  private updateEffects(battle: Battle | undefined, now: number) {
+    if (battle !== this.previousBattle) {
+      this.previousBattle = battle
+      this.renderedTick = -1
+      this.animation.pose = undefined
+      this.effects.length = 0
+    }
+    this.effects = this.effects.filter(effect => now - effect.began < effect.duration)
+    if (!battle || battle.tick <= this.renderedTick) return
+    for (const event of battle.visuals) {
+      if (event.tick <= this.renderedTick || event.kind === 'windup') continue
+      if (event.amount) {
+        const recent = this.effects.find(effect => effect.kind === 'hit' && effect.subject === event.subject &&
+          effect.amount && now - effect.began < 115)
+        if (recent) {
+          recent.amount! += event.amount
+          recent.color = event.color
+          continue
+        }
+      }
+      const duration = event.amount ? 560 : event.kind === 'fire' ? 160 : event.kind === 'clear' || event.kind === 'phase' ? 420 : 210
+      this.effects.push({ ...event, began: now, duration })
+    }
+    if (this.effects.length > 24) this.effects.splice(0, this.effects.length - 24)
+    this.renderedTick = battle.tick
   }
 }
