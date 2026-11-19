@@ -1,6 +1,7 @@
 import { CHARGE_STAGES, FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
 import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, solidTerrain, STARTER_LOADOUT,
   type AttackKind, type Instrument, type Loadout, type Room, type Shot } from './content.ts'
+import { scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
@@ -32,6 +33,7 @@ interface Telegraph {
   endsAt: number
   directions: readonly number[]
   trails: readonly Point[][]
+  notes?: readonly (ScheduledEnemyNote & { trail: readonly Point[] })[]
 }
 
 interface Target extends Point {
@@ -46,7 +48,7 @@ interface Target extends Point {
   attackIndex: number
   attackAt: number
   telegraph?: Telegraph
-  firePlan?: { telegraph: Telegraph; note: number }
+  firePlan?: { telegraph: Telegraph; notes: readonly ScheduledEnemyNote[]; next: number }
   elements?: Partial<Record<Element, number>>
   poisonAt?: number
   waypoint?: Point
@@ -682,14 +684,28 @@ export class Battle {
   private updateEnemyAttack(target: Target): boolean {
     const attacks = target.data.phases[target.phase - 1].attacks
     const { kind, shot, windup, offset } = attacks[target.attackIndex]
+    const extendedWarning = kind === 'sweep' || kind === 'rails'
     if (!target.firePlan && this.tick >= target.attackAt - windup) {
       const angle = (kind === 'cross' ? 0 : angleTo(target, this.player)) + offset
-      const directions = shotHeadings(angle, shot)
+      const origin = { x: target.x, y: target.y }
+      const notes = scheduleEnemyNotes(kind, shot, offset, origin, this.player, this.bounds,
+        point => !this.bulletWalls[4].some(wall => inside(point, wall)))
+      const railTrails = kind === 'rails' ? new Map<Point, Point[]>() : undefined
+      const previews = notes.map(note => {
+        let trail: Point[]
+        if (railTrails) {
+          trail = railTrails.get(note.origin) ?? this.previewRail(note.origin, note.heading, shot)
+          railTrails.set(note.origin, trail)
+        } else {
+          trail = this.previewNote(note.origin, note.heading, shot, target.data.behavior === 'boss' ? 32 : 26)
+        }
+        return { ...note, trail }
+      })
       const telegraph = {
-        kind, startedAt: this.tick, endsAt: target.attackAt, directions,
-        trails: directions.map(heading => this.previewNote(target, heading, shot)),
+        kind, startedAt: this.tick, endsAt: target.attackAt, directions: notes.map(note => note.heading),
+        trails: previews.map(note => note.trail), ...(extendedWarning ? { notes: previews } : {}),
       }
-      target.firePlan = { telegraph, note: 0 }
+      target.firePlan = { telegraph, notes, next: 0 }
       target.telegraph = telegraph
       this.show('windup', target, { direction: angle, hostile: true })
       this.sounds.push('warning')
@@ -697,28 +713,42 @@ export class Battle {
     const plan = target.firePlan
     if (!plan) return false
     if (this.tick < plan.telegraph.endsAt) return true
-    target.telegraph = undefined
-    while (plan.note < shot.count && this.tick >= plan.telegraph.endsAt + plan.note * shot.gap) {
-      const angle = plan.telegraph.directions[plan.note++]
-      if (plan.note === 1 || shot.gap > 0) {
-        this.show('fire', target, { direction: angle, hostile: true, color: '#ff927f' })
+    while (plan.next < plan.notes.length && this.tick >= plan.telegraph.endsAt + plan.notes[plan.next].delay) {
+      const { origin, heading, wave } = plan.notes[plan.next++]
+      if (wave === 1 && plan.notes[plan.next - 2]?.wave === 0) this.sounds.push('warning')
+      if (plan.next === 1 || shot.gap > 0 || extendedWarning) {
+        this.show('fire', origin, { direction: heading, hostile: true, color: '#ff927f' })
       }
-      this.spawnBullet(target, angle, shot, true, false, '#ff927f', kind)
+      this.spawnBullet(origin, heading, shot, true, false, '#ff927f', kind)
     }
-    if (plan.note < shot.count) return true
+    if (plan.next < plan.notes.length) {
+      if (!extendedWarning) target.telegraph = undefined
+      return true
+    }
+    target.telegraph = undefined
     target.attackIndex = (target.attackIndex + 1) % attacks.length
     target.attackAt = this.tick + attacks[target.attackIndex].cycle + (this.affected(target, 'ice') ? elementRules.iceDelay : 0)
     target.firePlan = undefined
     return false
   }
 
-  private previewNote(origin: Target, angle: number, shot: Shot): Point[] {
+  private previewRail(origin: Point, angle: number, shot: Shot): Point[] {
+    const heading = direction(angle)
+    const reach = shot.speed * (shot.life ?? 165) * DT
+    const end = { x: origin.x + heading.x * reach, y: origin.y + heading.y * reach }
+    const { x, y, w, h } = this.bounds
+    const exitX = heading.x === 0 ? Infinity : ((heading.x > 0 ? x + w : x) - origin.x) / (end.x - origin.x)
+    const exitY = ((heading.y > 0 ? y + h : y) - origin.y) / (end.y - origin.y)
+    const at = Math.min(1, exitX, exitY, this.bulletObstruction(origin, end, 4))
+    return [origin, { x: origin.x + (end.x - origin.x) * at, y: origin.y + (end.y - origin.y) * at }]
+  }
+
+  private previewNote(origin: Point, angle: number, shot: Shot, maxFrames: number): Point[] {
     const heading = direction(angle)
     const velocity = { vx: heading.x * shot.speed, vy: heading.y * shot.speed }
-    const span = Math.min(origin.data.behavior === 'boss' ? 32 : 26, (shot.life ?? Infinity) - 1)
-    const start = { x: origin.x, y: origin.y }
-    const trails = [start]
-    let previous = start
+    const span = Math.min(maxFrames, (shot.life ?? Infinity) - 1)
+    const trails = [origin]
+    let previous = origin
     for (let frame = 1; frame <= span; frame++) {
       turnNote(velocity, shot.curve)
       const next = { x: previous.x + velocity.vx * DT, y: previous.y + velocity.vy * DT }

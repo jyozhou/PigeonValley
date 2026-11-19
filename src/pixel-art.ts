@@ -99,6 +99,13 @@ const coat = sheet([
   '.xTTTttTktkbx',
   '...xxxxkkxxx',
 ])
+const collar = sheet([
+  '.xx.....xx',
+  'xWFx...xFWx',
+  '.xWWxgxWFx',
+  '..xFgwgFx',
+  '....xUx',
+])
 const sashTrail = sheet([
   '........xxxx',
   '......xxsTtx',
@@ -226,11 +233,11 @@ const strings = sheet([
   '........xx',
   '.......xYgx',
   '......xyYxWx',
-  '...xxxgYxFWx',
-  '..xyYgyyWFWx',
-  '.xYygdyFWWUx',
-  'xyyydYFFWUx',
-  'xYcyYFWWUx',
+  '...xxxgYxdWx',
+  '..xyYgygyFWx',
+  '.xYygdgdyFWx',
+  'xyydgdgYFWWx',
+  'xYcgYgYFWWUx',
   '.xyrFUWUx',
   '..xyrYgx',
   '...xyyx',
@@ -285,6 +292,7 @@ export function drawBird(ctx: Context, x: number, y: number, scale: number, { po
   draw(legs[leg], -6, leg === 'boots' ? 0 : 5 + dip)
   draw(coat, -8 + lean, -11 + dip)
   draw(head, -13 + lean, -30 + dip)
+  draw(collar, -5 + lean, -8 + dip)
   const blink = pose === 'hurt' || (pose === 'idle' && frame % 43 > 40)
   const focused = pose === 'charge' || pose === 'release'
   draw(blink ? shutEyes : focused ? aimEyes : eyes, 2 + lean, -15 + dip)

@@ -223,7 +223,7 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
 }
 
 type Behavior = 'dummy' | 'turret' | 'skimmer' | 'patrol' | 'weave' | 'boss'
-export type AttackKind = 'fan' | 'ring' | 'burst' | 'cross' | 'aimed' | 'arc'
+export type AttackKind = 'fan' | 'ring' | 'burst' | 'cross' | 'aimed' | 'arc' | 'sweep' | 'rails'
 interface EnemyAttack { kind: AttackKind; shot: Shot; cycle: number; windup: number; offset: number }
 interface EnemyPhase { atHp: number; attacks: readonly EnemyAttack[] }
 interface EnemyDefinition {
@@ -250,7 +250,7 @@ export const enemies: EnemyDefinition[] = [
   { id: 'keeper', behavior: 'boss', hp: 36, radius: 27, speed: 120, period: 7.3, phases: [
     phase(36, attack('fan', shot(7, 100, 0, 190, 1), 96, 32)),
     phase(18,
-      attack('burst', shot(3, 14, 9, 234, 1), 108, 31),
+      attack('sweep', { ...shot(5, 118, 6, 211, 1), life: 136 }, 102, 39),
       attack('cross', shot(4, 360, 0, 192, 1), 92, 35, Math.PI / 4)),
   ] },
   { id: 'drummer', behavior: 'turret', hp: 7, radius: 15, speed: 0, phases: [
@@ -281,9 +281,9 @@ export const enemies: EnemyDefinition[] = [
   { id: 'chorus', behavior: 'boss', hp: 52, radius: 29, speed: 120, period: 9.4, phases: [
     phase(52, attack('fan', shot(9, 117, 0, 203, 1), 111, 36),
       attack('ring', shot(12, 360, 0, 158, 1), 114, 37)),
-    phase(33, attack('cross', shot(4, 360, 0, 222, 1), 91, 33),
+    phase(33, attack('rails', { ...shot(4, 0, 0, 286, 1), life: 150 }, 110, 43),
       attack('burst', shot(4, 32, 7, 234, 1), 109, 34)),
-    phase(15, attack('ring', shot(16, 360, 0, 168, 1), 101, 36, Math.PI / 16),
+    phase(15, attack('rails', { ...shot(4, 0, 0, 304, 1), life: 143 }, 103, 41, -.29),
       attack('fan', shot(11, 126, 0, 216, 1), 99, 34)),
   ] },
 ]
@@ -342,7 +342,7 @@ export const rooms: Room[] = [
     spawns: [spawn('sentry', 394, 374), spawn('skimmer', 173, 279)], rewardIds: ['plucked', 'reed'],
   },
   {
-    id: 'bell', name: '回音钟守', hint: '先躲扇形弹幕，钟声变调后留意连射', kind: 'boss', start,
+    id: 'bell', name: '回音钟守', hint: '沿扇面边缘飞开，折回的钟声会扫进上一轮空隙', kind: 'boss', start,
     platforms: [platform(34, 580, 119), platform(420, 567, 123), platform(246, 683, 95)],
     spawns: [spawn('keeper', 269, 360)], rewardIds: ['zither', 'horn'],
   },
@@ -390,7 +390,7 @@ export const rooms: Room[] = [
     rewardIds: ['reed', 'horn'],
   },
   {
-    id: 'heart', name: '星窑和鸣', hint: '辨认环形、四向和连发的起手', kind: 'boss', region: 'hollow', start,
+    id: 'heart', name: '星窑和鸣', hint: '炉轨会先标亮。躲进两道标线之间，或用平台挡住流星', kind: 'boss', region: 'hollow', start,
     platforms: [platform(30, 582, 113), platform(444, 567, 105), platform(253, 686, 91)],
     spawns: [spawn('chorus', 280, 370)], rewardIds: [],
   },
@@ -450,6 +450,9 @@ export function validateContent() {
         validateShot(shot, id)
         if (!Number.isInteger(cycle) || !Number.isInteger(windup) || windup < 1 || cycle <= windup ||
             !Number.isFinite(offset) || (kind === 'cross' && shot.count !== 4) ||
+            (kind === 'sweep' && (behavior !== 'boss' || shot.count < 3 || shot.count > 7 || shot.gap < 1 || shot.spread <= 0 || shot.spread >= 180)) ||
+            (kind === 'rails' && (behavior !== 'boss' || shot.count < 3 || shot.count > 6 || shot.spread !== 0 ||
+              shot.gap !== 0 || shot.curve || Math.abs(offset) > Math.PI * 2 || Math.abs(Math.sin(offset)) > Math.sin(Math.PI / 5))) ||
             ((kind === 'ring' || kind === 'cross') !== (shot.spread === 360))) {
           throw new Error('Invalid enemy attack in ' + id)
         }

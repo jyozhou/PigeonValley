@@ -490,6 +490,22 @@ const attackArt: Record<AttackKind, { edge: string; fill: string }> = {
   cross: { edge: '#572e4e', fill: '#ffd094' },
   aimed: { edge: '#4d2942', fill: '#ffb889' },
   arc: { edge: '#3e2956', fill: '#eab3ff' },
+  sweep: { edge: '#52364f', fill: '#ffc5eb' },
+  rails: { edge: '#552735', fill: '#ffbb83' },
+}
+
+function warningPaths(ctx: Context, trails: readonly (readonly Point[])[], edge: string, fill: string) {
+  ctx.beginPath()
+  for (const [origin, ...rest] of trails) {
+    ctx.moveTo(origin.x, origin.y)
+    for (const point of rest) ctx.lineTo(point.x, point.y)
+  }
+  ctx.strokeStyle = edge + 'de'
+  ctx.lineWidth = 3.5
+  ctx.stroke()
+  ctx.strokeStyle = fill
+  ctx.lineWidth = 1.35
+  ctx.stroke()
 }
 
 function telegraph(ctx: Context, battle: Battle, target: Target) {
@@ -499,17 +515,26 @@ function telegraph(ctx: Context, battle: Battle, target: Target) {
   const progress = clamp((battle.tick - warning.startedAt) / (warning.endsAt - warning.startedAt), 0, 1)
   const reach = data.radius + 5
   ctx.save()
-  ctx.beginPath()
-  for (const trail of warning.trails) {
-    ctx.moveTo(x, y)
-    for (let i = 1; i < trail.length; i++) ctx.lineTo(trail[i].x, trail[i].y)
+  if (warning.notes) {
+    const pending = warning.notes.filter(note => battle.tick < warning.endsAt + note.delay)
+    const lanes = new Map(pending.map(note => [`${note.origin.x},${note.origin.y},${note.heading}`, note]))
+    if (lanes.size) warningPaths(ctx, [...lanes.values()].map(note => note.trail), edge, fill + '70')
+    const first = pending[0]
+    if (first) {
+      const close = warning.endsAt + first.delay - battle.tick <= 10
+      warningPaths(ctx, [first.trail], edge, close ? '#fff0cc' : fill + 'd8')
+      if (warning.kind === 'rails') {
+        for (const { origin } of lanes.values()) diamond(ctx, origin.x, origin.y, 4.5, 6, edge, fill)
+        if (close) sparkle(ctx, first.origin.x, first.origin.y, 6, '#fff0cc')
+      } else {
+        const tx = x + Math.cos(first.heading) * (reach + 11)
+        const ty = y + Math.sin(first.heading) * (reach + 11)
+        diamond(ctx, tx, ty, 3.5, 4.5, close ? '#fff0cc' : fill, edge)
+      }
+    }
+  } else {
+    warningPaths(ctx, warning.trails, edge, fill + (progress > .77 ? 'dc' : '93'))
   }
-  ctx.strokeStyle = edge + 'de'
-  ctx.lineWidth = 3.5
-  ctx.stroke()
-  ctx.strokeStyle = fill + (progress > .77 ? 'dc' : '93')
-  ctx.lineWidth = 1.35
-  ctx.stroke()
   circle(ctx, x, y, reach + 1, '#181426b9')
   ring(ctx, x, y, reach + 3, edge, 3)
   ring(ctx, x, y, reach + 3, fill + '8c', 1)
@@ -518,7 +543,7 @@ function telegraph(ctx: Context, battle: Battle, target: Target) {
   ctx.lineWidth = 2.6
   ctx.strokeStyle = progress > .77 ? '#fff0ca' : fill
   ctx.stroke()
-  for (const heading of warning.directions) {
+  for (const heading of warning.notes ? [] : warning.directions) {
     const dx = Math.cos(heading), dy = Math.sin(heading)
     line(ctx, x + dx * (reach + 6), y + dy * (reach + 6),
       x + dx * (reach + 9), y + dy * (reach + 9), fill, 1.5)
@@ -605,50 +630,106 @@ function stationaryFoe(ctx: Context, id: string, color: string, core: string, ti
   rect(ctx, -2, 7, 4, 1, color)
 }
 
-function bellKeeper(ctx: Context, core: string, tilt: number, flash: boolean) {
-  const rim = flash ? '#fff6dd' : '#b8c9d3'
-  ring(ctx, 0, -5, 17, '#ddbd8480')
-  for (const sign of [-1, 1]) {
-    path(ctx, [sign * 5, -8, sign * 15, -12, sign * 23, -20 + tilt, sign * 20, -10 + tilt,
-      sign * 24, -13 + tilt, sign * 19, -1, sign * 17, -4, sign * 13, 6, sign * 6, 5], '#212c47', rim)
-    for (let quill = 0; quill < 3; quill++) {
-      line(ctx, sign * 7, quill * 2 - 4, sign * (19 - quill * 2), -13 + tilt + quill * 4, '#617c9b', 1.5)
-    }
-    diamond(ctx, sign * 13, -6, 1.8, 2.6, '#dbb984')
-  }
-  path(ctx, [-5, -13, -2, -17, 2, -17, 5, -13, 9, -9, 10, 4, 14, 9, 10, 13,
-    -10, 13, -14, 9, -10, 4, -9, -9], '#614b57', rim)
-  path(ctx, [-5, -12, 0, -14, 4, -10, 5, 4, 10, 9, -10, 9, -5, 4], '#b98b6d')
-  path(ctx, [-8, 10, 8, 10, 5, 12, -5, 12], '#e7c58d')
-  line(ctx, -6, 7, 6, 7, '#efc792')
-  path(ctx, [-6, -7, -3, -9, 0, -7, 3, -9, 6, -7, 4, -3, -4, -3], '#3a3652')
-  rect(ctx, -4, -7, 2, 1.8, '#fff7df')
-  rect(ctx, 2, -7, 2, 1.8, '#fff7df')
-  diamond(ctx, 0, 1, 2.6, 3.8, core)
-  sparkle(ctx, 0, 15, 3.5, core)
+type BossPose = {
+  core: string
+  phase: number
+  charge: number
+  motion: number
+  flash: boolean
+  recovering: boolean
 }
 
-function kilnChorus(ctx: Context, core: string, tilt: number, flash: boolean, phase: number) {
-  const rim = flash ? '#fff6dd' : '#e1a7bf'
-  circle(ctx, 0, 0, 15, '#2a1d36')
-  ring(ctx, 0, 0, 16, phase > 1 ? '#fcb29ba6' : '#9e779f')
+function bellKeeper(ctx: Context, { core, phase, charge, motion, flash, recovering }: BossPose) {
+  const lit = charge > .65
+  const silver = flash ? '#fff7e0' : lit ? '#e2e9ea' : '#aebfc7'
+  const bronze = flash ? '#fff7e0' : phase > 1 ? '#e28f5d' : '#b9815c'
+  const brass = phase > 1 ? '#f6ca7e' : '#dcb784'
+  const dark = '#201b33'
+  const crown = charge > 0 ? core : '#95dada'
+  const resonance = lit || phase > 1 ? core : '#efd3a0'
+  ring(ctx, 0, -4, 18, '#62789288', 1.5)
   for (const sign of [-1, 1]) {
-    path(ctx, [sign * 5, -7, sign * 12, -16, sign * 23, -12 + tilt, sign * 23, -4 + tilt,
-      sign * 16, 5, sign * 19, 13 - tilt, sign * 12, 10, sign * 8, 14, sign * 5, 6], '#3e2948', rim)
-    path(ctx, [sign * 8, -7, sign * 13, -13, sign * 20, -11 + tilt, sign * 18, -5 + tilt,
-      sign * 13, -2, sign * 15, 7, sign * 10, 5], '#8b566e')
+    path(ctx, [sign * 7, -10, sign * 15, -12, sign * 24, -18 - motion, sign * 24, -11 - motion,
+      sign * 21, -5 - motion, sign * 19, -6 - motion, sign * 20, -1 - motion, sign * 16, 5 - motion,
+      sign * 14, 4 - motion, sign * 12, 8, sign * 7, 4], '#314260', dark)
+    path(ctx, [sign * 8, -8, sign * 15, -11, sign * 23, -17 - motion, sign * 21, -10 - motion,
+      sign * 17, -7 - motion, sign * 10, -5], silver)
+    path(ctx, [sign * 8, -4, sign * 19, -8 - motion, sign * 21, -10 - motion, sign * 19, -4 - motion,
+      sign * 16, -1 - motion, sign * 10, 1], '#778fa8')
+    path(ctx, [sign * 9, 1, sign * 18, -3 - motion, sign * 16, 3 - motion,
+      sign * 13, 6, sign * 9, 5], '#60768e')
+    line(ctx, sign * 11, -8, sign * 22, -15 - motion, '#f1e6cf')
+    line(ctx, sign * 12, -3, sign * 18, -6 - motion, '#bacacb')
+    diamond(ctx, sign * 12, -5, 2.3, 3.2, brass, '#49304a')
+  }
+  path(ctx, [-7, -15, -4, -20, 0, -22, 4, -20, 7, -15, 4, -11, -4, -11], '#60465b', dark)
+  path(ctx, [-5, -15, -3, -19, 0, -20, 3, -19, 5, -15], bronze)
+  diamond(ctx, 0, -17, 2, 3, crown, '#5d3d4a')
+  path(ctx, [-5, -15, 5, -15, 8, -12, 10, -6, 11, 4, 14, 8, 16, 9, 16, 12,
+    11, 15, -11, 15, -16, 12, -16, 9, -14, 8, -11, 4, -10, -6, -8, -12], '#594258', dark)
+  path(ctx, [-5, -13, 5, -13, 8, -9, 9, 1, 10, 6, 13, 9, -13, 9, -10, 5, -9, -9], bronze)
+  path(ctx, [-6, -11, -3, -12, -5, -7, -6, 2, -8, 7, -11, 8, -8, 3, -8, -6], brass)
+  path(ctx, [6, -11, 8, -8, 9, 0, 10, 6, 13, 9, 9, 8, 7, 5, 6, -3], '#835566')
+  path(ctx, [-8, -8, -4, -10, 0, -7, 4, -10, 8, -8, 6, -3, 0, -2, -6, -3], '#2e2c4c', '#5d444e')
+  path(ctx, [-6, -8, -3, -7, -1, -6, -4, -5, -6, -6], lit ? core : '#e3f3e8')
+  path(ctx, [6, -8, 3, -7, 1, -6, 4, -5, 6, -6], lit ? core : '#e3f3e8')
+  diamond(ctx, 0, 2, 3.4, 4.1, '#82506a', brass)
+  diamond(ctx, 0, 2, 1.9, 2.7, resonance)
+  path(ctx, [-15, 9, -10, 8, 10, 8, 15, 9, 15, 11, 11, 12, -11, 12, -15, 11], brass)
+  path(ctx, [-12, 12, 12, 12, 9, 14, -9, 14], '#231a33')
+  line(ctx, -11, 9, 11, 9, flash ? '#ffffff' : '#ffdfad')
+  const clapper = recovering ? 5 : 2 - Math.max(0, motion)
+  line(ctx, 0, 13, 0, 14 + clapper, '#ad7c8a', 2.5)
+  diamond(ctx, 0, 14 + clapper, 3.4, 3.2, resonance, dark)
+}
+
+function kilnChorus(ctx: Context, { core, phase, charge, motion, flash, recovering }: BossPose) {
+  const hot = phase > 2
+  const dark = '#251829'
+  const plating = hot ? '#755172' : '#7c4a51'
+  const alloy = flash ? '#fff5e4' : hot ? '#d994b4' : '#d28c75'
+  const heat = charge > .2 ? core : hot ? '#efa1df' : phase === 2 ? '#ff936e' : '#e7a27c'
+  const lift = Math.round(motion / 2)
+  circle(ctx, 0, 0, 16, dark)
+  ring(ctx, 0, 0, 17, hot ? '#cb769287' : '#a67d7d7a', 2)
+  for (const sign of [-1, 1]) {
+    const gap = hot ? 2 : 0
+    const flange = sign * (19 + gap)
+    path(ctx, [sign * 6, -9, sign * 12, -15 - lift, flange, -15 - lift, flange + sign * 3, -11 - lift,
+      flange + sign * 3, -3, sign * 16, 3, sign * 16, 8, flange, 11 + lift, sign * 14, 15 + lift,
+      sign * 8, 12, sign * 7, 7], plating, dark)
+    path(ctx, [sign * 10, -10, sign * 13, -13 - lift, flange, -13 - lift, flange + sign * 2, -10 - lift,
+      flange + sign * 2, -4, sign * 13, 3, sign * 10, 2], '#422640', alloy)
+    path(ctx, [sign * 11, 4, sign * 15, 5, sign * 15, 9, flange - sign, 11 + lift,
+      sign * 14, 13 + lift, sign * 10, 10], alloy)
     for (let pipe = 0; pipe < 3; pipe++) {
-      const x = sign * (11 + pipe * 3)
-      const top = -9 - pipe + tilt
-      line(ctx, x, top, x, top + 11 - pipe * 2, '#dfae92', 1.65)
-      rect(ctx, x - 1, top - 1, 2, 1.5, '#ffe2aa')
+      const x = sign * (13 + pipe * 3 + gap)
+      const top = -11 + pipe - lift
+      line(ctx, x, top, x, -1 - pipe * 2, '#281928', 2.6)
+      line(ctx, x, top + 2, x, -1 - pipe * 2, heat, 1.4)
+      rect(ctx, x - 1.2, top, 2.4, 1.3, flash ? '#ffffff' : '#ffdaa1')
+    }
+    diamond(ctx, sign * 14, 10 + lift, 2, 2.3, hot ? heat : '#5b3653', dark)
+    if (hot) {
+      path(ctx, [flange - sign, -4, flange + sign * 4, -1, flange, 3, sign * 17, 2], dark)
+      line(ctx, flange - sign, -2, flange + sign * 2, -1, heat, 1.8)
     }
   }
-  path(ctx, [0, -20, 4, -10, 10, -10, 8, -3, 13, 0, 7, 5, 8, 11, 3, 10,
-    0, 17, -3, 10, -8, 11, -7, 5, -13, 0, -8, -3, -10, -10, -4, -10], '#633e62', rim)
-  path(ctx, [0, -12, 3, -6, 8, 0, 3, 7, 0, 12, -3, 7, -8, 0, -3, -6], '#281b37', '#da8795')
-  sparkle(ctx, 0, 0, phase > 2 ? 7 : 5, core)
-  diamond(ctx, 0, 0, 1.5, 2.5, '#fff2d3')
+  path(ctx, [-4, -14, -4, -20 - lift, 4, -20 - lift, 4, -14, 7, -11, 5, -8, -5, -8, -7, -11], plating, dark)
+  line(ctx, -4, -19 - lift, 4, -19 - lift, alloy, 1.4)
+  rect(ctx, -2, -17 - lift, 4, 4, dark)
+  rect(ctx, -1, -17 - lift, 2, 3, heat)
+  path(ctx, [-7, 11, 7, 11, 6, 17 + lift, 3, 19 + lift, -3, 19 + lift, -6, 17 + lift], plating, dark)
+  for (const x of [-3, 0, 3]) line(ctx, x, 14, x, 17 + lift, heat, 1.5)
+  path(ctx, [0, -16, 5, -10, 10, -10, 9, -4, 14, 0, 9, 4, 10, 10, 5, 10, 0, 16,
+    -5, 10, -10, 10, -9, 4, -14, 0, -9, -4, -10, -10, -5, -10], plating, dark)
+  path(ctx, [0, -14, 4, -8, 8, -8, 7, -3, 12, 0, 7, 3, 8, 8, 4, 8, 0, 14,
+    -4, 8, -8, 8, -7, 3, -12, 0, -7, -3, -8, -8, -4, -8], '#442b4c', alloy)
+  diamond(ctx, 0, 0, 8.4, 8.4, dark, hot ? '#a05e86' : '#8a4e67')
+  const heart = (hot ? 6.4 : phase > 1 ? 5.6 : 4.6) + charge * 1.4 - (recovering ? 1.4 : 0)
+  sparkle(ctx, 0, 0, heart + 1, hot ? '#ae608e' : '#9e5365')
+  sparkle(ctx, 0, 0, heart, heat)
+  diamond(ctx, 0, 0, 2.2, 3.1, '#fff1d2')
 }
 
 function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
@@ -670,9 +751,17 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
   const scale = r / (boss ? 15 : 13)
   ctx.scale(scale, scale)
   if (boss) {
-    const tilt = reduced ? 0 : Math.round(Math.sin(tick / 15) * (target.telegraph ? 1 : 2.6))
-    if (data.id === 'chorus') kilnChorus(ctx, core, tilt, target.flash > tick, target.phase)
-    else bellKeeper(ctx, core, tilt, target.flash > tick)
+    const warning = target.telegraph
+    const charge = warning && tick < warning.endsAt
+      ? clamp((tick - warning.startedAt + 1) / (warning.endsAt - warning.startedAt), 0, 1) : 0
+    const nextAttack = data.phases[target.phase - 1].attacks[target.attackIndex]
+    const sinceAttack = tick - target.attackAt + nextAttack.cycle
+    const recovering = charge === 0 && (target.firePlan !== undefined ||
+      (sinceAttack >= 0 && sinceAttack < 13 && tick - target.phaseStartedAt > 13))
+    const motion = reduced ? 0 : charge > 0 ? Math.ceil(charge * 4) : recovering ? -3 : Math.round(Math.sin(tick / 13) * 2)
+    const pose = { core, phase: target.phase, charge, motion, flash: target.flash > tick, recovering }
+    if (data.id === 'chorus') kilnChorus(ctx, pose)
+    else bellKeeper(ctx, pose)
   }
   else if (data.behavior === 'skimmer' || data.behavior === 'weave') wingedFoe(ctx, target, color, core, tick, reduced)
   else stationaryFoe(ctx, data.id, color, core, reduced ? 0 : tick)
@@ -700,6 +789,18 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
     } else if (style === 'fan') {
       circle(ctx, x, y, r + 1.5, edge)
       diamond(ctx, x, y, r, r + .7, fill)
+    } else if (style === 'rails' || style === 'sweep') {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(Math.atan2(bullet.vy, bullet.vx))
+      if (style === 'rails') {
+        path(ctx, [-12, 0, -4, -4, 3, -5, 7, 0, 3, 5, -4, 4], edge)
+        path(ctx, [-9, 0, -2, -2.8, 3, -3.2, 6, 0, 3, 3.2, -2, 2.8], fill)
+      } else {
+        path(ctx, [-8, 0, -4, -5, 7, 0, -4, 5], edge)
+        path(ctx, [-4, 0, -3, -3.3, 5, 0, -3, 3.3], fill)
+      }
+      ctx.restore()
     } else {
       const len = style === 'burst' ? 9 : style === 'arc' ? 6 : 7
       const heading = Math.atan2(bullet.vy, bullet.vx)
@@ -886,6 +987,12 @@ function combatBossBar(ctx: Context, target: Target, name: string, center: numbe
   for (let i = 1; i < data.phases.length; i++) {
     const x = left + w * data.phases[i].atHp / data.hp
     rect(ctx, x, y + 18, 1.4, 7, '#2d2339')
+  }
+  const attack = target.telegraph?.kind
+  if (attack === 'sweep' || attack === 'rails') {
+    const color = attackArt[attack].fill
+    plate(ctx, center - 43, y + 30, 86, 19, '#202139e8', color + '67', 4)
+    text(ctx, attack === 'sweep' ? '钟鸣逆扫' : '炉轨流星', center, y + 40, 11, color, 'center')
   }
 }
 
