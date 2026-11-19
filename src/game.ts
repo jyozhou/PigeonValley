@@ -94,6 +94,7 @@ export class Game {
   private fieldCoins = 0
   private fieldEnergy = 0
   private roomCoinRemainder = 50
+  private gainedResources?: { tick: number; coins: number; energy: number }
   notice?: string
   debug = false
   ending?: {
@@ -147,8 +148,9 @@ export class Game {
     const center = safe.x + safe.w / 2
     const actionY = safe.y + safe.h - 58
     const confirm = { x: screen.x, y: actionY, w: screen.w, h: screen.y + screen.h - actionY }
-    const pause = { x: this.settings.leftHanded ? safe.x + 10 : safe.x + safe.w - 52, y: safe.y + 8, w: 42, h: 38 }
-    const loot = { x: safe.x + safe.w - 75, y: actionY - 49, w: 55, h: 43 }
+    const { leftHanded } = this.settings
+    const pause = { x: leftHanded ? safe.x + 10 : safe.x + safe.w - 52, y: safe.y + 8, w: 42, h: 38 }
+    const loot = { x: leftHanded ? safe.x + 20 : safe.x + safe.w - 75, y: actionY - 49, w: 55, h: 43 }
     return { safe, center, confirm, loot, pause }
   }
 
@@ -164,6 +166,7 @@ export class Game {
   get isBossPractice() { return this.practiceRoom !== undefined }
   get purse() { return this.world ? this.fieldCoins : this.run?.coins ?? 0 }
   get energy() { return this.world ? this.fieldEnergy : undefined }
+  get resourceGain() { return this.gainedResources }
   get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
   get portalLocked() { return this.battle?.result !== 'clear' && (this.run?.expedition?.sealed || this.battle?.room.kind === 'boss') }
   get nearestProp() {
@@ -721,6 +724,7 @@ export class Game {
     this.world = undefined
     this.comparedGear.clear()
     this.roomCoinRemainder = 50
+    this.gainedResources = undefined
     const snapshot = run.phase === 'field' || run.phase === 'reward' ? run.field : undefined
     if (run.expedition && (run.phase === 'battle' || snapshot)) {
       const room = seededRoom(roomById(run.room)!, run.seed, run.depth, run.layout ?? 1)
@@ -853,9 +857,9 @@ export class Game {
     if (this.world) {
       this.world.openChest()
       this.collectResources(true)
-      this.addFieldCoins(benefits.coins, battle.stats.coinsBonus)
+      const energyShortfall = (run.layout ?? 1) >= TIDE_LAYOUT ? Math.max(0, this.portalCost - this.fieldEnergy) : 0
+      this.grantResources(benefits.coins, energyShortfall)
       battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
-      if ((run.layout ?? 1) >= TIDE_LAYOUT) this.fieldEnergy = Math.max(this.fieldEnergy, this.portalCost)
       this.rememberField(() => {
         battle.openClearedField()
         this.notice = '清场 · 点宝箱图标查看本房掉落'
@@ -875,17 +879,24 @@ export class Game {
   private collectResources(all: boolean) {
     if (!this.world || !this.battle) return
     const { coins, energy } = this.world.scoop(all ? undefined : this.battle.player)
-    if (coins || energy && this.fieldEnergy < travel.maxEnergy) this.playEffect('pickup')
-    this.addFieldCoins(coins, this.battle.stats.coinsBonus)
-    this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + energy)
+    if (this.grantResources(coins, energy)) this.playEffect('pickup')
   }
 
-  private addFieldCoins(coins: number, bonus: number) {
-    if (!coins) return
-    // Keep the fractional part through the room. Starting at half a coin rounds the total to the nearest coin.
-    const credit = this.roomCoinRemainder + coins * (100 + Math.round(bonus * 100))
+  private grantResources(coins: number, energy: number) {
+    if (!this.battle || !coins && !energy) return false
+    const previousCoins = this.fieldCoins, previousEnergy = this.fieldEnergy
+    // Keep fractional coin credit through the room. The initial half coin rounds the combined total.
+    const credit = this.roomCoinRemainder + coins * (100 + Math.round(this.battle.stats.coinsBonus * 100))
     this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + Math.floor(credit / 100))
     this.roomCoinRemainder = credit % 100
+    this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + energy)
+    const earnedCoins = this.fieldCoins - previousCoins, earnedEnergy = this.fieldEnergy - previousEnergy
+    if (!earnedCoins && !earnedEnergy) return false
+    const { tick } = this.battle
+    const previous = this.gainedResources
+    const combine = previous !== undefined && tick - previous.tick <= 12
+    this.gainedResources = { tick, coins: earnedCoins + (combine ? previous.coins : 0), energy: earnedEnergy + (combine ? previous.energy : 0) }
+    return true
   }
 
   private fieldBase(run: Run): RunBase {
@@ -967,10 +978,13 @@ export class Game {
       this.world.drop({ ...shop, id: 'shop-gear', kind: 'gear', offer })
     }
     if (index === 0) player.hp = Math.min(this.battle.maxHp, player.hp + 2)
-    if (index === 1) this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + 35)
+    if (index === 1) this.grantResources(0, 35)
     this.fieldCoins -= price
     this.world.state.purchases |= flag
-    this.rememberField(() => { this.notice = index === 2 ? '装备已放在商店旁' : '购买成功' })
+    this.rememberField(() => {
+      this.notice = index === 2 ? '装备已放在商店旁' : '购买成功'
+      this.playEffect('pickup')
+    })
   }
 
   private get shopPrice() {

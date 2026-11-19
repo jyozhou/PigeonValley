@@ -1182,6 +1182,15 @@ function combatHeader(ctx: Context, game: Game, battle: Battle, view: Rect) {
   text(ctx, `${energy}/${travel.maxEnergy}`, ex + 11, y - 1.3, 12, tone, 'left', true)
   rect(ctx, ex + 11, y + 7, 49, 1, '#b6c9ce4d')
   rect(ctx, ex + 11, y + 7, 49 * energy / travel.maxEnergy, 1, tone + 'bb')
+  const gain = game.resourceGain
+  if (gain && battle.tick - gain.tick < 44) {
+    const progress = (battle.tick - gain.tick) / 44
+    const offset = game.settings.reducedMotion ? 0 : progress * 4
+    ctx.globalAlpha = 1 - progress ** 2
+    if (gain.coins) text(ctx, '+' + gain.coins, x + 11, y + 12 - offset, 10, gold)
+    if (gain.energy) text(ctx, '+' + gain.energy, ex + 11, y + 16 + offset, 10, mint)
+    ctx.globalAlpha = 1
+  }
 }
 
 function combatBossBar(ctx: Context, target: Target, name: string, center: number, top: number, practicing: boolean) {
@@ -1815,8 +1824,9 @@ function controls(ctx: Context, game: Game) {
       const { x, y, w } = button.bounds
       diamond(ctx, x + w - 9, y + 7, 3.8, 4.7, gold, '#283146')
       if (game.battle?.room.id === 'gate') {
-        plate(ctx, x - 87, y + 12, 90, 19, '#16263ae6', '#a9c7c390', 4)
-        text(ctx, '点宝箱比较装备', x - 42, y + 22, 10, mint, 'center')
+        const left = game.settings.leftHanded ? x + w - 5 : x - 87
+        plate(ctx, left, y + 12, 90, 19, '#16263ae6', '#a9c7c390', 4)
+        text(ctx, '点宝箱比较装备', left + 45, y + 22, 10, mint, 'center')
       }
     }
   })
