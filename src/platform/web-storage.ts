@@ -2,7 +2,7 @@ import { CheckpointConflict, checkpointRevision, checkpointSlots, type StoragePo
 
 const databaseName = 'pigeon-valley-checkpoints'
 const storeName = 'slots'
-const startupTimeout = 1500
+const startupTimeout = 6500
 type Slots = Map<string, string>
 
 const legacyStorage = {
@@ -129,7 +129,16 @@ function writeSlots(db: IDBDatabase, updates: Updates, baseRevision: number) {
 
 export async function openWebStorage(): Promise<StoragePort> {
   let opened: Awaited<ReturnType<typeof openDatabase>>
-  try { opened = await openDatabase() } catch { return legacyStorage }
+  try {
+    if (typeof indexedDB === 'undefined') return legacyStorage
+    opened = await openDatabase()
+  } catch (error) {
+    // The mirror is a compatibility fallback when IndexedDB is unavailable to this page.
+    if (error instanceof DOMException && (error.name === 'SecurityError' || error.name === 'NotSupportedError')) {
+      return legacyStorage
+    }
+    throw error
+  }
   const { db, slots } = opened
   let cached = mergeLegacy(slots)
   return {

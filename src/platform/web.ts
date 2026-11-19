@@ -8,6 +8,9 @@ import { EffectVoices } from './effect-voices.ts'
 import { openWebStorage } from './web-storage.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
+const boot = document.querySelector<HTMLDivElement>('#boot')!
+const bootStatus = document.querySelector<HTMLSpanElement>('#boot-status')!
+const bootRetry = document.querySelector<HTMLButtonElement>('#boot-retry')!
 const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!, () => document.createElement('canvas'), (path, ready) => {
   const image = new Image()
   image.onload = () => ready({ image, width: image.naturalWidth, height: image.naturalHeight })
@@ -25,6 +28,7 @@ let audioReady = false
 let confirmationScene: Scene | undefined
 const shouldDraw = drawCadence()
 let game: Game | undefined
+let mounting = false
 
 function playSound(id: Sound) {
   if (!document.hidden && navigator.userActivation?.hasBeenActive !== false) effects.play(id)
@@ -111,9 +115,27 @@ function frame(now: number) {
   if (shouldDraw(now)) renderer.draw(game)
   requestAnimationFrame(frame)
 }
-void openWebStorage().then(storage => {
+async function mount() {
+  if (mounting || game) return
+  mounting = true
+  bootRetry.hidden = true
+  bootStatus.textContent = '正在读取本地进度'
+  let storage: Awaited<ReturnType<typeof openWebStorage>>
+  try {
+    storage = await openWebStorage()
+  } catch {
+    bootStatus.textContent = '暂时无法读取本地进度'
+    bootRetry.hidden = false
+    return
+  } finally {
+    mounting = false
+  }
   game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
   resize()
   requestAnimationFrame(frame)
-})
+  boot.remove()
+}
+
+bootRetry.addEventListener('click', mount)
+void mount()

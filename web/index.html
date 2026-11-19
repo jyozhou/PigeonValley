@@ -15,10 +15,16 @@
       --safe-left: env(safe-area-inset-left, 0px);
       --safe-right: env(safe-area-inset-right, 0px);
     }
+    #boot { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; text-align: center; color: #d7e1e1; font: 14px system-ui, sans-serif; }
+    #boot-retry { color: #142333; background: #ced9a6; border: 0; border-radius: 5px; padding: 10px 18px; font: inherit; }
   </style>
 </head>
 <body>
   <canvas id="game" aria-label="鸽谷。地面点按起跳，空中有敌人时点按小跳并自动射击。无敌人时朝面向水平点射。长按不拖动时悬停，松手自动蓄射并下落。拖动瞄准后松手会反向弹跳，蓄到一级同时向瞄准方向射击。"></canvas>
+  <div id="boot">
+    <span id="boot-status" role="status">正在读取本地进度</span>
+    <button id="boot-retry" type="button" hidden>重试</button>
+  </div>
   <script src="./game.js"></script>
 </body>
 </html>
