@@ -1,6 +1,8 @@
 export const shotVoices = ['harp', 'zither', 'reed', 'horn', 'chime', 'drum'] as const
 export const shotVariants = [0, 1, 2, 3, 'reply'] as const
-export const effectCues = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-ready', 'guard', 'stomp', 'boss-phase',
+export const chargeSteps = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-step-4', 'charge-step-5',
+  'charge-step-6', 'charge-step-7', 'charge-step-8', 'charge-step-9'] as const
+export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
   'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', 'warn-sweep', 'warn-forge', 'warn-tide', 'warn-reply',
   'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming'] as const
 export const musicCues = ['title', 'valley', 'hollow', 'tidal'] as const
@@ -16,5 +18,5 @@ export function shotCue(voice: ShotVoice, level: number, reply = false): EffectS
 
 export function chargeCue(level: number, max: number): EffectSound | undefined {
   if (level === max) return 'charge-ready'
-  if (level === 1 || level === 2 || level === 3) return `charge-step-${level}`
+  return chargeSteps[level - 1]
 }
