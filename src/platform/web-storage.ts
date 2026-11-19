@@ -1,4 +1,4 @@
-import { checkpointRevision, checkpointSlots, type StoragePort } from '../save.ts'
+import { CheckpointConflict, checkpointRevision, checkpointSlots, type StoragePort } from '../save.ts'
 
 const databaseName = 'pigeon-valley-checkpoints'
 const storeName = 'slots'
@@ -106,7 +106,7 @@ function writeSlots(db: IDBDatabase, updates: Updates, baseRevision: number) {
       try {
         result = mergeLegacy(indexed)
         if ([...result.values()].some(raw => (checkpointRevision(raw) ?? -1) > baseRevision)) {
-          throw new Error('A newer checkpoint exists in another tab')
+          throw new CheckpointConflict('A newer checkpoint exists in another tab')
         }
         const changes = new Map(updates)
         for (const [key, value] of result) {

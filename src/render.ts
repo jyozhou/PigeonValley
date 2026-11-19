@@ -1776,7 +1776,7 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
   const run = game.run
   if (game.error) {
     plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
-    header(ctx, game.error, 284, '检查本地存储后重试。')
+    header(ctx, game.error, 284, game.checkpointHint)
   } else if (game.scene === 'equipment' || game.scene === 'reward' || game.scene === 'gearDecision') {
     equipmentPage(ctx, game, portrait)
   } else if (game.scene === 'route') {

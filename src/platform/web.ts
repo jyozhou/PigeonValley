@@ -109,7 +109,8 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 void openWebStorage().then(storage => {
-  game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed, params.get('debug') === '1')
+  game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed,
+    params.get('debug') === '1', () => location.reload())
   resize()
   requestAnimationFrame(frame)
 })

@@ -11,6 +11,8 @@ export type StoragePort = { get(key: string): string | undefined } & (
   | { write(updates: readonly CheckpointUpdate[], baseRevision: number): Promise<void> }
 )
 
+export class CheckpointConflict extends Error {}
+
 export interface Profile {
   muted: boolean
   music: boolean

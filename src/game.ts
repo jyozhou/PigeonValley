@@ -8,7 +8,7 @@ import { clamp, distance, inside, segmentRect, type Point, type Rect } from './m
 import { applyOffer, buildOffers, loadoutAttributes, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, TIDE_LAYOUT, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
-import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
+import { CheckpointConflict, equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
@@ -129,7 +129,7 @@ export class Game {
   private heldButton?: { id: number; button: Button; since: number; finished: boolean }
   private heldLoot?: { id: number; start: Point; scroll: number; moved: boolean; index?: number }
   private heldEffects?: { id: number; y: number; scroll: number }
-  private pending?: () => void
+  private pending?: { label: string; hint: string; act: () => void }
   private pauseAfterSave = false
   private commands: Command[] = []
   private gesture = new Gesture(command => this.commands.push(command), () => this.battle?.firstChargeMs)
@@ -141,6 +141,7 @@ export class Game {
     private readonly sound: (id: EffectSound) => void = () => {},
     private readonly seed: () => number = () => (Math.random() * 4294967296) >>> 0,
     private readonly diagnostics = false,
+    private readonly reloadLatest?: () => void,
   ) {}
 
   resize(viewport: CombatViewport) { this.viewport = viewport }
@@ -157,6 +158,7 @@ export class Game {
   }
 
   get touchPhase() { return this.gesture.phase }
+  get checkpointHint() { return this.pending?.hint }
   get battlePaused() { return this.scene === 'paused' || this.scene === 'equipment' && this.equipmentReturn === 'paused' }
   get pressedButton() { return this.heldButton?.button.title }
   get confirmProgress() {
@@ -301,8 +303,8 @@ export class Game {
   }
 
   buttons(): Button[] {
-    if (this.error) {
-      return [button('重试保存', 377, () => this.pending?.(), undefined, true)]
+    if (this.pending) {
+      return [button(this.pending.label, 377, this.pending.act, undefined, true)]
     }
     if (this.inBattle && (!this.battle?.result || this.scene === 'field')) {
       const { pause, confirm, loot } = this.hud
@@ -1076,10 +1078,15 @@ export class Game {
         if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
       }
     }
-    const fail = () => {
+    const fail = (error: unknown) => {
       this.saving = false
-      this.error = '进度暂时无法写入'
-      this.pending = commit
+      if (error instanceof CheckpointConflict && this.reloadLatest) {
+        this.error = '另一窗口已有更新'
+        this.pending = { label: '读取最新存档', hint: '从最近一次已保存的进度继续。', act: this.reloadLatest }
+      } else {
+        this.error = '进度暂时无法写入'
+        this.pending = { label: '重试保存', hint: '检查本地存储后重试。', act: commit }
+      }
       this.resetInput()
     }
     const commit = () => {
@@ -1087,8 +1094,8 @@ export class Game {
       let write: void | Promise<void>
       try {
         write = this.journal.commit(data)
-      } catch {
-        fail()
+      } catch (error) {
+        fail(error)
         return
       }
       if (write) {
