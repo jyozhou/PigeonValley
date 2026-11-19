@@ -49,7 +49,7 @@ function openDatabase() {
     let activeRead: IDBTransaction | undefined
     let created = false
     let settled = false
-    const timeout = setTimeout(() => fail(new Error('Checkpoint storage timed out')), startupTimeout)
+    let timeout = setTimeout(() => fail(new Error('Checkpoint storage timed out')), startupTimeout)
 
     function fail(error: unknown) {
       if (settled) return
@@ -88,6 +88,8 @@ function openDatabase() {
         ready(connection, new Map())
         return
       }
+      clearTimeout(timeout)
+      timeout = setTimeout(() => fail(new Error('Checkpoint read timed out')), startupTimeout)
       try {
         const transaction = connection.transaction(storeName, 'readonly')
         activeRead = transaction
