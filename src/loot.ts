@@ -41,6 +41,7 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
     const volley = decimal(shot.damage) + ' × ' + shot.count
     const damage = mode === 'ring' ? `${volley} + ${decimal(shot.damage + 1)}` : volley
     const range = mode === 'orbit' ? `环绕半径 28 · 射程 ${shotRange(shot)}` :
+      shot.ricochet ? `射程 ${shotRange(shot)} · 反弹 1 次` :
       shot.splash ? `射程 ${shotRange(shot)} · 震击 ${decimal(shot.damage * shot.splash.scale)}` :
       `射程 ${shotRange(shot)} · 贯穿 ${shot.pierce}`
     attributes.push(`${slot === 'charge' ? '一级' : ''}伤害 ${damage}`, range,
@@ -49,7 +50,7 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   const headings = shot && shotHeadings(0, shot)
   const pattern = shot && headings ? { headings, sequential: shot.gap > 0, radial: shot.spread === 360,
     curve: shot.curve ?? 0, curves: shot.mirrorCurve ? headings.map((_, index) => shotCurve(shot, index)) : undefined,
-    splash: !!shot.splash, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
+    splash: !!shot.splash, ricochet: !!shot.ricochet, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
   const labels = slot === 'pair' ? [] : (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
   return { id: definition.id, slot, name: definition.name, family: definition.family, detail: definition.notes,
     color: definition.color, attributes, pattern, affixes: labels }
@@ -75,6 +76,7 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
     stats.tap.shot.mirrorCurve && '点射双弧', stats.tap.shot.spread === 360 && '点射环射',
     stats.charge.shot.splash && `蓄射震击 ${decimal(stats.charge.shot.damage * stats.charge.shot.splash.scale)}`,
     stats.charge.shot.curve && '蓄射弧线',
+    stats.charge.shot.ricochet && '蓄射反弹 1 次',
     stats.tap.shot.pierce > 0 && `点射贯穿 ${stats.tap.shot.pierce}`,
     stats.charge.mode !== 'guard' && stats.charge.shot.pierce > 0 && `蓄射贯穿 ${stats.charge.shot.pierce}`,
     stats.shield > 0 && `蓄力护盾 ${stats.shield} 层`, stats.parry && '蓄力闪避',
@@ -112,11 +114,12 @@ export function buildOffers(run: Run, room: Room, bonus: number, previous: reado
   if (run.depth === 0 && !previous.length) return [{ slot: 'tap', id: 'reed' }, { slot: 'charge', id: 'reed' }]
 
   const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
-  const allowed = (id: string) => (run.layout ?? 0) >= EXPEDITION_LAYOUT || !expeditionGearIds.has(id)
+  const allowed = (gear: { id: string; chestOnly?: true }) => !gear.chestOnly &&
+    ((run.layout ?? 0) >= EXPEDITION_LAYOUT || !expeditionGearIds.has(gear.id))
   const common = gearSlots.flatMap(slot => catalog[slot].filter(item => (run.depth >= 2 || item.id !== run.loadout[slot]) &&
-    allowed(item.id) && (slot === 'accessory' ? item.id !== 'plain' : room.rewardIds.includes(item.id)))
+    allowed(item) && (slot === 'accessory' ? item.id !== 'plain' : room.rewardIds.includes(item.id)))
     .map(item => ({ slot, id: item.id })))
-  const advanced = gearSlots.flatMap(slot => catalog[slot].filter(item => item.id !== run.loadout[slot] && allowed(item.id) &&
+  const advanced = gearSlots.flatMap(slot => catalog[slot].filter(item => item.id !== run.loadout[slot] && allowed(item) &&
     !common.some(offer => offer.slot === slot && offer.id === item.id) && (slot !== 'accessory' || item.id !== 'plain'))
     .map(item => ({ slot, id: item.id })))
   const distinct = (items: typeof common) => items.filter(item => !previous.some(old => old.slot === item.slot && old.id === item.id))

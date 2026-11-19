@@ -290,8 +290,9 @@ export class Game {
       const { bounds, platforms, contour, attachedPlatforms, start, spawns, form, card } = generated
       const shape = room.kind === 'boss' ? '首领场' : form ? formLabels[form] : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
       const tidal = id === TIDE_COURT_ID
+      const chest = card && room.chestGear && gearById(room.chestGear.slot, room.chestGear.id)?.name
       return { id, name: room.name, detail: tidal ? '可选首领 · 听潮鸮' : `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
-        risk, reward: tidal ? '宝箱游月铃 · 清房回 1 生命' : card ? cardBenefit(card) : reward, card,
+        risk, reward: tidal ? '宝箱游月铃 · 清房回 1 生命' : card ? [cardBenefit(card), chest].filter(Boolean).join(' · ') : reward, card,
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour, start } }
     })
     this.plannedRoutes = { run, field, entries }

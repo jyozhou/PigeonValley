@@ -9,6 +9,7 @@ import { chargeCue, shotCue, type EffectSound } from './sound-cues.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67, downforce: 960 }
+const reflectionClearance = .05
 type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
@@ -70,6 +71,7 @@ interface Bullet extends Point {
   expires: number
   style?: AttackKind
   curve?: number
+  ricochet?: true
   splash?: Shot['splash']
   payload?: Payload
   orbit?: { angle: number; speed: number; life: number }
@@ -260,6 +262,28 @@ export class Battle {
   get maxCharge() { return this.stats.chargeTimes.length }
   get firstChargeMs() { return this.stats.chargeTimes[0] }
   get chargeRecovery() { return Math.max(0, this.chargeReadyAt - this.tick) / this.chargeCooldownTicks }
+  get ricochetAim() {
+    const { shot } = this.stats.charge
+    const angle = this.aimAngle
+    if (!shot.ricochet || angle === undefined || !this.chargeLevel || this.chargeRecovery > 0) return
+    const origin = this.player
+    const heading = direction(angle)
+    const step = shot.speed * DT
+    const frames = shot.life ?? 165
+    const reach = step * frames
+    const edge = { x: origin.x + heading.x * reach, y: origin.y + heading.y * reach }
+    const normal = { x: 0, y: 0 }
+    const at = this.noteLimit(origin, edge, normal)
+    if (!normal.x && !normal.y) return
+    const turn = { x: origin.x + heading.x * reach * at, y: origin.y + heading.y * reach * at }
+    const remaining = step * (frames - Math.max(1, Math.ceil(frames * at - 1e-8)))
+    if (remaining <= 0) return
+    const from = { x: turn.x + normal.x * reflectionClearance, y: turn.y + normal.y * reflectionClearance }
+    const dx = heading.x * remaining * (normal.x ? -1 : 1)
+    const dy = heading.y * remaining * (normal.y ? -1 : 1)
+    const end = this.noteLimit(from, { x: from.x + dx, y: from.y + dy })
+    return [origin, turn, { x: from.x + dx * end, y: from.y + dy * end }] as const
+  }
   get shieldActive() { return this.shield > 0 && this.chargeLevel > 0 }
   get parryActive() { return this.tick < this.parryUntil }
   get parryReady() { return this.stats.parry && this.tick >= this.parryReadyAt }
@@ -639,6 +663,7 @@ export class Battle {
       x: origin.x, y: origin.y, vx: aim.x * shot.speed, vy: aim.y * shot.speed,
       color, hostile, charged, radius: hostile ? 4 : charged ? 4 : 3, damage: shot.damage,
       pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve, splash: shot.splash,
+      ricochet: hostile ? undefined : shot.ricochet,
     }
     this.bullets.push(bullet)
     return bullet
@@ -762,11 +787,20 @@ export class Battle {
     const heading = direction(angle)
     const reach = shot.speed * (shot.life ?? 165) * DT
     const end = { x: origin.x + heading.x * reach, y: origin.y + heading.y * reach }
-    const { x, y, w, h } = this.bounds
-    const exitX = heading.x === 0 ? Infinity : ((heading.x > 0 ? x + w : x) - origin.x) / (end.x - origin.x)
-    const exitY = ((heading.y > 0 ? y + h : y) - origin.y) / (end.y - origin.y)
-    const at = Math.min(1, exitX, exitY, this.bulletObstruction(origin, end, 4))
+    const at = this.noteLimit(origin, end)
     return [origin, { x: origin.x + (end.x - origin.x) * at, y: origin.y + (end.y - origin.y) * at }]
+  }
+
+  private noteLimit(from: Point, to: Point, normal?: Point) {
+    const { x, y, w, h } = this.bounds
+    const dx = to.x - from.x, dy = to.y - from.y
+    const exitX = dx === 0 ? Infinity : ((dx > 0 ? x + w : x) - from.x) / dx
+    const exitY = dy === 0 ? Infinity : ((dy > 0 ? y + h : y) - from.y) / dy
+    const edge = Math.min(1, exitX, exitY)
+    const wall = this.bulletObstruction(from, to, 4, normal)
+    if (wall <= edge) return wall
+    if (normal) normal.x = normal.y = 0
+    return edge
   }
 
   private previewNote(origin: Point, angle: number, shot: Shot, maxFrames: number): Point[] {
@@ -790,12 +824,21 @@ export class Battle {
     return trails
   }
 
-  private bulletObstruction(from: Point, to: Point, radius: number): number {
+  private bulletObstruction(from: Point, to: Point, radius: number, normal?: Point): number {
     let closest = Infinity
+    const dx = to.x - from.x, dy = to.y - from.y
     for (const wall of this.bulletWalls[radius]) {
       if (Math.max(from.x, to.x) < wall.x || Math.min(from.x, to.x) > wall.x + wall.w ||
           Math.max(from.y, to.y) < wall.y || Math.min(from.y, to.y) > wall.y + wall.h) continue
-      closest = Math.min(closest, segmentRect(from, to, wall))
+      const at = segmentRect(from, to, wall)
+      if (normal && Number.isFinite(at) && at <= closest + 1e-8) {
+        if (at < closest - 1e-8) normal.x = normal.y = 0
+        const entryX = dx > 0 ? wall.x : wall.x + wall.w
+        const entryY = dy > 0 ? wall.y : wall.y + wall.h
+        if (dx && Math.abs(from.x + dx * at - entryX) < 1e-6) normal.x = -Math.sign(dx)
+        if (dy && Math.abs(from.y + dy * at - entryY) < 1e-6) normal.y = -Math.sign(dy)
+      }
+      closest = Math.min(closest, at)
     }
     return closest
   }
@@ -811,7 +854,8 @@ export class Battle {
         const angle = bullet.orbit.angle += .077
         next = { x: player.x + Math.cos(angle) * 28, y: player.y + Math.sin(angle) * 28 }
       }
-      let blockedAt = this.bulletObstruction(bullet, next, bullet.radius)
+      let normal = bullet.ricochet && !bullet.orbit ? { x: 0, y: 0 } : undefined
+      let blockedAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
       if (bullet.hostile) {
         const hit = movingHit(bullet, next, player, this.previousPlayer, player.radius + bullet.radius)
         if (hit < blockedAt) {
@@ -833,13 +877,26 @@ export class Battle {
           bullet.hitIds.push(target.id)
           if (bullet.pierce-- <= 0) {
             blockedAt = at
+            normal = undefined
             break
           }
         }
       }
-      if (blockedAt !== Infinity || !inside(next, this.bounds)) continue
-      bullet.x = next.x
-      bullet.y = next.y
+      if (blockedAt !== Infinity) {
+        if (!normal || !normal.x && !normal.y) continue
+        const impact = { x: bullet.x + (next.x - bullet.x) * blockedAt, y: bullet.y + (next.y - bullet.y) * blockedAt }
+        bullet.x = impact.x + normal.x * reflectionClearance
+        bullet.y = impact.y + normal.y * reflectionClearance
+        if (normal.x) bullet.vx = -bullet.vx
+        if (normal.y) bullet.vy = -bullet.vy
+        bullet.ricochet = undefined
+        this.show('fire', impact, { direction: Math.atan2(bullet.vy, bullet.vx), form: 'chime', color: bullet.color })
+        this.sounds.push('ricochet')
+      } else {
+        if (!inside(next, this.bounds)) continue
+        bullet.x = next.x
+        bullet.y = next.y
+      }
       this.bullets[remaining++] = bullet
     }
     this.bullets.length = remaining

@@ -4,6 +4,7 @@ import type { Offer } from './save.ts'
 export const TIDE_COURT_ID = 'tide-court'
 export const TIDE_COURT_DEPTH = 6
 export const tideEchoReach = 42
+export const tideCourtReward = { slot: 'charge', id: 'moonchime', affixes: ['haste', 'lining'] } satisfies Offer
 
 export const tideCourtRoom = {
   id: TIDE_COURT_ID,
@@ -19,6 +20,7 @@ export const tideCourtRoom = {
   ],
   spawns: [{ x: 283, y: 348, enemy: 'tide-owl' }],
   rewardIds: ['reed', 'zither', 'horn'],
+  chestGear: tideCourtReward,
 } satisfies Omit<Room, 'region'> & { region: 'tidal' }
 
 const tideShot = (count: number, spread: number, gap: number, speed: number, life: number, curve?: number): Shot =>
@@ -46,6 +48,5 @@ export const tideOwl = {
   ],
 }
 
-export const tideCourtReward: Offer = { slot: 'charge', id: 'moonchime', affixes: ['haste', 'lining'] }
 export const tideCourtHint = ['潮镜庭', '星窑停火的夜，雏鸟从潮门下渡水。', '守潮者留下记号：停羽不指路，留一声在原处。']
 export const tideCourtCoda = ['潮镜回声', '第一声落在水里，第二声从远岸回来。', '阿翎终于听清，谷里留的静默也是归途。']

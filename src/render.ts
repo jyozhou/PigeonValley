@@ -15,7 +15,7 @@ import { drawGearGlyph } from './gear-art.ts'
 import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
 import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, slotLabels } from './loot.ts'
-import { clamp, distance, inside, randomSource, type Point, type Rect } from './math.ts'
+import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
 import { drawBird, type BirdPose } from './pixel-art.ts'
 import type { RoomCard } from './room-cards.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
@@ -451,10 +451,9 @@ function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, tidal: boo
   }
 }
 
-function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hollow: boolean, reduced: boolean, art: RoomArtwork) {
+function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean, reduced: boolean, art: RoomArtwork) {
   const { bounds, room, player } = battle
   const tidal = room.region === 'tidal'
-  const visible = { ...camera, w: view.w / COMBAT_ZOOM, h: view.h / COMBAT_ZOOM }
   paintRoomExterior(ctx, bounds, visible, hollow, tidal)
   ctx.save()
   ctx.beginPath()
@@ -462,8 +461,8 @@ function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hol
   ctx.clip()
   const depth = reduced ? 0 : .33
   ctx.save()
-  ctx.translate((camera.x + visible.w / 2 - bounds.x - bounds.w / 2) * depth,
-    (camera.y + visible.h / 2 - bounds.y - bounds.h / 2) * depth * .8)
+  ctx.translate((visible.x + visible.w / 2 - bounds.x - bounds.w / 2) * depth,
+    (visible.y + visible.h / 2 - bounds.y - bounds.h / 2) * depth * .8)
   if (art.depth) ctx.drawImage(art.depth as unknown as CanvasImageSource, bounds.x, bounds.y, bounds.w, bounds.h)
   else paintRoomDepth(ctx, room, bounds, hollow, tidal)
   ctx.restore()
@@ -1360,15 +1359,17 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
   const { safe, center } = game.hud
+  const visible = { ...camera, w: view.w / COMBAT_ZOOM, h: view.h / COMBAT_ZOOM }
+  const nearView = pad(visible, 64)
   ctx.save()
   ctx.translate(view.x, view.y)
   ctx.scale(COMBAT_ZOOM, COMBAT_ZOOM)
   ctx.translate(-camera.x, -camera.y)
-  roomLayers(ctx, battle, camera, view, hollow, reduced, art)
+  roomLayers(ctx, battle, visible, hollow, reduced, art)
   const world = game.world
   if (world) {
-    for (const prop of world.props) roomProp(ctx, prop, game, now)
-    for (const drop of world.state.drops) lootArt(ctx, drop, now, reduced)
+    for (const prop of world.props) if (inside(prop, nearView)) roomProp(ctx, prop, game, now)
+    for (const drop of world.state.drops) if (inside(drop, nearView)) lootArt(ctx, drop, now, reduced)
     const nearest = game.inBattle ? game.nearestProp : undefined
     if (nearest) {
       for (let part = 1; part < 9; part += 2) {
@@ -1391,7 +1392,9 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       line(ctx, x - 6, y - 37, x, y - 31, color, 1.6)
       line(ctx, x, y - 31, x + 6, y - 37, color, 1.6)
     }
+    // A foe outside the camera can still warn of a shot that crosses the visible room.
     telegraph(ctx, battle, target)
+    if (!inside(target, nearView)) continue
     enemy(ctx, target, battle.tick, reduced)
     if (target.elements) {
       let index = 0
@@ -1402,7 +1405,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       }
     }
   }
-  for (const bullet of battle.bullets) if (!bullet.hostile) projectile(ctx, bullet, reduced)
+  for (const bullet of battle.bullets) if (!bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced)
   hitEffects(ctx, effects, now, reduced)
   const manualAim = battle.aimAngle
   const automatic = battle.isAiming && manualAim === undefined ? battle.automaticAim : undefined
@@ -1416,6 +1419,16 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     const unitX = Math.cos(face)
     const unitY = Math.sin(face)
     const radius = full ? 23 : level > 0 ? 20 : 18
+    const prediction = battle.ricochetAim
+    if (prediction) {
+      const [start, turn, end] = prediction
+      ctx.save()
+      ctx.setLineDash?.([8, 6])
+      line(ctx, start.x, start.y, turn.x, turn.y, '#b5dcff95', 1.45)
+      line(ctx, turn.x, turn.y, end.x, end.y, '#9cd3ffb8', 1.65)
+      ctx.restore()
+      diamond(ctx, turn.x, turn.y, 4.4, 4.4, '#dbeeff', '#294364')
+    }
     if (manualAim !== undefined) {
       ctx.save()
       ctx.translate(player.x - unitX * 32, player.y - unitY * 32)
@@ -1496,7 +1509,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     if (battle.parryActive) ring(ctx, player.x, player.y, 30, '#d5a4ff', 2.5)
     if (battle.isAiming || reduced) rect(ctx, Math.round(player.x) - 1, Math.round(player.y) - 1, 2, 2, '#fff9ec')
   }
-  for (const bullet of battle.bullets) if (bullet.hostile) projectile(ctx, bullet, reduced)
+  for (const bullet of battle.bullets) if (bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced)
   if (game.debug) debugBodies(ctx, battle)
   ctx.restore()
   if (!game.inBattle) return
@@ -1626,7 +1639,13 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
     ctx.beginPath()
     ctx.rect(px + 1, y + 26, 34, 22)
     ctx.clip()
-    for (const [index, angle] of pattern.headings.entries()) {
+    if (pattern.ricochet) {
+      const mirrorX = px + 29
+      line(ctx, mirrorX + 1, y + 29, mirrorX + 1, y + 46, '#769aa8')
+      line(ctx, origin, y + 42, mirrorX, y + 37, gear.color)
+      line(ctx, mirrorX, y + 37, origin + 7, y + 30, gear.color)
+      diamond(ctx, mirrorX, y + 37, 2, 2.5, '#f2e9cf')
+    } else for (const [index, angle] of pattern.headings.entries()) {
       const reach = pattern.radial ? 12 : pattern.sequential ? 24 - index * Math.min(5, 17 / pattern.headings.length) : 23
       const curve = pattern.curves?.[index] ?? pattern.curve
       const rise = Math.sin(angle) * (pattern.radial ? 8 : 14)

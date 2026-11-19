@@ -84,6 +84,7 @@ const motifs = {
   'charge-ready': [note('chime', 81, 0, .145, .76), note('harp', 86, .033, .142, .70)],
   guard: [note('drum', 62, 0, .086, .70), note('chime', 74, .009, .145, 1.15, .55)],
   stomp: [note('drum', 50, 0, .138, 1.18, .8), note('zither', 62, .017, .106, .44)],
+  ricochet: [note('drum', 59, 0, .052, .43), note('chime', 84, .011, .115, .72), note('chime', 79, .048, .085, .36)],
   pickup: [note('harp', 76, 0, .092, .74), note('chime', 81, .041, .140, .91)],
   portal: [note('horn', 57, 0, .196, .60), note('harp', 69, .051, .180, .64), note('chime', 76, .104, .202, .84)],
   'boss-phase': [note('drum', 45, 0, .232, .94), note('horn', 50, .052, .235, .96, .73), note('horn', 57, .134, .187, .56, .89)],

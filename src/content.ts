@@ -1,11 +1,12 @@
 import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
-import { affixes, defense, resolveModifiers, type GearSlot, type GearStats } from './gear-effects.ts'
+import { affixes, defense, resolveModifiers, validAffixes, type GearSlot, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
+import type { Offer } from './save.ts'
 import type { ShotVoice } from './sound-cues.ts'
-import { tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
+import { aftertone, tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
 import { tideCourtRoom, tideOwl } from './tide-court.ts'
 export type { GearSlot } from './gear-effects.ts'
 
@@ -19,6 +20,7 @@ export interface Shot {
   life?: number
   curve?: number
   mirrorCurve?: true
+  ricochet?: true
   splash?: { radius: number; scale: number }
 }
 
@@ -82,7 +84,7 @@ export const STARTER = instruments[0]
 export const instrumentById = (id: string) => instruments.find(instrument => instrument.id === id)
 
 export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<GearSlot, readonly string[]>> }
-type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats }
+type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true }
 export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
 export interface ChargeAttack extends Gear {
   shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
@@ -149,6 +151,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
   ...expeditionCharges,
+  aftertone,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -309,6 +312,7 @@ export interface Room {
   platforms: Rect[]
   spawns: (Point & { enemy: string })[]
   rewardIds: string[]
+  chestGear?: Offer & { slot: GearSlot }
 }
 
 export function solidTerrain(room: Room): readonly Rect[] {
@@ -485,5 +489,7 @@ export function validateContent() {
       if (!enemy || !canSpawn(spawn, enemy.radius)) throw new Error('Invalid spawn in ' + room.id)
     }
     if (room.rewardIds.some(id => !instrumentById(id))) throw new Error('Unknown reward in ' + room.id)
+    const gear = room.chestGear
+    if (gear && (!gearById(gear.slot, gear.id) || !validAffixes(gear.slot, gear.affixes))) throw new Error('Invalid chest gear in ' + room.id)
   }
 }

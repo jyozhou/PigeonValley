@@ -4,7 +4,7 @@ import { clamp, distance, inside, pad, randomSource, type Point, type Rect } fro
 import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import { expeditionStories } from './expedition-rooms.ts'
-import { TIDE_COURT_ID, tideCourtReward } from './tide-court.ts'
+import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
@@ -479,7 +479,7 @@ export class FieldActivity {
   constructor(readonly room: Room, seed: number, depth: number, final: boolean, readonly offers: readonly Offer[], restored?: FieldState) {
     this.props = propsIn(room, seed, depth, final)
     this.solids = solidTerrain(room)
-    const chestLoot = room.id === TIDE_COURT_ID ? tideCourtReward : offers[1]
+    const chestLoot = room.chestGear ?? offers[1]
     this.state = restored ? { ...restored, drops: [...restored.drops] } :
       { chestOpen: false, purchases: 0, drops: [], ...(chestLoot ? { chestLoot } : {}) }
   }

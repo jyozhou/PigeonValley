@@ -91,6 +91,20 @@ const glyphs = {
     '.....xAx',
     '......x',
   ],
+  tideGong: [
+    '........xxx',
+    '.......xh.x',
+    '.......xHxx',
+    '......xHAx',
+    '.....xHAAdx',
+    '....xAHhdAdx',
+    '...xAHhAAAdx',
+    '..xAHAAHAdx',
+    '.xAAdAAAxx',
+    '.xAAAdxx',
+    '..xxx.xHx',
+    '.......x',
+  ],
   rattle: [
     '.....xx',
     '..xx.xx.xx',
@@ -240,7 +254,7 @@ const shapes = {
   plain: 'clasp', 'wing-guard': 'clasp', 'spare-reed': 'pouch', 'quick-spool': 'rattle', tailwind: 'feather',
   'near-note': 'clasp', 'turn-chime': 'bell', 'last-feather': 'feather', 'sky-knot': 'clasp', 'heel-bell': 'bell',
   'empty-roost': 'clasp', 'full-roost': 'pouch', throughwind: 'feather',
-  'star-seed': 'starSeed', 'laurel-harp': 'laurelHarp', 'heron-whistle': 'whistle', 'wick-drum': 'wickDrum',
+  'star-seed': 'starSeed', 'laurel-harp': 'laurelHarp', 'heron-whistle': 'whistle', 'wick-drum': 'wickDrum', aftertone: 'tideGong',
   'dawn-sash': 'sash', 'ground-star': 'anklet', 'toll-cord': 'tollCord',
 } satisfies Record<string, Glyph>
 
