@@ -1,4 +1,7 @@
 import alingPortrait from '../art/aling-display.png'
+import chorusPortrait from '../art/boss-chorus.png'
+import keeperPortrait from '../art/boss-keeper.png'
+import owlPortrait from '../art/boss-owl.png'
 import homecomingArt from '../art/homecoming.jpg'
 import starKilnArt from '../art/star-kiln.jpg'
 import tideCourtArt from '../art/tide-court.jpg'
@@ -34,8 +37,10 @@ type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
 type Backdrop = 'title' | 'valley' | 'hollow' | 'tidal' | 'dawn'
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
-const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait }
+const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait,
+  keeper: keeperPortrait, chorus: chorusPortrait, owl: owlPortrait }
 type ArtKey = keyof typeof artPaths
+const bossPortraits: Readonly<Partial<Record<string, ArtKey>>> = { bell: 'keeper', heart: 'chorus', 'tide-court': 'owl' }
 type Effect = BattleVisual & { began: number; duration: number }
 type PlayerAnimation = { pose?: BirdPose['pose']; since: number }
 
@@ -1838,7 +1843,7 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
     text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
 }
 
-function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, portrait?: Artwork) {
+function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, portrait?: Artwork, boss?: Artwork) {
   if (illustratedEnding) {
     const top = view.y + view.h * .37
     const shade = ctx.createLinearGradient(0, top, 0, view.y + view.h)
@@ -1905,11 +1910,24 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
   } else if (game.scene === 'practice') {
     plate(ctx, 25, 140, 310, 482, surface, stroke, 8)
     header(ctx, '首领训练', 184, game.practiceStatus)
-    const { feathers, bosses, wins } = game.journal.data.profile
+    const { feathers } = game.journal.data.profile
     text(ctx, '回声 ' + feathers, 180, 243, 14, gold, 'center')
-    if (!bosses.length && !wins) text(ctx, '在挑战中遇见首领后开放对应训练。', 180, 267, 12, muted, 'center')
+    if (!game.practiceRooms.length) text(ctx, '在挑战中遇见首领后开放对应训练。', 180, 267, 12, muted, 'center')
     else if (game.run) text(ctx, '使用本局配装', 180, 267, 12, mint, 'center')
   } else {
+    if (boss) {
+      const tone = game.battle?.room.region === 'tidal' ? mint : game.battle?.room.region === 'hollow' ? '#edb8ce' : gold
+      const light = ctx.createRadialGradient(180, 138, 13, 180, 138, 89)
+      light.addColorStop(0, tone + '36')
+      light.addColorStop(1, tone + '00')
+      ctx.fillStyle = light
+      ctx.fillRect(88, 46, 184, 184)
+      ring(ctx, 180, 138, 74, tone + '4d')
+      ring(ctx, 180, 138, 80, tone + '23')
+      diamond(ctx, 100, 138, 4, 6, tone + '87')
+      diamond(ctx, 260, 138, 4, 6, tone + '87')
+      drawPortrait(ctx, boss, { x: 100, y: 58, w: 160, h: 160 })
+    }
     plate(ctx, 25, 234, 310, 314, surface, stroke, 8)
     const paused = game.scene === 'paused'
     if (game.isGearTrial) header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 276,
@@ -1918,11 +1936,14 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
   }
 }
 
-function controls(ctx: Context, game: Game) {
+function controls(ctx: Context, game: Game, practiceArt?: readonly (Artwork | undefined)[]) {
   const buttons = game.buttons()
   const active = game.scene === 'route' && !game.error ? game.routePreview : []
   buttons.forEach((button, i) => {
-    if (!button.card) buttonArt(ctx, button, game.pressedButton === button.title, active[i], game.confirmProgress)
+    const pressed = game.pressedButton === button.title
+    if (!button.card) buttonArt(ctx, button, pressed, active[i], game.confirmProgress)
+    const preview = practiceArt?.[i]
+    if (preview) drawPortrait(ctx, preview, { x: button.bounds.x + 8, y: button.bounds.y + (pressed ? 4 : 2), w: 44, h: 44 })
     if (button.icon === 'loot' && game.hasUnreadLoot) {
       const { x, y, w } = button.bounds
       diamond(ctx, x + w - 9, y + 7, 3.8, 4.7, gold, '#283146')
@@ -2186,13 +2207,15 @@ export class Renderer {
     this.updateEffects(battle, now)
     const onTitle = game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice'
     const portrait = (onTitle || game.scene === 'equipment') ? this.image('aling') : undefined
+    const boss = game.scene === 'paused' && battle ? this.bossPortrait(battle.room.id) : undefined
+    const trainingArt = game.scene === 'practice' ? game.practiceRooms.map(arena => this.bossPortrait(arena.id)) : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
     if (battle) combat(ctx, game, battle, this.camera, view, this.animation, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed))
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
-      overlay(ctx, game, view, illustratedEnding, portrait)
-    controls(ctx, game)
+      overlay(ctx, game, view, illustratedEnding, portrait, boss)
+    controls(ctx, game, trainingArt)
     if (game.saving) {
       const { safe, center } = game.hud
       const y = safe.y + safe.h - 41
@@ -2218,6 +2241,11 @@ export class Renderer {
       })
     }
     return this.artwork.get(key)
+  }
+
+  private bossPortrait(room: string) {
+    const key = bossPortraits[room]
+    return key && this.image(key)
   }
 
   private backdrop(key: Backdrop) {
