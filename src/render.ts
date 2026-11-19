@@ -1,5 +1,5 @@
 import type { BattleVisual } from './battle.ts'
-import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, WIDTH } from './config.ts'
+import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
 import { roomById, type AttackKind } from './content.ts'
 import { affixById, elementArt, elements } from './gear-effects.ts'
 import { gearCards, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
@@ -8,6 +8,8 @@ import { clamp, distance, inside, randomSource, type Point, type Rect } from './
 import { drawBird, type BirdPose } from './pixel-art.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
+import { paintBoundaryResponse, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
+import { paintRoomDepth } from './scene-depth.ts'
 
 export interface Viewport {
   width: number
@@ -19,6 +21,7 @@ export interface Viewport {
 
 type Context = CanvasRenderingContext2D
 type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
+type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
 type Backdrop = 'title' | 'valley' | 'hollow'
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
@@ -357,12 +360,70 @@ function potionIcon(ctx: Context, x: number, y: number) {
 
 function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
   const { bounds, room } = battle
-  const edge = hollow ? '#a1767552' : '#819caa4a'
-  rect(ctx, bounds.x, bounds.y, 1, bounds.h, edge)
-  rect(ctx, bounds.x + bounds.w - 1, bounds.y, 1, bounds.h, edge)
-  rect(ctx, bounds.x, bounds.y, bounds.w, 1, edge)
-  platform(ctx, { x: bounds.x, y: bounds.y + bounds.h - 3, w: bounds.w, h: 16 }, hollow)
+  paintRoomShell(ctx, bounds, room.platforms, hollow)
+  platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
   for (const block of room.platforms) platform(ctx, block, hollow)
+}
+
+function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, time: number) {
+  if (hollow) {
+    for (let i = 0; i < 16; i++) {
+      const fromRight = i % 2 === 0
+      const rise = (time / 11 + i * 47) % h
+      const edge = 30 + i * 37 % (w * .21) + Math.sin(rise / 59 + i) * 9
+      const px = fromRight ? x + w - edge : x + edge
+      const py = y + h - rise
+      const glow = '#eca77b' + (i % 5 === 0 ? '76' : '48')
+      if (i % 4 === 0) line(ctx, px - 1, py + 6, px, py, '#a9725a53')
+      rect(ctx, px, py, i % 5 ? 1.5 : 2, i % 5 ? 1.5 : 2, glow)
+    }
+    return
+  }
+  for (let i = 0; i < 4; i++) {
+    const length = w * (.27 + i * .075)
+    const bx = x - length + ((time / (11 + i * 4) + i * 171) % (w + length))
+    const by = y + h * (.17 + i * .206)
+    ctx.beginPath()
+    ctx.moveTo(bx, by + 12)
+    ctx.quadraticCurveTo(bx + length * .30, by - 7, bx + length * .51, by + 1)
+    ctx.quadraticCurveTo(bx + length * .77, by + 11, bx + length, by - 4)
+    ctx.strokeStyle = '#bddbd41b'
+    ctx.lineWidth = 7 + i * 2
+    ctx.stroke()
+    ctx.strokeStyle = '#b6dfd733'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+  }
+  for (let i = 0; i < 8; i++) {
+    const px = x - 58 + (time / 34 + i * 71) % (w + 58)
+    const py = y + h * (.20 + (i % 5) * .091) + Math.sin(time / 1300 + i) * 7
+    line(ctx, px - 7, py - 2, px, py, '#adcab47a', 1.2)
+    line(ctx, px, py, px + 5, py - 3, '#adcab47a', 1.2)
+  }
+}
+
+function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hollow: boolean, reduced: boolean, art: RoomArtwork) {
+  const { bounds, room, player } = battle
+  const visible = { ...camera, w: view.w / COMBAT_ZOOM, h: view.h / COMBAT_ZOOM }
+  paintRoomExterior(ctx, bounds, visible, hollow)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h)
+  ctx.clip()
+  const depth = reduced ? 0 : .33
+  ctx.save()
+  ctx.translate((camera.x + visible.w / 2 - bounds.x - bounds.w / 2) * depth,
+    (camera.y + visible.h / 2 - bounds.y - bounds.h / 2) * depth * .8)
+  if (art.depth) ctx.drawImage(art.depth as unknown as CanvasImageSource, bounds.x, bounds.y, bounds.w, bounds.h)
+  else paintRoomDepth(ctx, room, bounds, hollow)
+  ctx.restore()
+  roomAir(ctx, bounds, hollow, reduced ? 0 : battle.tick * TICK_MS)
+  ctx.restore()
+  if (art.shell) {
+    const { layer, area } = art.shell
+    ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
+  } else terrainArt(ctx, battle, hollow)
+  paintBoundaryResponse(ctx, bounds, player, hollow)
 }
 
 function chest(ctx: Context, x: number, y: number, open: boolean) {
@@ -860,7 +921,7 @@ function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect,
 }
 
 function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect, animation: PlayerAnimation,
-    effects: Effect[], now: number, hollow: boolean, terrain?: Layer) {
+    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork) {
   const { player } = battle
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
@@ -869,8 +930,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   ctx.translate(view.x, view.y)
   ctx.scale(COMBAT_ZOOM, COMBAT_ZOOM)
   ctx.translate(-camera.x, -camera.y)
-  if (terrain) ctx.drawImage(terrain as unknown as CanvasImageSource, bounds.x, bounds.y, bounds.w, bounds.h + 14)
-  else terrainArt(ctx, battle, hollow)
+  roomLayers(ctx, battle, camera, view, hollow, reduced, art)
   const world = game.world
   if (world) {
     for (const prop of world.props) roomProp(ctx, prop, game, now)
@@ -1487,7 +1547,7 @@ export class Renderer {
   private readonly backdrops = new Map<Backdrop, Layer>()
   private readonly artwork = new Map<'valley' | 'hollow', Artwork>()
   private readonly requestedArt = new Set<'valley' | 'hollow'>()
-  private terrain?: { room: Battle['room']; layer: Layer }
+  private scenery?: { room: Battle['room']; art: RoomArtwork }
 
   constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
       private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {}
@@ -1504,7 +1564,7 @@ export class Renderer {
     this.top = area.top + (h - HEIGHT * this.scale) / 2
     this.canvas.width = Math.round(width * this.ratio)
     this.canvas.height = Math.round(height * this.ratio)
-    this.terrain = undefined
+    this.scenery = undefined
     const top = clamp(hudTop ?? area.top, area.top, Math.max(area.top, area.bottom - 1))
     this.viewport = {
       screen: { ...this.point(0, 0), w: width / this.scale, h: height / this.scale },
@@ -1522,16 +1582,27 @@ export class Renderer {
     const view = this.viewport.screen
     const room = game.battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
     const key = room?.region === 'hollow' ? 'hollow' : room ? 'valley' : 'title'
+    if (game.battle) this.follow(game.battle, game.battle !== this.previousBattle)
+    else this.scenery = undefined
     const cover = Math.max(this.width / WIDTH, this.height / HEIGHT)
     ctx.setTransform(this.ratio * cover, 0, 0, this.ratio * cover,
       this.ratio * (this.width - WIDTH * cover) / 2, this.ratio * (this.height - HEIGHT * cover) / 2)
     ctx.imageSmoothingEnabled = false
-    this.backdrop(key)
+    if (game.battle && !game.settings.reducedMotion) {
+      const { x, y, w, h } = game.battle.bounds
+      const dx = (this.camera.x + view.w / (2 * COMBAT_ZOOM) - x) / w - .5
+      const dy = (this.camera.y + view.h / (2 * COMBAT_ZOOM) - y) / h - .5
+      ctx.save()
+      ctx.translate(WIDTH / 2 - clamp(dx * 31, -15, 15), HEIGHT / 2 - clamp(dy * 42, -21, 21))
+      ctx.scale(1.1, 1.1)
+      ctx.translate(-WIDTH / 2, -HEIGHT / 2)
+      this.backdrop(key)
+      ctx.restore()
+    } else this.backdrop(key)
     ctx.setTransform(scale, 0, 0, scale, this.ratio * this.left, this.ratio * this.top)
-    if (game.battle) this.follow(game.battle, game.battle !== this.previousBattle)
     this.updateEffects(game.battle, now)
     if (game.battle) combat(ctx, game, game.battle, this.camera, view, this.animation, this.effects, now,
-      key === 'hollow', this.roomTerrain(game.battle, key === 'hollow'))
+      key === 'hollow', this.roomArtwork(game.battle, key === 'hollow'))
     else if (game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice') titleArt(ctx, now, game.settings.reducedMotion)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result) overlay(ctx, game, view)
     controls(ctx, game)
@@ -1582,21 +1653,29 @@ export class Renderer {
     else scenery(this.ctx, key)
   }
 
-  private roomTerrain(battle: Battle, hollow: boolean): Layer | undefined {
-    if (this.terrain?.room === battle.room) return this.terrain.layer
+  private rasterize(area: Rect, resolution: number, paint: (ctx: Context) => void) {
     const layer = this.makeLayer?.()
     if (!layer) return
-    const { x, y, w, h } = battle.bounds
-    const resolution = clamp(this.ratio * this.scale * COMBAT_ZOOM, 1, 2)
+    const { x, y, w, h } = area
     layer.width = Math.ceil(w * resolution)
-    layer.height = Math.ceil((h + 14) * resolution)
+    layer.height = Math.ceil(h * resolution)
     const ctx = layer.getContext('2d')
     if (!ctx) return
-    const sx = layer.width / w, sy = layer.height / (h + 14)
+    const sx = layer.width / w, sy = layer.height / h
     ctx.setTransform(sx, 0, 0, sy, -x * sx, -y * sy)
-    terrainArt(ctx, battle, hollow)
-    this.terrain = { room: battle.room, layer }
+    paint(ctx)
     return layer
+  }
+
+  private roomArtwork(battle: Battle, hollow: boolean): RoomArtwork {
+    if (this.scenery?.room === battle.room) return this.scenery.art
+    const area = shellArea(battle.bounds)
+    const resolution = clamp(this.ratio * this.scale * COMBAT_ZOOM, 1, 1.6)
+    const shell = this.rasterize(area, resolution, ctx => terrainArt(ctx, battle, hollow))
+    const depth = this.rasterize(battle.bounds, .84, ctx => paintRoomDepth(ctx, battle.room, battle.bounds, hollow))
+    const art = { shell: shell ? { layer: shell, area } : undefined, depth }
+    this.scenery = { room: battle.room, art }
+    return art
   }
 
   private follow(battle: Battle, reset: boolean) {
