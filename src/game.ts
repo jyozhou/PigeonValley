@@ -13,7 +13,7 @@ import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
 export interface CombatViewport { screen: Rect; safe: Rect }
 interface RoutePreview {
@@ -170,7 +170,7 @@ export class Game {
   }
   get checkpointHint() { return this.pending?.hint }
   get battlePaused() {
-    return this.scene === 'paused' || this.scene === 'equipment' && this.equipmentReturn === 'paused' ||
+    return this.scene === 'paused' || this.scene === 'restart' || this.scene === 'equipment' && this.equipmentReturn === 'paused' ||
       this.scene === 'settings' && this.settingsReturn === 'paused'
   }
   get pressedButton() { return this.heldButton?.button.title }
@@ -387,12 +387,19 @@ export class Game {
           button('重开试奏', 393, () => this.retryGearTrial()),
           halfButton('角色装备', 452, 0, () => this.showEquipment()),
           halfButton('结束试奏', 452, 1, () => this.finishGearTrial()), settings]
+        const bottom = this.run && !this.practiceRoom && this.pausedScene !== 'training' ? [
+          { ...settings, bounds: { ...settings.bounds, w: 173 } },
+          { title: '开新局', bounds: { x: 219, y: 508, w: 103, h: 48 }, act: () => this.open('restart') },
+        ] : [settings]
         return [button('继续', 334, () => this.open(this.pausedScene), undefined, true),
           button(this.pausedScene === 'training' ? '重开训练房' : this.pausedScene === 'field' ? '回到检查点' : '重进当前房间', 393,
             () => this.practiceRoom ? this.trainBoss(this.practiceRoom) : this.pausedScene === 'training' ? this.train() : this.resume()),
           halfButton('角色装备', 452, 0, () => this.showEquipment()),
-          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title')), settings]
+          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title')), ...bottom]
       }
+      case 'restart':
+        return [{ ...halfButton('保留本局', 422, 0, () => this.open('paused')), primary: true },
+          halfButton('确认开新局', 422, 1, () => this.restartRun())]
       case 'equipment':
       case 'reward':
         return this.equipmentButtons()
@@ -764,6 +771,15 @@ export class Game {
 
   start(challenge = false, replaySeed?: number) {
     if (this.saving || this.error || this.run || challenge && !this.journal.data.profile.wins) return
+    this.startRun(challenge, replaySeed)
+  }
+
+  private restartRun() {
+    if (this.saving || this.error || this.scene !== 'restart' || !this.run) return
+    this.startRun(this.run.maxHp === 1)
+  }
+
+  private startRun(challenge: boolean, replaySeed?: number) {
     const maxHp = challenge ? 1 : MAX_HP + this.journal.data.profile.lifeBonus
     const run: Run = { room: 'gate', campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT,
       seed: (replaySeed ?? this.seed()) >>> 0,

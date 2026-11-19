@@ -1957,6 +1957,10 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     plate(ctx, 25, 207, 310, 304, surface, stroke, 8)
     header(ctx, '谷中记事', 253)
     game.storyLines.forEach((line, i) => text(ctx, line, 180, 300 + i * 33, 13, i === 0 ? gold : ink, 'center', false, 278))
+  } else if (game.scene === 'restart') {
+    plate(ctx, 25, 238, 310, 253, surface, stroke, 8)
+    header(ctx, '开新局', 287, '新局会替换当前房间与局内装备。')
+    text(ctx, '从风门出发，保留长期战绩和设置。', 180, 353, 12, mint, 'center')
   } else if (game.scene === 'ending') {
     const { ending } = game
     const won = ending?.result === 'win'
