@@ -3,6 +3,7 @@ import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
 import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
+import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
@@ -53,6 +54,7 @@ const songs = new Map<Music, WxAudio>()
 const seed = parseRunSeed(wx.getLaunchOptionsSync?.()?.query?.seed)
 let afterShow = true
 let currentMusic: Music | undefined
+const shouldDraw = drawCadence()
 const game = new Game(new SaveJournal({
   get: key => {
     const data = wx.getStorageSync(key)
@@ -124,9 +126,10 @@ resize()
 
 function frame() {
   if (afterShow) {
-    game.frame(Date.now())
+    const now = Date.now()
+    game.frame(now)
     syncMusic()
-    renderer.draw(game)
+    if (shouldDraw(now)) renderer.draw(game)
   }
   requestAnimationFrame(frame)
 }

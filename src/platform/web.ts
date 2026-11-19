@@ -3,6 +3,7 @@ import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
 import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
+import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
@@ -20,6 +21,7 @@ const params = new URLSearchParams(location.search)
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
 let audioReady = false
+const shouldDraw = drawCadence()
 const game = new Game(new SaveJournal({
   get: key => localStorage.getItem(key) ?? undefined,
   set: (key, value) => localStorage.setItem(key, value),
@@ -94,7 +96,7 @@ resize()
 function frame(now: number) {
   game.frame(now)
   syncMusic()
-  renderer.draw(game)
+  if (shouldDraw(now)) renderer.draw(game)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
