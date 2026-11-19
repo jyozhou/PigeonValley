@@ -15,7 +15,7 @@ validateCampaigns()
 async function prepare(name, out = `dist/${name}`) {
   await mkdir(out, { recursive: true })
   await mkdir(out + '/art', { recursive: true })
-  await Promise.all(['wind-valley.jpg', 'star-kiln.jpg'].map(file => copyFile(`art/${file}`, `${out}/art/${file}`)))
+  await Promise.all(['wind-valley.jpg', 'star-kiln.jpg', 'aling-display.png'].map(file => copyFile(`art/${file}`, `${out}/art/${file}`)))
   await writeSounds(out + '/sound')
 
   const options = {

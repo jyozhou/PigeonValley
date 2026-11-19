@@ -27,6 +27,8 @@ type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
 type Backdrop = 'title' | 'valley' | 'hollow'
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
+const artPaths = { valley: 'art/wind-valley.jpg', hollow: 'art/star-kiln.jpg', aling: 'art/aling-display.png' }
+type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 type PlayerAnimation = { pose?: BirdPose['pose']; since: number }
 
@@ -1082,21 +1084,30 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   battleFooter(ctx, game, battle)
 }
 
-function titleArt(ctx: Context, now: number, reduced: boolean) {
-  const drift = reduced ? 0 : Math.sin(now / 650)
+function drawPortrait(ctx: Context, art: Artwork, { x, y, w, h }: Rect) {
+  const scale = Math.min(w / art.width, h / art.height)
+  const width = art.width * scale, height = art.height * scale
+  ctx.save()
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(art.image, x + (w - width) / 2, y + (h - height) / 2, width, height)
+  ctx.restore()
+}
+
+function titleArt(ctx: Context, now: number, reduced: boolean, portrait?: Artwork) {
+  const drift = reduced ? 0 : Math.sin(now / 850)
   const headline = '鸽 谷'
-  line(ctx, 97, 133, 129, 133, '#c1cbbf88')
-  line(ctx, 231, 133, 263, 133, '#c1cbbf88')
-  text(ctx, 'PIGEON VALLEY', 180, 133, 12, mint, 'center', true)
-  text(ctx, headline, 180, 189, 60, '#172438', 'center', true)
-  text(ctx, headline, 180, 184, 60, ink, 'center', true)
-  diamond(ctx, 180, 220, 5, 3, lightTitle)
-  platform(ctx, { x: 112, y: 340, w: 136, h: 13 }, false)
+  line(ctx, 93, 78, 126, 78, '#c1cbbf88')
+  line(ctx, 234, 78, 266, 78, '#c1cbbf88')
+  text(ctx, 'PIGEON VALLEY', 180, 78, 12, mint, 'center', true)
+  text(ctx, headline, 180, 118, 54, '#172438', 'center', true)
+  text(ctx, headline, 180, 114, 54, ink, 'center', true)
+  diamond(ctx, 180, 145, 5, 3, lightTitle)
   ctx.globalAlpha = .6
-  feather(ctx, 108 + drift * 2, 287 + drift * 4, 13, '#f1e1b4')
-  feather(ctx, 254 - drift * 2, 256 + drift * 5, 8, '#f1e1b4')
+  feather(ctx, 82 + drift * 2, 281 + drift * 4, 13, '#f1e1b4')
+  feather(ctx, 266 - drift * 2, 226 + drift * 5, 8, '#f1e1b4')
   ctx.globalAlpha = 1
-  drawBird(ctx, 188, 287 + drift * 3, 2.3, { pose: 'idle', frame: reduced ? 0 : Math.floor(now / 115), facing: 0 })
+  if (portrait) drawPortrait(ctx, portrait, { x: 77, y: 156 + drift * 2, w: 205, h: 193 })
+  else drawBird(ctx, 188, 288 + drift * 3, 2.3, { pose: 'idle', frame: reduced ? 0 : Math.floor(now / 115), facing: 0 })
   text(ctx, '风钟失声之后', 180, 357, 11, '#e2d9b5', 'center')
 }
 
@@ -1330,7 +1341,7 @@ function attributePanel(ctx: Context, before: Attributes, after: Attributes | un
   }
 }
 
-function equipmentPage(ctx: Context, game: Game) {
+function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
   const loot = game.scene === 'reward'
   const decision = game.scene === 'gearDecision'
   plate(ctx, 11, 10, 338, loot ? 625 : 510, surface, '#668399', 10)
@@ -1377,6 +1388,13 @@ function equipmentPage(ctx: Context, game: Game) {
     plate(ctx, x, y, w, h, '#182839', '#456176', 8)
     sparkle(ctx, x + w / 2, y + 58, 13, '#628799')
     text(ctx, game.lootCount ? '点选下方掉落查看' : '本房已无掉落', x + w / 2, y + 94, 12, muted, 'center')
+  } else if (portrait) {
+    const { x, y, w, h } = gearCards.incoming
+    plate(ctx, x, y, w, h, '#182c3f', '#496d78', 8)
+    ring(ctx, x + w / 2, y + 73, 51, '#81a7ad52')
+    sparkle(ctx, x + 28, y + 60, 4, '#a8d8c774')
+    sparkle(ctx, x + w - 27, y + 103, 5, '#e7c9959b')
+    drawPortrait(ctx, portrait, { x: x + 8, y: y + 7, w: w - 16, h: h - 14 })
   } else instrumentEmblem(ctx, current)
   attributePanel(ctx, loadoutAttributes(loadout, game.equipmentSlot),
     compareStats ? loadoutAttributes(comparison.replacement, game.equipmentSlot) : undefined,
@@ -1385,14 +1403,14 @@ function equipmentPage(ctx: Context, game: Game) {
   if (game.viewingFieldLoot && comparison) text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
 }
 
-function overlay(ctx: Context, game: Game, view: Rect) {
+function overlay(ctx: Context, game: Game, view: Rect, portrait?: Artwork) {
   rect(ctx, view.x, view.y, view.w, view.h, '#101a2bd9')
   const run = game.run
   if (game.error) {
     plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
     header(ctx, game.error, 284, '检查本地存储后重试。')
   } else if (game.scene === 'equipment' || game.scene === 'reward' || game.scene === 'gearDecision') {
-    equipmentPage(ctx, game)
+    equipmentPage(ctx, game, portrait)
   } else if (game.scene === 'route') {
     plate(ctx, 25, 323, 310, 307, surface, stroke, 8)
     header(ctx, '选择下一间房', 358)
@@ -1611,8 +1629,8 @@ export class Renderer {
   private previousBattle?: Battle
   private renderedTick = -1
   private readonly backdrops = new Map<Backdrop, Layer>()
-  private readonly artwork = new Map<'valley' | 'hollow', Artwork>()
-  private readonly requestedArt = new Set<'valley' | 'hollow'>()
+  private readonly artwork = new Map<ArtKey, Artwork>()
+  private readonly requestedArt = new Set<ArtKey>()
   private scenery?: { room: Battle['room']; art: RoomArtwork }
 
   constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
@@ -1667,10 +1685,13 @@ export class Renderer {
     } else this.backdrop(key)
     ctx.setTransform(scale, 0, 0, scale, this.ratio * this.left, this.ratio * this.top)
     this.updateEffects(game.battle, now)
+    const onTitle = game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice'
+    const portrait = (onTitle || game.scene === 'equipment') ? this.image('aling') : undefined
     if (game.battle) combat(ctx, game, game.battle, this.camera, view, this.animation, this.effects, now,
       key === 'hollow', this.roomArtwork(game.battle, key === 'hollow'))
-    else if (game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice') titleArt(ctx, now, game.settings.reducedMotion)
-    if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result) overlay(ctx, game, view)
+    else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, portrait)
+    if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
+      overlay(ctx, game, view, portrait)
     controls(ctx, game)
     const transition = game.settings.reducedMotion ? 0 : game.transition
     if (transition) {
@@ -1683,15 +1704,18 @@ export class Renderer {
     }
   }
 
-  private backdrop(key: Backdrop) {
-    const region = key === 'hollow' ? 'hollow' : 'valley'
-    if (this.loadArt && !this.requestedArt.has(region)) {
-      this.requestedArt.add(region)
-      this.loadArt(region === 'valley' ? 'art/wind-valley.jpg' : 'art/star-kiln.jpg', art => {
-        if (art.width > 0 && art.height > 0) this.artwork.set(region, art)
+  private image(key: ArtKey) {
+    if (this.loadArt && !this.requestedArt.has(key)) {
+      this.requestedArt.add(key)
+      this.loadArt(artPaths[key], art => {
+        if (art.width > 0 && art.height > 0) this.artwork.set(key, art)
       })
     }
-    const art = this.artwork.get(region)
+    return this.artwork.get(key)
+  }
+
+  private backdrop(key: Backdrop) {
+    const art = this.image(key === 'hollow' ? 'hollow' : 'valley')
     if (art) {
       const scale = Math.max(WIDTH / art.width, HEIGHT / art.height)
       const w = art.width * scale, h = art.height * scale

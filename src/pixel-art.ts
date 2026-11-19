@@ -1,10 +1,11 @@
 type Context = CanvasRenderingContext2D
 type Paint = readonly [x: number, y: number, length: number, color: string]
 const palette: Record<string, string> = {
-  x: '#152138', d: '#293953', b: '#435574', a: '#6c8d9e', i: '#a7c4c9', w: '#d7e4da', W: '#fff1d3',
-  H: '#a96364', p: '#e89e83', P: '#ffd0a5', O: '#ffe8c4', E: '#144650', j: '#478e8c',
-  k: '#1d4b58', t: '#2e7078', T: '#58a6a1', s: '#96cbb1', c: '#a76669', r: '#d98a7b',
-  y: '#ab743d', Y: '#e7b368', g: '#ffe29d',
+  x: '#292031', d: '#493747', b: '#65566a', a: '#88788a', i: '#ac9ba8', w: '#d8c4c3', W: '#f8e4cd',
+  H: '#a45e5b', p: '#df947e', P: '#f2aa90', O: '#ffd3b6', E: '#144650', j: '#6d998d', z: '#eff4de',
+  k: '#283e43', t: '#3d5961', T: '#658783', s: '#9ebfb6',
+  c: '#654248', r: '#9d6958', y: '#ac734d', Y: '#e0ae75', g: '#ffe0a4',
+  B: '#637383', G: '#98a2aa', F: '#e0c9b1', U: '#b8a69f', V: '#454a5b',
 }
 
 function sheet(rows: readonly string[]) {
@@ -28,142 +29,213 @@ function paint(ctx: Context, sprite: Paint[], X: number, Y: number, scale: numbe
   }
 }
 
-// The flight poses all use the same anchor beneath the collar.
+// A-Ling's head and wing layers start from masked, downsampled crops of her portrait.
+// At gameplay scale the face, feather edges and instrument need their own hard pixels.
 const head = sheet([
-  '......xxx.........xxx',
-  '.....xwWix.......xwWix',
-  '.....xaWwix.....xwWwix',
-  '......xiwWix...xwiwix',
-  '.......xiwWixxxxwwix',
-  '....xxxxaiwiiiiiwixxx',
-  '...xawwWWWWwwwwwwwwwix',
-  '..xaiwWWWWwwwwwwwwwwaix',
-  '.xbaiwWWwwwwwiwwwwwwiiix',
-  '.xbaiwWwwwwwiwwwwwiwiaix',
-  'xbaaiwwwwwwiwwiwwiwiiaax',
-  'xbaaiwwwwwiwiwiwiiiaiiix',
-  'xbaaiwwwwiaiwaiiaPawiiix',
-  '.xbaiwwwiaaiwiiPPPOaiiix',
-  '.xbaawwiaaaiiOPPOOOPaiix',
-  '.xbaiwiaaiiPOOOOOOOPaiix',
-  '..xbaiiaaiPOOOOOPPOPabx',
-  '..xdaiiabppPOOOOOOPPabx',
-  '...xdaiacPppPOOOOPPPax',
-  '....xbaaapppPPppPOPaix',
-  '....xddaaixHppPPPPaix',
-  '...xdbbaiaxxHppppax',
-  '...xdbbiabx..xxxxx',
-  '....xxbbax',
-  '.....xxxx',
+  '......xx',
+  '.....xBbx',
+  '..x..xBGx',
+  '.xBx.xBGixx',
+  '.xBGxxxGiWFx',
+  '..xGiiwbiWWFx',
+  '..xaiWWFFiUWFx.xxx',
+  '..xbGWWWWFUaFxxbaix',
+  '...xaiWWFFUiibbwiaaxx',
+  '....xxUUdbbUaiUwwUUUax',
+  '......xxxayTYUFFwWwUFax',
+  '.......xawiYgUwFWWwwbFax',
+  '.....xxawFiiTYYwwwwwiaUbx',
+  '....xaaiiFbatsUwiwPwwaUix',
+  '...xaxaUWibatisaaPpOOPOaax',
+  '...xxxaaVbiitiFPPpOOOOObix',
+  '..xixbiabwiwtaiPPOOOOOOOx',
+  '.xaUwUiabVVaiPPPPPOOOOPOx',
+  'xaUaUwUHybUiaiPPOOOOOOOOx',
+  'xabaaabbbUwaaipOPOOOOOPPx',
+  '.xxaUaaawwiaiapppPOOOPPx',
+  '..xaaaaUaUbapbiapPPPOOOx',
+  '..xababaaaabaUHUbapPOPPbx',
+  '...xxbbbbababdxbxxpPpbxx',
+  '.....xbbbaxxxxxppyxxxx',
+  '......xxxxx....xxx',
 ])
 const eyes = sheet([
-  '.xx....xx',
-  'xWx...xWx',
-  'xEj...xEj',
-  '.j.....j',
+  '........xx',
+  '.xxx...xzx',
+  'xzEx...xEj',
+  'xEjx...xj',
+  '.jj..PP',
+  'PPP..Hp',
+  '......H',
+])
+const aimEyes = sheet([
+  '.........x',
+  '.xxx....xx',
+  'xzEx...xEj',
+  '.xj....xj',
+  '.....HH',
+])
+const shutEyes = sheet([
   '........',
-  '....H',
+  '.......x.x',
+  'x..x....x',
+  '.xx',
+  '.....pH',
 ])
-const blink = sheet(['........', '........', 'xxx...xxx', '........', '........', '....H'])
 const coat = sheet([
-  '.......xxxxx',
-  '.....xxPPPOx',
-  '....xsTxxwwxx',
-  '...xiaTwwYYwx',
-  '..xbisTTwggixx',
-  '..xbtTTTsiiTtkx',
-  '.xbktTTTsTTTttx',
-  '.xbtkkTTTTTttkx',
-  '.xbsaTkkkkttkdx',
-  'xbiwsaTTTTtkkdx',
-  'xbisTsaTTTTkdbx',
-  'xaisTttsaTtkdbx',
-  'xswsyTttsTTkdx',
-  '.xxTtsTskkdbx',
-  '...xxTtkddbx',
-  '.....xxxxxxx',
+  '......xx',
+  '....xxPPx',
+  '...xWFxWFxx',
+  '..xFWFwFWFdx',
+  '..xiWwFFWgiix',
+  '.xkkiFWigYFktx',
+  '.xktkUiTFstktx',
+  '.xktkTTTtTtkxx',
+  '.xYcyyyYykbdx',
+  '.xyYygYyyxkdx',
+  'xkYctTttTkkbdx',
+  'xktyTTsTtTkbxx',
+  'xktTsTTTtTkkbx',
+  '.xTTTttTktkbx',
+  '...xxxxkkxxx',
 ])
-
+const sashTrail = sheet([
+  '........xxxx',
+  '......xxsTtx',
+  '...xxxsTTtx',
+  '.xxTTsTTtx',
+  'xsTTTTtxx',
+  'xxTTtxx',
+  '..xxx',
+])
+const sashFall = sheet([
+  '....xxxx',
+  '...xsTtx',
+  '..xsTtx',
+  '..xTTkx',
+  '.xsTtx',
+  '.xTTkx',
+  'xsTTx',
+  'xTtx',
+  'xxx',
+])
 const folded = sheet([
-  '...............xxx',
-  '.............xxiwwx',
-  '............xwwWwix',
-  '..........xxiWwWiax',
-  '.........xiwWwWiiabx',
-  '.......xxiwWwWiwiaax',
-  '.....xxiwwiwwiwiaabx',
-  '...xxiwwiwiiwiwaabx',
-  '..xwWwiwiiwiwaaabx',
-  '.xwWwiwiiwiaabbbx',
-  'xiwiiwiwiiabbbxx',
-  'xxbiiwiiaabbbx',
-  '..xxbiiaabbxx',
-  '....xxxxxxx',
-])
-const swept = sheet([
-  '..................xxxx',
-  '...............xxxwWwix',
-  '............xxxiwwWwiix',
-  'x........xxxiwwWwWiiiax',
-  'xix....xxxiwwWwWwiwiaabx',
-  'xWwixxxiwWWwWwiwiwiiaabx',
-  '.xWwWwwWWwwiiwiiwiiiaabx',
-  '.xwwWWwwiwwiwwiiwiaaabbx',
-  'xaiwwiiwiiwiiwiiaaabdbx',
-  'xWwwiwwiwwiiwiaaabddbx',
-  '.xwiwiwwiiwwiaaabddbx',
-  '..xxawiiwiwaabbbbxx',
-  '...xiwiiiaabbbdxx',
-  '....xxaaabddxxx',
-  '......xxxxxx',
-])
-const raised = sheet([
-  'xx',
-  'xWxx',
-  'xwWixx',
-  '.xwWwixxx',
-  '.xiWwWwwixx',
-  '..xawWwWwwixxx',
-  'xx.xiwWwWwwiwwix',
-  'xwxxaiwwWwwiwwiaxx',
-  '.xwWxiwiwwiwwiwiiax',
-  '..xwWiwwiiwiwwiiiaax',
-  '...xwWwiwwiiwiiwiaabx',
-  '....xiwwaawiwiwiaaabx',
-  '....xiiwiwaaawiaaaabx',
-  '.....xxiwiiabaaaabbx',
-  '.......xxaabbbabbdx',
-  '.........xxbbdddx',
-  '...........xxxxx',
-])
-const downbeat = sheet([
-  '............xxxxx',
-  '.........xxxiwwWix',
-  '.......xxiwwWwwiiax',
-  '......xiwwWwWiwiaax',
-  '.....xiwwWwiwiwiabx',
-  '....xiwwWwiwiwiabx',
-  '...xiwwWwiwiwiabx',
-  '..xiwWwWiwiiiabx',
-  '..xiwWwiwiwiibx',
-  '.xiwWwiwiwiibx',
-  '.xiwWwiwiaabx',
-  'xiwwiiwiabx',
-  'xiwwiwiaax',
-  'xiwiiiaax',
-  'xiwiabxx',
-  '.xiabx',
-  '.xabx',
-  '..xx',
+  '......xxxx',
+  '....xxFFWWx',
+  '...xUUFWFWx',
+  '...xiUFFWWx',
+  '..xBUFWFUWFx',
+  '.xBBiUFWFFWxx',
+  '..xGwFFFWFFFix',
+  '.xBGFUiUFFFUUx',
+  '.xBGiUFUUFUUix',
+  'xBBBwFFFUiUix',
+  'xVxGUFFUUUxx',
+  '.xBGiFUxxx',
+  '.xBBGix',
+  '.xBVxx',
+  '.xBx',
+  '..x',
 ])
 
-const boots = sheet(['xPdxPx', 'xPdxPx', 'xydxyx', 'xYdxYx', 'xYdxyx', 'xyxxxxyx', 'xydxxxydx', 'xxxxxxxxx'])
-const tuck = sheet(['..xPdxPx', '.xPdxPdx', 'xydxPdx', 'xYdxyx', 'xxxYdxx', '.xydxx', '..xxxx'])
-const kick = sheet(['..xPdxPdx', '..xPdxPdx', '..xydxPdx', '.xYdxydx', '.xydxYdx', 'xydxydx', 'xxxxydx', '...xxxx'])
-const armClose = sheet(['xxttx', 'xtTtkx', '.xTTkdx', '..xTPPPx', '...xpPPPx', '....xxxxx'])
-const armExtend = sheet(['xxttx', 'xTTTtkkxx', '.xxTtPPOOxxx', '...xxxpPOPPx', '......xxppx'])
-const strings = sheet(['..........xxx', '........xxgYx', '.......xYgYyx', '......xYgYyxx', '....xxYyYgYx', '..xxYgyggyxx',
-  '.xgYyYYgYyx', 'xgYyOOYgyx', 'xYygYYgyx', 'xyYgYgyx', '.xyyyxx', '..xxxx'])
+const swept = sheet([
+  '..........xxxxxxxxxx',
+  '........xxBBBBFFUFFUxx',
+  '.......xVBBGGiiWWWFFWUx',
+  '.......xxxVBUwUUFFWWFWx',
+  '.....xxVBGiiiUWWWFFWWWBx',
+  '....xVBBGiUwFUUFFUFWWBx',
+  '...xBBBBGwFFFFWWWUWWFx',
+  '....xxxBBBiiiUFFFUFWx',
+  '...xxBBGUFFFUiUWWUFWx',
+  '..xBBBGUwFFFFUUFFUWWx',
+  '.xBBBBBGwFFFFUUFFFUWx',
+  'xVBBVBBwFFFFFFiFFFUFix',
+  'xBVxxViUUBFUUUUiUUFUUx',
+  '.xx..xxxxxxBUiUUUBUUUBx',
+  '...........xxxiiUiBxxx',
+  '..............xxxxx',
+])
+
+const raised = sheet([
+  '............x',
+  '...........xVxx',
+  '.......xxxxxBBBxx',
+  '......xBBBBBxBGBix',
+  '..xxxxxxVGGGGBUiiFxx',
+  '.xVBBBBBBVUwUUiwUWFix',
+  'xVBBBBBGiiBFFFUFUFWWx',
+  '.xxxdBBiwFFiUFUWWFWWFx',
+  '....xBUFFFFUiFWFFFFWFFx',
+  '.....xUFFFFFUUFWFFWFWUx',
+  '......xxUFFFUWWFUWWWWUx',
+  '.......xiUFFUFFFFWFUxx',
+  '........xUUUUFFUWWxx',
+  '.........xUUUFFUWx',
+  '.........xUUiUFFFx',
+  '..........xiUiUUix',
+  '...........xxiUUx',
+  '.............xxix',
+  '...............x',
+])
+
+const downbeat = sheet([
+  '.........xxxx',
+  '.......xxFWWUx',
+  '......xUWFFWFx',
+  '.....xFFWWFWFx',
+  '....xUFWWFWWWx',
+  '...xUFWFFFWFWx',
+  '...xBBiUWFUFWWxx',
+  '..xBGUUWWFFUFWWUxx',
+  '.xVBiUUFUWWFUFFWUBx',
+  '.xBGBBUUFWFWFUUUUUix',
+  'xBBdBUFFWUFWFFFFUix',
+  '.xxBGUFFBiUiFFUFUix',
+  '..xBGwFiUUUiUFiiBx',
+  '.xVBiFBUFFFFUiUUUx',
+  '.xBBBBUFFFFFUUUUx',
+  '.xBBVGwFFFFFFiix',
+  '.xBxBGwFFFFiUxx',
+  '.xVxBGUUFUUxx',
+  '..xxBGGUFxx',
+  '..xVBBBiix',
+  '..xVBBBBx',
+  '..xVBBVx',
+  '..xVBVx',
+  '...xBx',
+  '...xBx',
+  '....x',
+])
+
+const boots = sheet([
+  '..xPdxPx',
+  '..xPdxPx',
+  '..xYdxYx',
+  '..xrdxrx',
+  '..xydxyx',
+  '.xYrdxyrx',
+  'xrrcxxxrcx',
+  'xxxxxxxxxx',
+])
+const tuck = sheet(['..xPdxPx', '.xPdxPdx', 'xYdxPdx', 'xrdxyx', 'xxxYdxx', '.xrcxx', '..xxxx'])
+const kick = sheet(['..xPdxPdx', '..xPdxPdx', '..xydxPdx', '.xYdxydx', '.xrdxYdx', 'xYdxrcx', 'xxxxrcx', '...xxxx'])
+const armClose = sheet(['xxkkx', 'xTTtdx', '.xWFkx', '..xFPPOx', '...xpPOx', '....xxxx'])
+const armExtend = sheet(['xxkkx', 'xTtTtkkxx', '.xxWFPOOxxx', '...xxxpPOPPx', '......xxxxx'])
+const strings = sheet([
+  '........xx',
+  '.......xYgx',
+  '......xyYxWx',
+  '...xxxgYxFWx',
+  '..xyYgyyWFWx',
+  '.xYygdyFWWUx',
+  'xyyydYFFWUx',
+  'xYcyYFWWUx',
+  '.xyrFUWUx',
+  '..xyrYgx',
+  '...xyyx',
+  '....xx',
+])
 const pipes = sheet(['.......xxxx', '......xggYx', '.....xgYyx', '....xgYyxx', '...xgYyxx', '..xgYyxx', '.xgYyxx', 'xgYyxx', 'xxyxx', '.xxx'])
 
 type Wing = 'folded' | 'swept' | 'raised' | 'downbeat'
@@ -186,7 +258,7 @@ const frames = {
 const wings = { folded, swept, raised, downbeat }
 const legs = { boots, tuck, kick }
 const wingAnchor: Record<Wing, readonly [number, number]> = {
-  folded: [-22, -2], swept: [-31, -9], raised: [-23, -21], downbeat: [-20, -5],
+  folded: [-19, -13], swept: [-27, -19], raised: [-22, -23], downbeat: [-24, -18],
 }
 
 export interface BirdPose {
@@ -208,14 +280,18 @@ export function drawBird(ctx: Context, x: number, y: number, scale: number, { po
     paint(ctx, sprite, left + mirror * dx * scale, top + dy * scale, scale, mirror)
   const [wingX, wingY] = wingAnchor[wing]
   draw(wings[wing], wingX + lean, wingY + dip)
-  draw(legs[leg], -5, leg === 'boots' ? 0 : 5 + dip)
+  const tailLifts = leg !== 'boots' && wing !== 'downbeat'
+  draw(tailLifts ? sashTrail : sashFall, (tailLifts ? -16 : -11) + lean, -1 + dip)
+  draw(legs[leg], -6, leg === 'boots' ? 0 : 5 + dip)
   draw(coat, -8 + lean, -11 + dip)
   draw(head, -13 + lean, -30 + dip)
-  draw(pose === 'hurt' || (pose === 'idle' && frame % 43 > 40) ? blink : eyes, -1 + lean, -16 + dip)
+  const blink = pose === 'hurt' || (pose === 'idle' && frame % 43 > 40)
+  const focused = pose === 'charge' || pose === 'release'
+  draw(blink ? shutEyes : focused ? aimEyes : eyes, 2 + lean, -15 + dip)
   if (pose !== 'hurt') {
     const pitch = pose === 'shot' || pose === 'release' || pose === 'charge' ? Math.round(Math.sin(facing) * 3) : 0
-    draw(hand > 2 ? armExtend : armClose, 0 + lean, -9 + dip + pitch)
-    draw(wind ? pipes : strings, 5 + hand + lean, -11 + dip + pitch)
+    draw(wind ? pipes : strings, 4 + hand + lean, -11 + dip + pitch)
+    draw(hand > 2 ? armExtend : armClose, lean + hand, -9 + dip + pitch)
   }
   if (diving) {
     ctx.fillStyle = palette.g
