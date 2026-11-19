@@ -1,12 +1,13 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
+import { CARD_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
-export const ROOM_LAYOUT = 6
-export type RoomLayout = 2 | 3 | 4 | 5 | typeof ROOM_LAYOUT
+export const ROOM_LAYOUT = CARD_LAYOUT
+export type RoomLayout = 2 | 3 | 4 | 5 | 6 | typeof ROOM_LAYOUT
 export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
 export type Prop = Point & { kind: PropKind }
 export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
@@ -70,8 +71,14 @@ const roomSizes = [
   { w: [708, 864], h: [560, 690] },
   { w: [486, 590], h: [790, 960] },
 ] as const
+const cardSizes = {
+  compact: { w: [490, 590], h: [535, 645] },
+  wide: { w: [970, 1210], h: [670, 820] },
+  shaft: { w: [560, 665], h: [1020, 1310] },
+  flat: { w: [870, 1140], h: [415, 510] },
+} as const satisfies Record<RoomForm, { w: readonly [number, number]; h: readonly [number, number] }>
 
-function sizedRoom(template: Room, seed: number, depth: number): Room {
+function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard): Room {
   if (template.kind === 'training') return template
   let roomSalt = 0
   for (const letter of template.id) roomSalt = Math.imul(roomSalt, 31) + letter.charCodeAt(0) | 0
@@ -80,12 +87,12 @@ function sizedRoom(template: Room, seed: number, depth: number): Room {
   if (depth === 0 && template.id === 'gate') {
     const y = pick([52, FIELD.y])
     const bounds = { x: FIELD.x, y, w: pick([552, 665]), h: FIELD.y + FIELD.h - y }
-    return { ...legacyRoom(template, seed, depth), bounds }
+    return { ...legacyRoom(template, seed, depth), bounds, ...(card ? { card, form: card.form } : {}) }
   }
 
   const boss = template.kind === 'boss'
   const shape = Math.floor(rng() * roomSizes.length)
-  const size = roomSizes[shape]
+  const size = card ? cardSizes[card.form] : roomSizes[shape]
   const bounds = { x: FIELD.x, y: FIELD.y, w: pick(boss ? [628, 746] : size.w), h: pick(boss ? [635, 782] : size.h) }
   const mirror = rng() < .5
   const point = (x: number, y: number) => ({
@@ -150,12 +157,12 @@ function sizedRoom(template: Room, seed: number, depth: number): Room {
     if (platforms.length >= 3) break
     place(x, y, 78)
   }
-  return { ...template, bounds, start, platforms, spawns }
+  return { ...template, bounds, start, platforms, spawns, ...(card ? { card, form: card.form } : {}) }
 }
 
-function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout): Room {
+function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout, card?: RoomCard): Room {
   if (layout === 1) return legacyRoom(template, seed, depth)
-  const room = sizedRoom(template, seed, depth)
+  const room = sizedRoom(template, seed, depth, card)
   if (layout === 2 || room.kind !== 'combat' || !room.bounds) return room
   const bounds = room.bounds
 
@@ -193,11 +200,28 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
 
   const rise = (rng() - .5) * .066
   const reach = (rng() - .5) * .06
-  if (layout >= 4 && room.region === 'hollow') {
+  const alternate = !!room.card && rng() < .5
+  if (room.form === 'flat') {
+    // Low cover leaves a long upper crossing. Alternate a pair of relay decks with a broken middle span.
+    shelf('left', .65 + rise, .13, .079)
+    shelf('right', .58 - rise, .14, .064)
+    block(.24 + reach, .59 - rise, .40 + reach, .63 - rise)
+    if (alternate) {
+      block(.57 - reach, .48 + rise, .76 - reach, .52 + rise)
+      block(.42 + reach, .76 - rise, .52 + reach, .82 - rise)
+    } else block(.57 - reach, .58 + rise, .76 - reach, .62 + rise)
+  } else if (layout >= 4 && room.region === 'hollow') {
     if (bounds.w >= 700) {
       // Two staggered furnace flues leave a low, middle and high way to cross.
-      block(.31 + reach, .43 + rise, .40 + reach, .78 + rise)
-      block(.59 - reach, .23 - rise, .69 - reach, .56 - rise)
+      if (room.card) {
+        block(.31 + reach, (alternate ? .35 : .40) + rise, .40 + reach, .51 + rise)
+        block(.31 + reach, .63 + rise, .40 + reach, .78 + rise)
+        block(.59 - reach, .20 - rise, .69 - reach, (alternate ? .29 : .35) - rise)
+        block(.59 - reach, .50 - rise, .69 - reach, .60 - rise)
+      } else {
+        block(.31 + reach, .43 + rise, .40 + reach, .78 + rise)
+        block(.59 - reach, .23 - rise, .69 - reach, .56 - rise)
+      }
       block(.28 + reach, .43 + rise, .43 + reach, .49 + rise)
       block(.55 - reach, .50 - rise, .72 - reach, .56 - rise)
       shelf('left', .67 - rise, .19, .055)
@@ -207,21 +231,35 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
       shelf('right', .271 + rise, .28 - reach, .046)
       shelf('right', .56 - rise, .34 + reach, .084)
       shelf('left', .62 - rise, .29 - reach, .063)
-      block(.44 - reach, .44, .59 - reach, .474)
+      if (alternate) {
+        block(.365 + reach, .39 + rise, .54 + reach, .427 + rise)
+        block(.48 - reach, .71 - rise, .64 - reach, .744 - rise)
+      } else block(.44 - reach, .44, .59 - reach, .474)
       shelf('right', .76, .215 + reach, .04)
     } else {
       shelf('left', .48 + rise, .27 + reach, .14)
       shelf('right', .59 - rise, .32 - reach, .091)
-      block(.36 - reach, .26 - rise, .66 - reach, .314 - rise)
-      block(.57 - reach, .314 - rise, .66 - reach, .40 - rise)
+      if (alternate) {
+        block(.39 - reach, .27 - rise, .50 - reach, .45 - rise)
+        block(.58 - reach, .31 + rise, .72 - reach, .353 + rise)
+      } else {
+        block(.36 - reach, .26 - rise, .66 - reach, .314 - rise)
+        block(.57 - reach, .314 - rise, .66 - reach, .40 - rise)
+      }
       block(.30 + reach, .67 + rise, .386 + reach, .795 + rise)
     }
   } else if (bounds.w >= 700) {
     // The middle pier divides fire lanes. Both the upper and lower routes stay open.
     const center = .50 + reach
-    block(center - .075, .32 + rise, center + .075, .68 + rise)
-    block(center - .172, .46 + rise, center - .075, .54 + rise)
-    block(center + .075, .46 + rise, center + .172, .54 + rise)
+    if (alternate) {
+      block(center - .226, .46 + rise, center - .05, .514 + rise)
+      block(center + .04, .33 - rise, center + .20, .386 - rise)
+      block(center + .125, .386 - rise, center + .20, .52 - rise)
+    } else {
+      block(center - .075, .32 + rise, center + .075, .68 + rise)
+      block(center - .172, .46 + rise, center - .075, .54 + rise)
+      block(center + .075, .46 + rise, center + .172, .54 + rise)
+    }
     shelf('left', .63 - rise, .245 - reach, .077)
     shelf('right', .70 + rise, .26 + reach, .078)
   } else if (bounds.h >= 790) {
@@ -231,12 +269,22 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
     shelf('left', .49 + rise, .322 + reach, .071)
     shelf('right', .635 - rise, .31 - reach, .065)
     shelf('left', .734 + rise * .55, .28 + reach, .044)
+    if (room.card) {
+      block(.47 - reach, .308 + rise, .61 - reach, .335 + rise)
+      if (alternate) block(.48 + reach, .595 - rise, .66 + reach, .626 - rise)
+      else block(.42 + reach, .563 - rise, .554 + reach, .589 - rise)
+    }
   } else {
     // Side pockets below the terraces and a short cap over the central crossing.
     shelf('left', .61 + rise, .35 + reach, .10)
     shelf('right', .445 - rise, .37 - reach, .108)
-    block(.37 + reach, .227 + rise, .63 + reach, .282 + rise)
-    block(.43 + reach, .282 + rise, .57 + reach, .319 + rise)
+    if (alternate) {
+      block(.38 + reach, .282 + rise, .51 + reach, .39 + rise)
+      block(.55 - reach, .552 - rise, .72 - reach, .59 - rise)
+    } else {
+      block(.37 + reach, .227 + rise, .63 + reach, .282 + rise)
+      block(.43 + reach, .282 + rise, .57 + reach, .319 + rise)
+    }
   }
 
   const open = (p: Point, r: number) => inside(p, pad(bounds, -r)) && platforms.every(rect => !inside(p, pad(rect, r)))
@@ -259,14 +307,57 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
   return { ...room, platforms, spawns }
 }
 
+function populateCardRoom(room: Room, seed: number, depth: number): Room {
+  const { bounds, card } = room
+  if (!card || !bounds || card.id === 'first-bell') return room
+  const roll = randomSource(seed ^ Math.imul(depth + 2, 0x1b873593) ^ bounds.h ^ Math.imul(bounds.w, 71))
+  const [min, max] = card.foes
+  const count = Math.max(room.spawns.length, min + Math.floor(roll() * (max - min + 1)))
+  const terrain = solidTerrain(room)
+  const spawns: Room['spawns'] = []
+  const seats: Point[] = []
+  // Jittered rows cover the room, including the far side of a wide hall and upper runs of a shaft.
+  for (let row = 0; row < 7; row++) for (let col = 0; col < 9; col++) {
+    seats.push({
+      x: Math.round(bounds.x + bounds.w * (.135 + col * .091 + (roll() - .5) * .043)),
+      y: Math.round(bounds.y + bounds.h * (.20 + row * .103 + (roll() - .5) * .052)),
+    })
+  }
+  const reserve = room.region === 'hollow' ? ['needle', 'lantern', 'drummer'] : ['sentry', 'sentry', 'wind-knot']
+  for (let i = 0; i < count; i++) {
+    const intent = room.spawns[i]
+    const enemy = intent?.enemy ?? reserve[Math.floor(roll() * reserve.length)]
+    const radius = enemyById(enemy)!.radius
+    const fits = (point: Point) => inside(point, pad(bounds, -radius - 10)) &&
+      distance(point, room.start) > radius + 96 && terrain.every(rect => !inside(point, pad(rect, radius + 5))) &&
+      spawns.every(other => distance(point, other) > radius + enemyById(other.enemy)!.radius + 33)
+    let place: Point | undefined
+    if (intent && fits(intent)) place = intent
+    else if (intent) {
+      let nearest = Infinity
+      for (const seat of seats) {
+        const score = distance(intent, seat)
+        if (score < nearest && fits(seat)) { nearest = score; place = seat }
+      }
+    } else {
+      const candidates = seats.filter(fits)
+      place = candidates[Math.floor(roll() * candidates.length)]
+    }
+    if (place) spawns.push({ ...place, enemy })
+  }
+  return { ...room, spawns }
+}
+
 export function seededRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout = ROOM_LAYOUT): Room {
-  const room = interiorRoom(template, seed, depth, layout)
+  const card = layout === CARD_LAYOUT ? roomCard(template, seed, depth) : undefined
+  const room = interiorRoom(template, seed, depth, layout, card)
   if (layout < 5) return room
   const bounds = room.bounds ?? FIELD
   const contour = roomContour(bounds, room.kind, room.region === 'hollow', seed ^ Math.imul(depth + 1, 0x77eb5421),
-    room.start.x > bounds.x + bounds.w / 2, layout === ROOM_LAYOUT)
-  return layout === ROOM_LAYOUT ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
+    room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form)
+  const shaped = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }
+  return card ? populateCardRoom(shaped, seed, depth) : shaped
 }
 
 function restingY(bounds: Rect, solids: readonly Rect[], x: number, from: number, margin: number, clearance: number) {
@@ -313,7 +404,7 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
   }
   const rng = randomSource(seed ^ Math.imul(depth + 7, 0xc2b2ae35))
   const props = final ? [] : [prop('chest', 48), prop('portal', 146)]
-  if (!final && (room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
+  if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
   if (room.id === 'gate' || room.id === 'kiln') props.push(prop('echo', -59))
   return props
 }
@@ -335,8 +426,10 @@ export class FieldActivity {
     if (target.hp > 0 || this.defeated.has(target.id)) return
     this.defeated.add(target.id)
     const prefix = `enemy-${target.id}`
-    this.drop({ id: `${prefix}-coin`, kind: 'coin', amount: 1, x: target.x - 21, y: target.y })
-    this.drop({ id: `${prefix}-energy`, kind: 'energy', amount: Math.ceil(33 / total), x: target.x + 20, y: target.y })
+    const { card } = this.room
+    const energy = card && card.id !== 'first-bell' ? Math.floor(33 / total) + Number(target.id < 33 % total) : Math.ceil(33 / total)
+    this.drop({ id: `${prefix}-coin`, kind: 'coin', amount: card?.coinRate ?? 1, x: target.x - 21, y: target.y })
+    this.drop({ id: `${prefix}-energy`, kind: 'energy', amount: energy * (card?.energyRate ?? 1), x: target.x + 20, y: target.y })
     if (this.defeated.size === 1 && this.offers[0]) {
       this.drop({ id: 'enemy-gear', kind: 'gear', offer: this.offers[0], x: target.x, y: target.y - 8 })
     }
@@ -346,7 +439,7 @@ export class FieldActivity {
     const chest = this.props.find(prop => prop.kind === 'chest')
     if (!chest || this.state.chestOpen) return false
     this.state.chestOpen = true
-    this.drop({ id: 'chest-coin', kind: 'coin', amount: 2, x: chest.x - 16, y: chest.y })
+    this.drop({ id: 'chest-coin', kind: 'coin', amount: 2 * (this.room.card?.coinRate ?? 1), x: chest.x - 16, y: chest.y })
     this.drop({ id: 'chest-heal', kind: 'heal', amount: 1, x: chest.x - 12, y: chest.y })
     if (this.state.chestLoot) {
       this.drop({ id: 'chest-gear', kind: 'gear', offer: this.state.chestLoot, x: chest.x + 16, y: chest.y })

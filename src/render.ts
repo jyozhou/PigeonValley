@@ -1,11 +1,13 @@
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
 import { roomById, type AttackKind } from './content.ts'
+import { paintFloatingTerrain } from './floating-terrain.ts'
 import { affixById, elementArt, elements } from './gear-effects.ts'
 import { gearCards, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, loadoutAttributes, slotLabels } from './loot.ts'
 import { clamp, distance, inside, randomSource, type Point, type Rect } from './math.ts'
 import { drawBird, type BirdPose } from './pixel-art.ts'
+import type { RoomCard } from './room-cards.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
 import { paintBoundaryResponse, paintJoinedTerrain, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
@@ -360,10 +362,11 @@ function potionIcon(ctx: Context, x: number, y: number) {
 
 function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
   const { bounds, room } = battle
+  if (room.attachedPlatforms) paintFloatingTerrain(ctx, room, bounds, hollow)
   if (room.contour && room.attachedPlatforms) paintJoinedTerrain(ctx, bounds, room.contour, room.attachedPlatforms, hollow)
   else paintRoomShell(ctx, bounds, room.platforms, hollow, room.contour)
   if (!room.contour) platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
-  for (const block of room.platforms) platform(ctx, block, hollow)
+  if (!room.attachedPlatforms) for (const block of room.platforms) platform(ctx, block, hollow)
 }
 
 function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, time: number) {
@@ -1051,14 +1054,15 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   }
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
   if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y)
-  const arrival = (game.run?.depth === 0 && battle.room.id === 'gate') || (game.run?.depth === 4 && battle.room.id === 'kiln')
-  if (arrival && game.scene === 'battle' && battle.tick < 105) {
+  const regionArrival = (game.run?.depth === 0 && battle.room.id === 'gate') || (game.run?.depth === 4 && battle.room.id === 'kiln')
+  const card = battle.room.card
+  if ((regionArrival || card) && game.scene === 'battle' && battle.tick < 105) {
     const y = safe.y + 68
     const title = hollow ? '星窑' : '风谷'
     ctx.globalAlpha = clamp((105 - battle.tick) / 25, 0, 1)
     plate(ctx, center - 64, y - 17, 128, 34, '#1c2436ed', '#ac94a880', 5)
-    sparkle(ctx, center - 49, y, 4, hollow ? '#edbba1' : mint)
-    text(ctx, title + ' · ' + battle.room.name, center + 7, y, 12, '#f9dfcc', 'center', true, 95)
+    sparkle(ctx, center - 49, y, 4, card?.color ?? (hollow ? '#edbba1' : mint))
+    text(ctx, (!regionArrival && card?.title) || title + ' · ' + battle.room.name, center + 7, y, 12, '#f9dfcc', 'center', true, 95)
     ctx.globalAlpha = 1
   }
   if (player.hp > 0 && (battle.ammo <= battle.stats.tap.ammoCost || effects.some(effect => effect.kind === 'dry'))) {
@@ -1491,6 +1495,41 @@ function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number
   diamond(ctx, x + (start.x - bounds.x) * factor, y + (start.y - bounds.y) * factor, 1.9, 2.2, gold)
 }
 
+function routeSigil(ctx: Context, card: RoomCard, x: number, y: number) {
+  const color = card.color
+  plate(ctx, x - 13, y - 22, 26, 44, '#152333', color + '83', 4)
+  line(ctx, x - 8, y + 14, x + 8, y + 14, color + '75')
+  if (card.id === 'star-tower') {
+    path(ctx, [x - 6, y + 11, x - 3, y - 10, x, y - 15, x + 3, y - 10, x + 6, y + 11], color + '4f', color)
+    sparkle(ctx, x, y - 12, 4, color)
+  } else if (card.id === 'choir') {
+    for (const side of [-1, 1]) {
+      const cx = x + side * 5
+      path(ctx, [cx - 5, y + 5, cx - 3, y - 3, cx, y - 7, cx + 3, y - 3, cx + 5, y + 5], color + '60', color)
+      circle(ctx, cx, y + 8, 1.5, color)
+    }
+  } else if (card.id === 'moon-road') {
+    circle(ctx, x, y - 3, 9, color)
+    circle(ctx, x + 4, y - 6, 7.8, '#152333')
+    sparkle(ctx, x + 6, y + 5, 2.6, color)
+  } else if (card.id === 'wayfarer') {
+    line(ctx, x - 7, y - 7, x + 7, y - 7, color, 1.5)
+    plate(ctx, x - 5, y - 6, 10, 15, color + '45', color, 2)
+    diamond(ctx, x, y + 2, 2.5, 5, color)
+  } else if (card.id === 'murmuration') {
+    for (const [dx, dy] of [[-5, 0], [3, -7], [4, 5]]) {
+      line(ctx, x + dx - 4, y + dy - 2, x + dx, y + dy, color)
+      line(ctx, x + dx, y + dy, x + dx + 4, y + dy - 2, color)
+    }
+  } else if (card.id === 'gold-kite') {
+    diamond(ctx, x, y - 3, 7, 10, color + '55', color)
+    line(ctx, x, y + 7, x + 3, y + 12, color)
+    sparkle(ctx, x, y - 3, 4, color)
+  } else {
+    feather(ctx, x - 7, y + 7, 15, color)
+  }
+}
+
 function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game['routePreview'][number], progress = 0) {
   const { x, y: top, w, h } = button.bounds
   const y = top + (pressed ? 2 : 0)
@@ -1499,14 +1538,16 @@ function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game[
   if (route) {
     const riskColor = route.risk === 'risky' ? threat : route.risk === 'safe' ? mint : gold
     plate(ctx, x, y + 3, w, h, '#0a1425', undefined, 7)
-    plate(ctx, x, y, w, h, '#24364b', stroke, 7)
-    rect(ctx, x + 4, y + 9, 3, h - 18, riskColor)
-    text(ctx, title, x + 17, y + 17, 17, ink, 'left', true, w - 88)
+    plate(ctx, x, y, w, h, '#24364b', route.card ? route.card.color + '8e' : stroke, 7)
+    if (route.card) routeSigil(ctx, route.card, x + 23, y + h / 2)
+    else rect(ctx, x + 4, y + 9, 3, h - 18, riskColor)
+    const inset = route.card ? 45 : 17
+    text(ctx, route.card?.title ?? title, x + inset, y + 17, 17, route.card?.color ?? ink, 'left', true, w - inset - 66)
     text(ctx, route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通', x + w - 14, y + 16, 10, riskColor, 'right', true)
     if (route.map) routeMap(ctx, route.map, x + w - 63, y + 26)
-    const available = w - (route.map ? 86 : 31)
-    text(ctx, route.detail, x + 17, y + 35, 11, muted, 'left', false, available)
-    if (route.reward) text(ctx, route.reward, x + 17, y + 51, 11, gold, 'left', false, available)
+    const available = w - inset - (route.map ? 69 : 14)
+    text(ctx, route.detail, x + inset, y + 35, 11, muted, 'left', false, available)
+    if (route.reward) text(ctx, route.reward, x + inset, y + 51, 11, gold, 'left', false, available)
     return
   }
   if (button.icon === 'pause') {

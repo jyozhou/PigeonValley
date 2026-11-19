@@ -1,6 +1,7 @@
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { defense, resolveModifiers, type GearSlot, type GearStats } from './gear-effects.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
+import type { RoomCard, RoomForm } from './room-cards.ts'
 export type { GearSlot } from './gear-effects.ts'
 
 export interface Shot {
@@ -282,6 +283,8 @@ export interface Room {
   hint: string
   kind: 'training' | 'combat' | 'boss'
   region?: 'wind' | 'hollow'
+  form?: RoomForm
+  card?: RoomCard
   bounds?: Rect
   contour?: Rect[]
   attachedPlatforms?: Rect[]

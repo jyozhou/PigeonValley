@@ -107,7 +107,7 @@ function validRun(value: unknown): value is Run | null {
   const position = { seed, campaign, depth, room }
   if (!hasRoomAt(position, room)) return false
   const layout = value.layout
-  if (layout !== undefined && (layout !== 2 && layout !== 3 && layout !== 4 && layout !== 5 && layout !== ROOM_LAYOUT ||
+  if (layout !== undefined && (layout !== 2 && layout !== 3 && layout !== 4 && layout !== 5 && layout !== 6 && layout !== ROOM_LAYOUT ||
       campaign !== SHOWCASE_CAMPAIGN)) return false
   const expedition = value.expedition
   if (expedition !== undefined && (!object(expedition) || campaign !== SHOWCASE_CAMPAIGN ||

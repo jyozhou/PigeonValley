@@ -1,7 +1,8 @@
 import { randomSource, type Rect } from './math.ts'
+import type { RoomForm } from './room-cards.ts'
 
 type Step = readonly [end: number, depth: number]
-type Shape = 'wide' | 'shaft' | 'compact' | 'boss'
+type Shape = RoomForm | 'boss'
 type Outline = { entry: readonly Step[]; far: readonly Step[]; floor: readonly Step[] }
 type ProfilePoint = { at: number; depth: number }
 type ProfileStyle = 'stepped' | 'rounded' | 'arch'
@@ -55,6 +56,11 @@ function profileBands(length: number, steps: readonly Step[], style: ProfileStyl
 // Each run of strips shares endpoints. Depth is measured inward from the
 // corresponding outside face, and floor shoulders stay beyond the entrance lane.
 const cliffs: Record<Shape, Outline> = {
+  flat: {
+    entry: [[.16, 43], [.38, 22], [.62, 29], [.83, 50], [1, 25]],
+    far: [[.14, 50], [.34, 27], [.64, 18], [.84, 47], [1, 28]],
+    floor: [[.08, 42], [.24, 20], [.72, 12], [.92, 20], [1, 45]],
+  },
   wide: {
     entry: [[.11, 51], [.27, 33], [.48, 18], [.63, 33], [.78, 58], [.87, 38], [1, 23]],
     far: [[.13, 63], [.23, 43], [.38, 24], [.51, 44], [.73, 24], [.87, 55], [1, 33]],
@@ -78,6 +84,11 @@ const cliffs: Record<Shape, Outline> = {
 }
 
 const furnaceWalls: Record<Shape, Outline> = {
+  flat: {
+    entry: [[.18, 54], [.36, 31], [.72, 24], [.88, 54], [1, 31]],
+    far: [[.19, 61], [.32, 39], [.67, 19], [.87, 49], [1, 31]],
+    floor: [[.07, 48], [.24, 22], [.73, 12], [.92, 19], [1, 47]],
+  },
   wide: {
     entry: [[.19, 57], [.32, 39], [.55, 24], [.70, 42], [.81, 63], [1, 34]],
     far: [[.22, 61], [.36, 38], [.49, 20], [.66, 51], [.79, 33], [.88, 62], [1, 37]],
@@ -101,6 +112,8 @@ const furnaceWalls: Record<Shape, Outline> = {
 }
 
 const arch: Record<Shape, readonly Step[]> = {
+  flat: [[.07, 77], [.15, 59], [.24, 45], [.34, 35], [.45, 27],
+    [.55, 24], [.66, 27], [.76, 35], [.85, 45], [.93, 59], [1, 77]],
   wide: [[.055, 99], [.11, 84], [.17, 69], [.245, 54], [.33, 41], [.41, 30],
     [.59, 25], [.67, 30], [.755, 41], [.83, 54], [.89, 69], [.945, 84], [1, 99]],
   shaft: [[.05, 127], [.10, 107], [.16, 89], [.23, 72], [.315, 55], [.39, 40],
@@ -112,9 +125,9 @@ const arch: Record<Shape, readonly Step[]> = {
 }
 
 export function roomContour(bounds: Rect, kind: 'training' | 'combat' | 'boss', hollow: boolean,
-    seed: number, entryOnRight: boolean, rounded = false): Rect[] {
+    seed: number, entryOnRight: boolean, rounded = false, form?: RoomForm): Rect[] {
   const { x, y, w, h } = bounds
-  const shape = kind === 'boss' ? 'boss' : w >= 700 ? 'wide' : h >= 790 ? 'shaft' : 'compact'
+  const shape = kind === 'boss' ? 'boss' : form ?? (w >= 700 ? 'wide' : h >= 790 ? 'shaft' : 'compact')
   const outline = (hollow ? furnaceWalls : cliffs)[shape]
   const roll = randomSource(seed ^ Math.imul(w, 73856093) ^ Math.imul(h, 19349663))
   const solids: Rect[] = []

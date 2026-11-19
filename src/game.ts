@@ -5,6 +5,7 @@ import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, t
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, inside, type Point, type Rect } from './math.ts'
 import { applyOffer, buildOffers, previewOffer, slotLabels } from './loot.ts'
+import { cardBenefit, formLabels, type RoomCard } from './room-cards.ts'
 import { FieldActivity, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
 import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Profile, type Run, type RunBase, type Save } from './save.ts'
 
@@ -17,6 +18,7 @@ interface RoutePreview {
   detail: string
   risk: 'risky' | 'safe' | 'normal'
   reward: string
+  card?: RoomCard
   map?: { bounds: Rect; platforms: Rect[]; contour?: Rect[]; start: Point }
 }
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
@@ -182,7 +184,7 @@ export class Game {
     if (!run) return []
     const field = this.world !== undefined
     if (this.plannedRoutes?.run === run && this.plannedRoutes.field === field) return this.plannedRoutes.entries
-    const possible = routeChoices(run)
+    const possible = routeChoices(field && run.campaign === SHOWCASE_CAMPAIGN ? { ...run, layout: ROOM_LAYOUT } : run)
     const choices = field ? possible.map(option => option.room.id) : run.phase === 'route' ? run.choices : []
     const depth = run.depth + 1
     const entries = choices.map(id => {
@@ -193,9 +195,9 @@ export class Game {
         option.bonusRewards ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
       const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth) : undefined
       if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
-      const { bounds, platforms, contour, attachedPlatforms, start, spawns } = generated
-      const shape = room.kind === 'boss' ? '首领场' : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
-      return { id, name: room.name, detail: `${shape} · ${spawns.length} 敌`, risk, reward,
+      const { bounds, platforms, contour, attachedPlatforms, start, spawns, form, card } = generated
+      const shape = room.kind === 'boss' ? '首领场' : form ? formLabels[form] : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
+      return { id, name: room.name, detail: `${shape} · ${spawns.length} 敌`, risk, reward: card ? cardBenefit(card) : reward, card,
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour, start } }
     })
     this.plannedRoutes = { run, field, entries }

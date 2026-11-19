@@ -1,5 +1,6 @@
 import { roomById, rooms, type Room } from './content.ts'
 import { randomSource } from './math.ts'
+import { CARD_LAYOUT, roomCard } from './room-cards.ts'
 
 type Stage = { room: string; heal?: number } | { region: 'wind' | 'hollow'; exclude: string }
 
@@ -40,7 +41,7 @@ const showcase: readonly ShowcaseStage[] = [
 ]
 
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN
-export interface RoutePosition { campaign: Campaign; depth: number; seed: number; room?: string }
+export interface RoutePosition { campaign: Campaign; depth: number; seed: number; room?: string; layout?: number }
 interface RoomBenefits {
   kind: 'regular' | 'recovery' | 'risk' | 'boss'
   healing: number
@@ -77,8 +78,14 @@ export function isFinal({ campaign, depth }: RoutePosition) {
   return depth === stages.length - 1
 }
 
-export function roomBenefits({ campaign, depth, room }: RoutePosition): RoomBenefits {
-  if (campaign === SHOWCASE_CAMPAIGN) return (room && benefits[room]) || regular
+export function roomBenefits({ campaign, depth, room, seed, layout }: RoutePosition): RoomBenefits {
+  if (campaign === SHOWCASE_CAMPAIGN) {
+    const template = room && roomById(room)
+    const card = layout === CARD_LAYOUT && template && roomCard(template, seed, depth)
+    if (card) return { kind: card.kind, healing: card.healing ?? 0, coins: card.id === 'murmuration' ? 3 : 1,
+      bonusRewards: Number(card.extraGear === true) }
+    return (room && benefits[room]) || regular
+  }
   const stage: Stage | undefined = campaigns[campaign][depth]
   const healing = stage && 'room' in stage ? stage.heal ?? 0 : 0
   return { kind: room && roomById(room)?.kind === 'boss' ? 'boss' : 'regular', healing, coins: 0, bonusRewards: 0 }
