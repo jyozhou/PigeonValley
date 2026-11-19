@@ -82,8 +82,8 @@ if (serve) {
   const out = 'dist/web-dev'
   const dev = await context({
     ...await prepare('web', out),
+    define: { __PIGEON_LIVE_PREVIEW__: 'true' },
     plugins: [previewSounds(out)],
-    banner: { js: "new EventSource('/esbuild').addEventListener('change', () => location.reload());" },
   })
   await dev.watch()
   const { port } = await dev.serve({ host: '127.0.0.1', port: 4173, servedir: out })

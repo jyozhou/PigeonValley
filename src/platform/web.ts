@@ -7,6 +7,8 @@ import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import { openWebStorage } from './web-storage.ts'
 
+declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
+
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
 const boot = document.querySelector<HTMLDivElement>('#boot')!
 const bootStatus = document.querySelector<HTMLSpanElement>('#boot-status')!
@@ -29,6 +31,7 @@ let confirmationScene: Scene | undefined
 const shouldDraw = drawCadence()
 let game: Game | undefined
 let mounting = false
+let previewReloadPending = false
 
 function playSound(id: Sound) {
   if (!document.hidden && navigator.userActivation?.hasBeenActive !== false) effects.play(id)
@@ -107,6 +110,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
+  if (previewReloadPending && !game.saving && !game.error) {
+    previewReloadPending = false
+    location.reload()
+  }
   if (confirmationScene !== undefined && !game.saving) {
     if (!game.error && game.scene !== confirmationScene && game.settings.effects) playSound('confirm')
     confirmationScene = undefined
@@ -139,3 +146,11 @@ async function mount() {
 
 bootRetry.addEventListener('click', mount)
 void mount()
+
+if (typeof __PIGEON_LIVE_PREVIEW__ !== 'undefined' && __PIGEON_LIVE_PREVIEW__) {
+  const changes = new EventSource('/esbuild')
+  changes.addEventListener('change', () => {
+    if (game?.saving || game?.error) previewReloadPending = true
+    else location.reload()
+  })
+}
