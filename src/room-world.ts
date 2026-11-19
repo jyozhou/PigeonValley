@@ -1,15 +1,15 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { TIDE_COURT_ID, tideCourtReward } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
-export const ROOM_LAYOUT = TIDE_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = TIDE_APPROACH_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -241,6 +241,20 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
     block(.45 + reach, (alternate ? .25 : .31) - rise, .53 + reach, .48 - rise)
     block(.48 - reach, .582 + rise, .553 - reach, (alternate ? .676 : .714) + rise)
     block(.60 + reach, .39 - rise, .72 + reach, .424 - rise)
+  } else if (card?.id === 'moon-reflection') {
+    // Two broken halves of a sluice span, with a mid-height crossing and a low route.
+    shelf('left', .58 + rise, .20 + reach, .065)
+    shelf('right', .45 - rise, .21 - reach, .092)
+    block(.23 + reach, .57 + rise, .46 + reach, .616 + rise)
+    block(.54 - reach, (alternate ? .47 : .41) - rise, .76 - reach, (alternate ? .52 : .46) - rise)
+    block(.41 + reach, .759 - rise, .56 + reach, .807 - rise)
+  } else if (card?.id === 'feather-key') {
+    // Sluice gates frame a tall ascent on either side of a suspended counterweight.
+    shelf('left', .29 + rise, .25 + reach, .079)
+    shelf('right', .45 - rise, .22 - reach, .071)
+    shelf('left', .69 + rise, .30 + reach, .057)
+    block(.425 + reach, .32 - rise, .535 + reach, (alternate ? .50 : .57) - rise)
+    block(.52 - reach, .67 - rise, .71 - reach, .705 - rise)
   } else if (room.form === 'flat') {
     // Low cover leaves a long upper crossing. Alternate a pair of relay decks with a broken middle span.
     shelf('left', .65 + rise, .13, .079)
@@ -363,7 +377,8 @@ function populateCardRoom(room: Room, seed: number, depth: number): Room {
       y: Math.round(bounds.y + bounds.h * (.20 + row * .103 + (roll() - .5) * .052)),
     })
   }
-  const reserve = room.region === 'hollow' ? ['needle', 'lantern', 'drummer'] : ['sentry', 'sentry', 'wind-knot']
+  const reserve = room.region === 'tidal' ? ['tide-mirror', 'porcelain-ray'] :
+    room.region === 'hollow' ? ['needle', 'lantern', 'drummer'] : ['sentry', 'sentry', 'wind-knot']
   for (let i = 0; i < count; i++) {
     const intent = room.spawns[i]
     const enemy = intent?.enemy ?? reserve[Math.floor(roll() * reserve.length)]
@@ -393,7 +408,7 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
   const room = interiorRoom(template, seed, depth, layout, card)
   if (layout < 5) return room
   const bounds = room.bounds ?? FIELD
-  const contour = roomContour(bounds, room.kind, room.region === 'hollow' || room.id === TIDE_COURT_ID, seed ^ Math.imul(depth + 1, 0x77eb5421),
+  const contour = roomContour(bounds, room.kind, room.region === 'hollow' || room.region === 'tidal', seed ^ Math.imul(depth + 1, 0x77eb5421),
     room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form)
   const shaped = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }

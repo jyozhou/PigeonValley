@@ -351,7 +351,7 @@ function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
     ring(ctx, x, y - 7, 5, '#b2d8c97a')
     diamond(ctx, x, y - 7, 2.2, 5.3, '#9eddd2')
     line(ctx, x - 4, y + 2, x + 4, y + 2, '#a8ced3')
-    if (game.journal.data.profile.tideEcho) sparkle(ctx, x + 10, y - 20, 4, '#daeebb')
+    if (game.world.room.id === 'tide-court' && game.journal.data.profile.tideEcho) sparkle(ctx, x + 10, y - 20, 4, '#daeebb')
   } else {
     rect(ctx, x - 10, y + 5, 20, 9, '#3d5362')
     plate(ctx, x - 8, y - 18, 16, 25, '#486370', mint, 3)
@@ -515,6 +515,7 @@ const foePalette: Record<string, string> = {
   sentry: '#d2b3dd', skimmer: '#89d4c7', drummer: '#d99b8a', lantern: '#f3be7a',
   needle: '#aebbef', weaver: '#d9a2d6',
   'wind-knot': '#aec78f', 'sail-ray': '#9cdbd7', 'cinder-moth': '#f0a77f',
+  'tide-mirror': '#91d9d7', 'porcelain-ray': '#c6ded4',
 }
 
 type Battle = NonNullable<Game['battle']>
@@ -589,12 +590,39 @@ function telegraph(ctx: Context, battle: Battle, target: Target) {
   ctx.restore()
 }
 
+function foeRecovering(target: Target, tick: number) {
+  if (target.firePlan) return tick >= target.firePlan.telegraph.endsAt
+  const next = target.data.phases[target.phase - 1].attacks[target.attackIndex]
+  const sinceAttack = tick - target.attackAt + next.cycle
+  return sinceAttack >= 0 && sinceAttack < 13 && tick - target.phaseStartedAt > 13
+}
+
 function wingedFoe(ctx: Context, target: Target, color: string, core: string, tick: number, reduced: boolean) {
   const { id } = target.data
   const warning = target.telegraph
   const lit = warning ? core : color
   const rise = reduced ? 0 : warning ? -4 : Math.round(Math.sin(tick / (id === 'cinder-moth' ? 5 : 9)) * 2.5)
   const ink = '#1c253e'
+  if (id === 'porcelain-ray') {
+    const recovering = foeRecovering(target, tick)
+    const bend = reduced ? 0 : recovering ? 3 : rise
+    for (const side of [-1, 1]) {
+      path(ctx, [side * 3, -8, side * 8, -11, side * 15, -9, side * 18, -5 + bend, side * 18, 1 + bend,
+        side * 15, 6 + bend, side * 10, 9 + bend, side * 6, 7, side * 3, 5], '#385963', ink)
+      path(ctx, [side * 4, -7, side * 9, -10, side * 14, -8, side * 17, -4 + bend, side * 16, 2 + bend,
+        side * 13, 6 + bend, side * 9, 6 + bend, side * 5, 3], color)
+      path(ctx, [side * 8, -7, side * 13, -6, side * 15, -2 + bend, side * 13, 3 + bend,
+        side * 10, 4 + bend, side * 12, 0, side * 11, -4], '#7f8ba9')
+      if (warning) line(ctx, side * 10, 4 + bend, side * 14, -1 + bend, lit, 1.4)
+    }
+    path(ctx, [0, -13, 5, -9, 8, -5, 7, 1, 4, 6, 0, 9, -4, 6, -7, 1, -8, -5, -5, -9], '#2d555d', ink)
+    path(ctx, [0, -11, 4, -7, 6, -4, 3, -5, 0, -4, -3, -5, -6, -4, -4, -7], '#e2decc')
+    line(ctx, -2, 7, 1, 12 + (recovering && !reduced ? 2 : 0), '#a8a5c7', 1.7)
+    rect(ctx, -4, -3, 2.5, 1.7, recovering ? '#a98fb9' : lit)
+    rect(ctx, 1.5, -3, 2.5, 1.7, recovering ? '#a98fb9' : lit)
+    diamond(ctx, 0, 1, warning ? 3.5 : 2, 3.3, warning ? lit : '#9d91bc')
+    return
+  }
   if (id === 'sail-ray') {
     for (const side of [-1, 1]) {
       path(ctx, [side * 3, -8, side * 10, -7, side * 22, -9 + rise, side * 20, -2 + rise,
@@ -662,6 +690,29 @@ function stationaryFoe(ctx: Context, target: Target, color: string, core: string
   const lit = warning ? core : color
   const ink = '#241f35'
   const lift = !reduced && warning ? 2 : 0
+  if (id === 'tide-mirror') {
+    const recovering = foeRecovering(target, tick)
+    const burst = warning?.kind === 'burst'
+    const brim = reduced ? 0 : lift - (recovering ? 2 : 0)
+    path(ctx, [-13, -4, -9, -11 - brim, -5, -13 - brim, 0, -12 - brim, 5, -13 - brim, 9, -11 - brim,
+      13, -4, 12, 4, 9, 10, 4, 13, -4, 13, -9, 10, -12, 4], '#285966', ink)
+    path(ctx, [-12, -3, -9, -9 - brim, -6, -11 - brim, 0, -10 - brim, 6, -11 - brim, 9, -9 - brim,
+      12, -3, 10, 2, 7, -2, 5, -5, -5, -5, -7, -2, -10, 2], color)
+    for (const side of [-1, 1]) {
+      line(ctx, side * 9, -6 - brim, side * 11, -2, '#e5eed5', 1.3)
+      line(ctx, side * 10, 4, side * 7, 8, '#78b9bb', 1.5)
+    }
+    path(ctx, [-8, -3, -4, -8, 4, -8, 8, -3, 6, 5, 2, 8, -2, 8, -6, 5], '#2a4464', ink)
+    path(ctx, [-6, -3, -3, -6, 3, -6, 6, -3, 4, 4, 1, 6, -1, 6, -4, 4], recovering ? '#496476' : '#4b92ad')
+    path(ctx, [-4, -3, -2, -5, 4, -5, 5, -3, -3, 3], '#bddfe2')
+    if (warning) {
+      ctx.save()
+      if (burst) ctx.rotate(warning.directions[Math.floor(warning.directions.length / 2)] ?? 0)
+      diamond(ctx, 0, 0, burst ? 7 : 3.5, burst ? 2 : 5.5, lit)
+      ctx.restore()
+    } else rect(ctx, -2, 9, 4, 1.7, '#4e8191')
+    return
+  }
   if (id === 'drummer') {
     path(ctx, [-14, -6, -10, -12, 10, -12, 14, -6, 10, 8, 5, 11, -5, 11, -10, 8], '#8b5261', ink)
     path(ctx, [-12, -5, -6, -3, 6, -3, 12, -5, 8, 7, 5, 9, -5, 9, -8, 7], '#a56669')
@@ -896,10 +947,7 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
     const warning = target.telegraph
     const charge = warning && tick < warning.endsAt
       ? clamp((tick - warning.startedAt + 1) / (warning.endsAt - warning.startedAt), 0, 1) : 0
-    const nextAttack = data.phases[target.phase - 1].attacks[target.attackIndex]
-    const sinceAttack = tick - target.attackAt + nextAttack.cycle
-    const recovering = charge === 0 && (target.firePlan !== undefined ||
-      (sinceAttack >= 0 && sinceAttack < 13 && tick - target.phaseStartedAt > 13))
+    const recovering = charge === 0 && foeRecovering(target, tick)
     const motion = reduced ? 0 : charge > 0 ? Math.ceil(charge * 4) : recovering ? -3 : Math.round(Math.sin(tick / 13) * 2)
     const pose = { core, phase: target.phase, charge, motion, flash: target.flash > tick, recovering }
     if (data.id === 'tide-owl') tideOwl(ctx, pose)
@@ -1441,10 +1489,11 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const card = battle.room.card
   if ((regionArrival || card) && game.scene === 'battle' && battle.tick < 105) {
     const y = safe.y + 68
-    const title = hollow ? '星窑' : '风谷'
+    const tidal = battle.room.region === 'tidal'
+    const title = tidal ? '潮镜' : hollow ? '星窑' : '风谷'
     ctx.globalAlpha = clamp((105 - battle.tick) / 25, 0, 1)
     plate(ctx, center - 64, y - 17, 128, 34, '#1c2436ed', '#ac94a880', 5)
-    sparkle(ctx, center - 49, y, 4, card?.color ?? (hollow ? '#edbba1' : mint))
+    sparkle(ctx, center - 49, y, 4, card?.color ?? (tidal ? '#80dcca' : hollow ? '#edbba1' : mint))
     text(ctx, (!regionArrival && card?.title) || title + ' · ' + battle.room.name, center + 7, y, 12, '#f9dfcc', 'center', true, 95)
     ctx.globalAlpha = 1
   }
@@ -1950,6 +1999,17 @@ function routeSigil(ctx: Context, card: RoomCard, x: number, y: number) {
     sparkle(ctx, x + 1, y - 7, 6, color)
     path(ctx, [x - 9, y + 1, x - 4, y + 7, x + 4, y + 7, x + 9, y + 1,
       x + 6, y + 11, x - 6, y + 11], color + '58', color)
+  } else if (card.id === 'moon-reflection') {
+    ctx.beginPath()
+    ctx.arc(x, y - 4, 5, Math.PI, 0)
+    ctx.fillStyle = color + 'a0'
+    ctx.fill()
+    for (const [offset, width] of [[0, 9], [4, 6], [8, 3]]) line(ctx, x - width, y + offset, x + width, y + offset, color)
+  } else if (card.id === 'feather-key') {
+    diamond(ctx, x, y - 6, 4, 6, color + '58', color)
+    line(ctx, x, y, x, y + 10, color, 1.6)
+    line(ctx, x, y + 5, x + 5, y + 5, color, 1.6)
+    line(ctx, x, y + 9, x + 3, y + 9, color, 1.6)
   } else {
     feather(ctx, x - 7, y + 7, 15, color)
   }

@@ -1,4 +1,5 @@
 import type { Room } from './content.ts'
+import { tideApproachStories } from './tide-approach.ts'
 
 const start = { x: 138, y: 643 }
 const ledge = (x: number, y: number, w: number) => ({ x, y, w, h: 10 })
@@ -37,4 +38,5 @@ export const expeditionStories: Readonly<Partial<Record<string, readonly string[
   'wing-curtain': ['翼帘台', '镇上的人曾把旧翅布缝成旗，借风修好了断桥。', '散落的羽币里，还夹着几枚给返乡人的路费。'],
   'cool-flue': ['余烬冷廊', '熄炉之后，最后一缕热气要顺着这条廊走。', '守炉人把它收进匣中，留作风门的备用火种。'],
   'ember-bridge': ['燃星栈', '学徒从这座小栈把冷却的星屑运往风钟。', '炉壁最高处刻了一只鸟，翅尖指着回家的方向。'],
+  ...tideApproachStories,
 }

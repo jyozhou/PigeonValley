@@ -1,6 +1,6 @@
 import { roomById, rooms, type Room } from './content.ts'
 import { randomSource } from './math.ts'
-import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, roomCard } from './room-cards.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard } from './room-cards.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID } from './tide-court.ts'
 
@@ -70,15 +70,26 @@ const expandedShowcase: readonly ShowcaseStage[] = [
 ]
 
 const tideBranch = ([ordinary, risky]: Branch): Branch => [ordinary, [...risky, TIDE_COURT_ID]]
-const tideShowcase = expandedShowcase.map((stage, depth) => depth === TIDE_COURT_DEPTH ? { from: {
+const tideBranches = {
   ...expandedKilnBranches,
   loom: tideBranch(expandedKilnBranches.loom),
   furnace: tideBranch(expandedKilnBranches.furnace),
   'ember-bridge': tideBranch(expandedKilnBranches['ember-bridge']),
-} } : stage)
+} satisfies Record<string, Branch>
+const tideShowcase: readonly ShowcaseStage[] = expandedShowcase.map((stage, depth) => depth === TIDE_COURT_DEPTH ? { from: tideBranches } : stage)
+const tideApproachShowcase: readonly ShowcaseStage[] = [
+  ...tideShowcase.slice(0, TIDE_COURT_DEPTH - 1),
+  { from: { kiln: [['drums', 'glass', 'cool-flue'], ['loom', 'furnace', 'ember-bridge', 'moon-arcade', 'feather-lock']] } },
+  { from: { ...tideBranches,
+    'moon-arcade': [['glass', 'cool-flue'], [TIDE_COURT_ID]],
+    'feather-lock': [['drums', 'lanterns'], [TIDE_COURT_ID]],
+  } },
+  tideShowcase[TIDE_COURT_DEPTH + 1],
+]
 
 const expandedIds = new Set(expeditionRooms.map(room => room.id))
-const showcaseFor = (layout?: number) => layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
+const showcaseFor = (layout?: number) => layout === TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
+  layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN
 export interface RoutePosition { campaign: Campaign; depth: number; seed: number; room?: string; layout?: number }
@@ -204,6 +215,7 @@ export function validateCampaigns() {
   validateShowcase(showcase)
   validateShowcase(expandedShowcase)
   validateShowcase(tideShowcase)
+  validateShowcase(tideApproachShowcase)
 }
 
 function validateShowcase(stages: readonly ShowcaseStage[]) {

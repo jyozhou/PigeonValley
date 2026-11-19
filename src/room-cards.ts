@@ -3,9 +3,10 @@ import { randomSource } from './math.ts'
 export const CARD_LAYOUT = 7
 export const EXPEDITION_LAYOUT = 8
 export const TIDE_LAYOUT = 9
+export const TIDE_APPROACH_LAYOUT = 10
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
-  'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle'
+  'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key'
 export interface RoomCard {
   id: RoomCardId
   title: string
@@ -36,6 +37,8 @@ const deck = {
   'silver-gust': { id: 'silver-gust', title: '银翅之幕', form: 'wide', color: '#cdd8f3', foes: [4, 5], kind: 'risk', chestCoins: 5 },
   'embers-rest': { id: 'embers-rest', title: '余烬之眠', form: 'flat', color: '#e3b8a0', foes: [2, 3], kind: 'recovery', chestEnergy: 22 },
   'star-cradle': { id: 'star-cradle', title: '坠星摇篮', form: 'shaft', color: '#dec4fa', foes: [4, 5], kind: 'risk', extraGear: true },
+  'moon-reflection': { id: 'moon-reflection', title: '倒影之弦', form: 'wide', color: '#a6dfdc', foes: [3, 4], kind: 'risk', chestCoins: 5 },
+  'feather-key': { id: 'feather-key', title: '沉羽之钥', form: 'shaft', color: '#becff5', foes: [3, 4], kind: 'risk', energyRate: 2 },
 } satisfies Record<RoomCardId, RoomCard>
 
 const gentleRooms = new Set(['slope', 'reeds', 'drums', 'glass'])
@@ -46,9 +49,11 @@ const expeditionDecks: Readonly<Partial<Record<string, readonly RoomCard[]>>> = 
   'wing-curtain': [deck['silver-gust'], deck['gold-kite']],
   'cool-flue': [deck['embers-rest'], deck.wayfarer],
   'ember-bridge': [deck['star-cradle'], deck.choir],
+  'moon-arcade': [deck['moon-reflection']],
+  'feather-lock': [deck['feather-key']],
 }
 
-export function roomCard(room: { id: string; kind: string }, seed: number, depth: number, layout = TIDE_LAYOUT): RoomCard | undefined {
+export function roomCard(room: { id: string; kind: string }, seed: number, depth: number, layout = TIDE_APPROACH_LAYOUT): RoomCard | undefined {
   if (room.kind !== 'combat') return
   if (room.id === 'gate') return deck['first-bell']
   if (room.id === 'kiln') return deck.wayfarer

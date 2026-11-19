@@ -182,8 +182,46 @@ function kilnDepth(ctx: Context, roll: () => number, boss: boolean) {
   }
 }
 
-function tideDepth(ctx: Context, roll: () => number) {
+function tideDepth(ctx: Context, roll: () => number, form: Room['form']) {
   const basin = 510 + Math.floor(roll() * 28)
+  if (form === 'wide') {
+    // Beyond the playable spans, a row of arches crosses a moonlit spillway.
+    ctx.fillStyle = '#91c9c34b'
+    ctx.beginPath()
+    ctx.arc(320, 278, 41, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(40, basin - 117)
+    ctx.lineTo(600, basin - 117)
+    stroke(ctx, '#4d777b71', 12)
+    stroke(ctx, '#a1cfc44f', 2)
+    for (const x of [53, 180, 307, 434]) {
+      ctx.beginPath()
+      ctx.moveTo(x, basin + 15)
+      ctx.lineTo(x, basin - 61)
+      ctx.quadraticCurveTo(x + 51, basin - 159, x + 105, basin - 61)
+      ctx.lineTo(x + 105, basin + 15)
+      stroke(ctx, '#263f547e', 11)
+      stroke(ctx, '#83b3b450', 1.8)
+    }
+  } else if (form === 'shaft') {
+    // The old water lock is seen from inside its counterweight well.
+    ctx.beginPath()
+    ctx.moveTo(217, 155)
+    ctx.lineTo(424, 155)
+    stroke(ctx, '#50768178', 13)
+    stroke(ctx, '#a5c0bc66', 1.5)
+    for (const x of [241, 400]) {
+      line(ctx, x, 59, x, basin + 69, '#385763a0', 13)
+      line(ctx, x - 2, 72, x - 2, basin + 24, '#a0c2b353', 1.7)
+      for (let y = 108; y < basin + 54; y += 34) line(ctx, x - 7, y, x + 7, y + 3, '#64858969', 2.6)
+    }
+    for (const x of [287, 351]) line(ctx, x, 83, x, basin - 105, '#91b4af62', 2.8)
+    ctx.fillStyle = '#4769708c'
+    ctx.fillRect(276, basin - 159, 86, 60)
+    diamond(ctx, 319, basin - 134, 10, 15, '#9bc6bd88')
+    diamond(ctx, 319, basin - 134, 4, 7, '#c3e1cb77')
+  }
   const haze = ctx.createLinearGradient(0, basin - 85, 0, basin + 105)
   haze.addColorStop(0, '#355b6800')
   haze.addColorStop(.46, '#638e932a')
@@ -231,7 +269,7 @@ export function paintRoomDepth(ctx: Context, room: Room, bounds: Rect, hollow: b
   ctx.translate(bounds.x, bounds.y)
   ctx.scale(bounds.w / size, bounds.h / size)
   if (roll() < .5) { ctx.translate(size, 0); ctx.scale(-1, 1) }
-  if (tidal) tideDepth(ctx, roll)
+  if (tidal) tideDepth(ctx, roll, room.form)
   else if (hollow) kilnDepth(ctx, roll, room.kind === 'boss')
   else windDepth(ctx, roll, room.kind === 'boss')
   ctx.restore()

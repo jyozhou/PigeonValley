@@ -5,6 +5,7 @@ import { expeditionRooms } from './expedition-rooms.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
 import type { ShotVoice } from './sound-cues.ts'
+import { tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
 import { tideCourtRoom, tideOwl } from './tide-court.ts'
 export type { GearSlot } from './gear-effects.ts'
 
@@ -288,6 +289,7 @@ export const enemies: EnemyDefinition[] = [
       attack('fan', shot(11, 126, 0, 216, 1), 99, 34)),
   ] },
   tideOwl,
+  ...tideApproachEnemies,
 ]
 export const enemyById = (id: string) => enemies.find(enemy => enemy.id === id)
 
@@ -399,6 +401,7 @@ export const rooms: Room[] = [
   },
   ...expeditionRooms,
   tideCourtRoom,
+  ...tideApproachRooms,
 ]
 
 export const roomById = (id: string) => rooms.find(room => room.id === id)
