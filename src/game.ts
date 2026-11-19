@@ -120,7 +120,7 @@ export class Game {
   private sceneChangedAt?: number
   private sceneAge = transitionMs
   private pausedScene: 'training' | 'battle' | 'field' = 'training'
-  private equipmentReturn: 'title' | 'training' | 'battle' | 'paused' = 'title'
+  private equipmentReturn: 'title' | 'paused' = 'title'
   private nearbyGear?: GearDrop
   private comparedGear = new Set<string>()
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
@@ -157,6 +157,7 @@ export class Game {
   }
 
   get touchPhase() { return this.gesture.phase }
+  get battlePaused() { return this.scene === 'paused' || this.scene === 'equipment' && this.equipmentReturn === 'paused' }
   get pressedButton() { return this.heldButton?.button.title }
   get confirmProgress() {
     const held = this.heldButton
@@ -863,7 +864,8 @@ export class Game {
     if (this.world) {
       this.world.openChest()
       this.collectResources(true)
-      const energyShortfall = (run.layout ?? 1) >= TIDE_LAYOUT ? Math.max(0, this.portalCost - this.fieldEnergy) : 0
+      // Keep a full fare even if the player swaps out a discount after clearing.
+      const energyShortfall = (run.layout ?? 1) >= TIDE_LAYOUT ? Math.max(0, travel.cost - this.fieldEnergy) : 0
       this.grantResources(benefits.coins, energyShortfall)
       battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
       this.rememberField(() => {
@@ -954,7 +956,10 @@ export class Game {
       case 'echo': this.open('story'); break
       case 'portal':
         if (this.portalLocked) this.notice = '传送门封闭 · 先清场'
-        else if (this.fieldEnergy < this.portalCost && this.battle!.player.hp <= 1) this.notice = '能量不足 · 清场或购买风晶'
+        else if (this.fieldEnergy < this.portalCost && this.battle!.player.hp <= 1) {
+          this.notice = this.scene === 'battle' ? '能量不足 · 先清场' :
+            this.world.props.some(prop => prop.kind === 'shop') ? '能量不足 · 可到商店补给' : '能量不足 · 查看能否换上减费装备'
+        }
         else this.open('route')
     }
   }

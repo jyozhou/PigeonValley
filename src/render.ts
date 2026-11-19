@@ -2048,18 +2048,18 @@ export class Renderer {
     this.height = height
     this.ratio = Math.min(3, Math.max(1, ratio))
     const area = safe ?? { left: 0, top: 0, right: width, bottom: height }
+    const top = clamp(hudTop ?? area.top, area.top, Math.max(area.top, area.bottom - 1))
     const w = Math.max(1, area.right - area.left)
-    const h = Math.max(1, area.bottom - area.top)
+    const h = Math.max(1, area.bottom - top)
     this.scale = Math.min(w / WIDTH, h / HEIGHT)
     this.left = area.left + (w - WIDTH * this.scale) / 2
-    this.top = area.top + (h - HEIGHT * this.scale) / 2
+    this.top = top + (h - HEIGHT * this.scale) / 2
     this.canvas.width = Math.round(width * this.ratio)
     this.canvas.height = Math.round(height * this.ratio)
     this.scenery = undefined
-    const top = clamp(hudTop ?? area.top, area.top, Math.max(area.top, area.bottom - 1))
     this.viewport = {
       screen: { ...this.point(0, 0), w: width / this.scale, h: height / this.scale },
-      safe: { ...this.point(area.left, top), w: w / this.scale, h: Math.max(1, area.bottom - top) / this.scale },
+      safe: { ...this.point(area.left, top), w: w / this.scale, h: h / this.scale },
     }
     return this.viewport
   }
