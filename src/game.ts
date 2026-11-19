@@ -1,7 +1,7 @@
 import { Battle } from './battle.ts'
 import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN, type Campaign } from './campaign.ts'
-import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot } from './content.ts'
+import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot, type Loadout } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, distance, inside, segmentRect, type Point, type Rect } from './math.ts'
@@ -11,6 +11,7 @@ import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type Fi
 import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
+import { trialRoom } from './trial-room.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
@@ -23,6 +24,14 @@ interface RoutePreview {
   reward: string
   card?: RoomCard
   map?: { bounds: Rect; platforms: Rect[]; contour?: Rect[]; start: Point }
+}
+interface GearTrial {
+  loadout: Loadout
+  battle: Battle
+  world: FieldActivity
+  slot: GearSlot
+  selection: number
+  scroll: number
 }
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
   ({ bounds: { x: 38, y, w: 284, h: detail ? 62 : 48 }, title, detail, primary, act })
@@ -85,6 +94,7 @@ export class Game {
   practiceStatus?: string
   error?: string
   private practiceRoom?: string
+  private gearTrial?: GearTrial
   private presentationNow?: number
   private sceneChangedAt?: number
   private sceneAge = transitionMs
@@ -129,6 +139,8 @@ export class Game {
   }
   get run() { return this.journal.data.run }
   get inBattle() { return (this.scene === 'training' || this.scene === 'battle' || this.scene === 'field') && !this.error }
+  get isGearTrial() { return this.gearTrial !== undefined }
+  get isBossPractice() { return this.practiceRoom !== undefined }
   get purse() { return this.world ? this.fieldCoins : this.run?.coins ?? 0 }
   get energy() { return this.world ? this.fieldEnergy : undefined }
   get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
@@ -168,6 +180,14 @@ export class Game {
   get equipmentLoadout() { return this.battle?.loadout ?? this.run?.loadout ?? STARTER_LOADOUT }
   get comparesEquipment() { return this.scene === 'reward' && this.equipmentSlot === this.offerTab }
   get viewingFieldLoot() { return this.scene === 'reward' && this.run?.phase === 'reward' && !!this.run.field }
+  get canTryGear() {
+    const offer = this.selectedOffer
+    return this.viewingFieldLoot && this.comparesEquipment && !!(this.battle && this.world && offer && offer.slot !== 'pair')
+  }
+  get hasUnreadLoot() {
+    return this.scene === 'field' && !!this.world?.state.drops.some(drop =>
+      drop.kind === 'gear' && !drop.wasEquipped && !this.comparedGear.has(gearReadKey(drop.id, drop.offer)))
+  }
   private get lootOffers() { return !this.error && this.scene === 'reward' && this.run?.phase === 'reward' ? this.run.offers : [] }
   private get lootPotions() {
     return !this.error && this.viewingFieldLoot ? this.world?.state.drops.filter(drop => drop.kind === 'heal') ?? [] : []
@@ -261,9 +281,15 @@ export class Game {
           halfButton('设置与战绩', 546, 1, () => this.open('settings'))]
       }
       case 'training':
+        if (this.gearTrial) return [button('返回装备对比', 359, () => this.finishGearTrial(), undefined, true),
+          button('再试一次', 418, () => this.retryGearTrial())]
         return [button(this.run ? '继续挑战' : '开始挑战', 359, () => this.run ? this.resume() : this.start(), undefined, true),
           button('再练一次', 418, () => this.train()), button('返回标题', 477, () => this.open('title'))]
       case 'paused':
+        if (this.gearTrial) return [button('继续试奏', 334, () => this.open('training'), undefined, true),
+          button('重开试奏', 393, () => this.retryGearTrial()),
+          halfButton('角色装备', 452, 0, () => this.showEquipment()),
+          halfButton('结束试奏', 452, 1, () => this.finishGearTrial())]
         return [button('继续', 334, () => this.open(this.pausedScene), undefined, true),
           button(this.pausedScene === 'training' ? '重开训练房' : this.pausedScene === 'field' ? '回到检查点' : '重进当前房间', 393,
             () => this.practiceRoom ? this.trainBoss(this.practiceRoom) : this.pausedScene === 'training' ? this.train() : this.resume()),
@@ -347,6 +373,8 @@ export class Game {
         else this.selectOffer(this.rewardSelection)
       },
     })
+    if (this.canTryGear) actions.push({ title: '试奏这件', bounds: { x: 182, y: 585, w: 158, h: 42 },
+      act: () => { if (this.selectedOffer === offer) this.startGearTrial() } })
     const potion = this.potionPreview
     if (potion && this.battle!.player.hp < this.battle!.maxHp) actions.push({
       title: '使用血瓶', bounds: { x: 20, y: 585, w: 158, h: 42 }, primary: true,
@@ -408,6 +436,33 @@ export class Game {
     this.open('battle')
   }
 
+  private startGearTrial() {
+    const { battle, world, rewardPreview } = this
+    if (!this.canTryGear || !battle || !world || !rewardPreview) return
+    this.gearTrial = { loadout: rewardPreview.replacement, battle, world,
+      slot: this.equipmentSlot, selection: this.rewardSelection, scroll: this.lootScroll }
+    this.retryGearTrial()
+  }
+
+  private retryGearTrial() {
+    if (!this.gearTrial) return
+    this.world = undefined
+    this.battle = new Battle(trialRoom, this.gearTrial.loadout)
+    this.open('training')
+  }
+
+  private finishGearTrial() {
+    const trial = this.gearTrial
+    if (!trial) return
+    this.gearTrial = undefined
+    this.battle = trial.battle
+    this.world = trial.world
+    this.open('reward')
+    this.equipmentSlot = trial.slot
+    this.rewardSelection = trial.selection
+    this.lootScroll = trial.scroll
+  }
+
   private showEquipment() {
     const scene = this.scene
     if (scene !== 'title' && scene !== 'paused') return
@@ -452,6 +507,7 @@ export class Game {
     }
     if (this.battle.result) {
       this.resetInput()
+      if (this.gearTrial) return
       if (this.practiceRoom) {
         this.practiceStatus = this.battle.result === 'clear' ? '已击败首领' : '再练一次，留意首领收招'
         this.open('practice')
@@ -566,6 +622,7 @@ export class Game {
 
   train() {
     this.practiceRoom = undefined
+    this.gearTrial = undefined
     this.world = undefined
     this.battle = new Battle(seededRoom(training, 0, 0), STARTER_LOADOUT)
     this.open('training')
@@ -583,6 +640,7 @@ export class Game {
     const run = this.run
     if (!run || this.error) return
     this.practiceRoom = undefined
+    this.gearTrial = undefined
     this.notice = undefined
     this.battle = undefined
     this.world = undefined
@@ -930,6 +988,7 @@ export class Game {
       this.battle = undefined
       this.world = undefined
       this.practiceRoom = undefined
+      this.gearTrial = undefined
     }
   }
 

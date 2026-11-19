@@ -1123,7 +1123,7 @@ function combatHeader(ctx: Context, game: Game, battle: Battle, view: Rect) {
   rect(ctx, ex + 11, y + 7, 49 * energy / travel.maxEnergy, 1, tone + 'bb')
 }
 
-function combatBossBar(ctx: Context, target: Target, name: string, center: number, top: number) {
+function combatBossBar(ctx: Context, target: Target, name: string, center: number, top: number, practicing: boolean) {
   const { hp, data } = target
   const left = center - 86, y = top + 45, w = 172
   plate(ctx, left - 9, y, w + 18, 31, '#1b2032ea', '#bca1a976', 5)
@@ -1146,12 +1146,22 @@ function combatBossBar(ctx: Context, target: Target, name: string, center: numbe
     plate(ctx, center - 43, y + 30, 86, 19, '#202139e8', color + '67', 4)
     const move = attack === 'sweep' ? '钟鸣逆扫' : data.id === 'tide-owl' ? '镜潮涌流' : '炉轨流星'
     text(ctx, move, center, y + 40, 11, color, 'center')
+    if (practicing) {
+      const tip = attack === 'sweep' ? '先离开扇面，等回扫再切入' : '留在亮线之间，等两轮过去'
+      plate(ctx, center - 82, y + 51, 164, 20, '#162132dd', '#7893a065', 4)
+      text(ctx, tip, center, y + 61, 11, ink, 'center')
+    }
   }
 }
 
 function battleFooter(ctx: Context, game: Game, battle: Battle) {
   if (!game.inBattle) return
   const { center, confirm } = game.hud
+  if (game.isGearTrial && battle.tick < 185) {
+    plate(ctx, center - 77, confirm.y + 7, 154, 21, '#132331c7', '#a9c8b57a', 4)
+    text(ctx, '暂停可返回装备对比', center, confirm.y + 18, 11, mint, 'center')
+    return
+  }
   if (game.world) {
     const { x, y, w, h } = confirm
     const shade = ctx.createLinearGradient(0, y, 0, y + h)
@@ -1329,7 +1339,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     }
   }
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
-  if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y)
+  if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y, game.isBossPractice)
   const regionArrival = (game.run?.depth === 0 && battle.room.id === 'gate') || (game.run?.depth === 4 && battle.room.id === 'kiln')
   const card = battle.room.card
   if ((regionArrival || card) && game.scene === 'battle' && battle.tick < 105) {
@@ -1340,6 +1350,10 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     sparkle(ctx, center - 49, y, 4, card?.color ?? (hollow ? '#edbba1' : mint))
     text(ctx, (!regionArrival && card?.title) || title + ' · ' + battle.room.name, center + 7, y, 12, '#f9dfcc', 'center', true, 95)
     ctx.globalAlpha = 1
+  }
+  if (game.isGearTrial && battle.tick < 155) {
+    plate(ctx, center - 61, safe.y + 51, 122, 29, '#1d2e43ef', '#9cc9c28a', 5)
+    text(ctx, battle.room.name, center, safe.y + 66, 13, mint, 'center', true)
   }
   if (player.hp > 0 && (battle.ammo <= battle.stats.tap.ammoCost || effects.some(effect => effect.kind === 'dry'))) {
     const point = project(player, camera, view)
@@ -1655,7 +1669,8 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
     compareStats ? loadoutAttributes(comparison.replacement, game.equipmentSlot) : undefined,
     game.equipmentSlot === 'charge')
   if (loot) roomLootStrip(ctx, game)
-  if (game.viewingFieldLoot && comparison) text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
+  if (game.viewingFieldLoot && comparison && !game.canTryGear)
+    text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
 }
 
 function overlay(ctx: Context, game: Game, view: Rect, portrait?: Artwork) {
@@ -1715,10 +1730,13 @@ function overlay(ctx: Context, game: Game, view: Rect, portrait?: Artwork) {
     const { feathers, bosses, wins } = game.journal.data.profile
     text(ctx, '回声 ' + feathers, 180, 243, 14, gold, 'center')
     if (!bosses.length && !wins) text(ctx, '在挑战中遇见首领后开放对应训练。', 180, 267, 12, muted, 'center')
+    else if (game.run) text(ctx, '使用本局配装', 180, 267, 12, mint, 'center')
   } else {
     plate(ctx, 25, 234, 310, 314, surface, stroke, 8)
     const paused = game.scene === 'paused'
-    header(ctx, paused ? '暂停' : '练习完成', 276, paused ? game.battle?.room.name : '可以前往风门挑战。')
+    if (game.isGearTrial) header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 276,
+      paused ? game.battle?.room.name : undefined)
+    else header(ctx, paused ? '暂停' : '练习完成', 276, paused ? game.battle?.room.name : '可以前往风门挑战。')
   }
 }
 
@@ -1727,6 +1745,14 @@ function controls(ctx: Context, game: Game) {
   const active = game.scene === 'route' && !game.error ? game.routePreview : []
   buttons.forEach((button, i) => {
     if (!button.card) buttonArt(ctx, button, game.pressedButton === button.title, active[i], game.confirmProgress)
+    if (button.icon === 'loot' && game.hasUnreadLoot) {
+      const { x, y, w } = button.bounds
+      diamond(ctx, x + w - 9, y + 7, 3.8, 4.7, gold, '#283146')
+      if (game.battle?.room.id === 'gate') {
+        plate(ctx, x - 87, y + 12, 90, 19, '#16263ae6', '#a9c7c390', 4)
+        text(ctx, '点宝箱比较装备', x - 42, y + 22, 10, mint, 'center')
+      }
+    }
   })
 }
 
