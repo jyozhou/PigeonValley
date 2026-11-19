@@ -1,6 +1,6 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
-import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
+import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
 import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import { expeditionStories } from './expedition-rooms.ts'
@@ -532,7 +532,8 @@ export class FieldActivity {
     let coins = 0
     let energy = 0
     this.state.drops = this.state.drops.filter(drop => {
-      if (drop.kind === 'gear' || drop.kind === 'heal' || player && distance(player, drop) > travel.pickupRadius) return true
+      if (drop.kind === 'gear' || drop.kind === 'heal' || player &&
+          (distance(player, drop) > travel.pickupRadius || !this.clearPath(player, drop))) return true
       if (drop.kind === 'coin') coins += drop.amount
       if (drop.kind === 'energy') energy += drop.amount
       return false
@@ -547,9 +548,13 @@ export class FieldActivity {
     let reach = travel.reach
     for (const option of options) {
       const d = distance(player, option)
-      if (d <= reach) { nearest = option; reach = d }
+      if (d <= reach && this.clearPath(player, option)) { nearest = option; reach = d }
     }
     return nearest
+  }
+
+  private clearPath(from: Point, to: Point) {
+    return this.solids.every(wall => segmentRect(from, to, wall) === Infinity)
   }
 
   snapshot() { return { ...this.state, drops: [...this.state.drops] } }
