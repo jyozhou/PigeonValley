@@ -74,14 +74,16 @@ function validOffer(offer: unknown, campaign: Campaign, tap: unknown): offer is 
   return slot !== undefined && !!gearById(slot, offer.id) && validAffixes(slot, offer.affixes)
 }
 
-function validField(value: unknown, bounds: Rect) {
+function validField(value: unknown, bounds: Rect, contour?: readonly Rect[]) {
   if (!object(value) || typeof value.chestOpen !== 'boolean' || !count(value.purchases) || value.purchases > 7 ||
       !Array.isArray(value.drops) || value.drops.length > maxFieldDrops) return false
   if (value.chestLoot !== undefined && !validOffer(value.chestLoot, SHOWCASE_CAMPAIGN, undefined)) return false
   const ids = new Set<string>()
   return value.drops.every(drop => {
     if (!object(drop) || typeof drop.id !== 'string' || drop.id.length > 32 || ids.has(drop.id) ||
-        typeof drop.x !== 'number' || typeof drop.y !== 'number' || !inside({ x: drop.x, y: drop.y }, bounds)) return false
+        typeof drop.x !== 'number' || typeof drop.y !== 'number') return false
+    const point = { x: drop.x, y: drop.y }
+    if (!inside(point, bounds) || contour?.some(wall => inside(point, wall))) return false
     ids.add(drop.id)
     if (drop.kind === 'gear') return (drop.wasEquipped === undefined || drop.wasEquipped === true) &&
       validOffer(drop.offer, SHOWCASE_CAMPAIGN, undefined)
@@ -105,14 +107,15 @@ function validRun(value: unknown): value is Run | null {
   const position = { seed, campaign, depth, room }
   if (!hasRoomAt(position, room)) return false
   const layout = value.layout
-  if (layout !== undefined && (layout !== 2 && layout !== 3 && layout !== ROOM_LAYOUT || campaign !== SHOWCASE_CAMPAIGN)) return false
+  if (layout !== undefined && (layout !== 2 && layout !== 3 && layout !== 4 && layout !== ROOM_LAYOUT || campaign !== SHOWCASE_CAMPAIGN)) return false
   const expedition = value.expedition
   if (expedition !== undefined && (!object(expedition) || campaign !== SHOWCASE_CAMPAIGN ||
       !count(expedition.energy) || expedition.energy > 100 || typeof expedition.sealed !== 'boolean')) return false
   if (phase === 'battle') return true
   const field = value.field
-  const bounds = layout && field !== undefined ? seededRoom(roomById(room)!, seed, depth, layout).bounds ?? FIELD : FIELD
-  if (phase === 'field') return !isFinal(position) && expedition !== undefined && validField(field, bounds)
+  const geometry = layout && field !== undefined ? seededRoom(roomById(room)!, seed, depth, layout) : undefined
+  const bounds = geometry?.bounds ?? FIELD
+  if (phase === 'field') return !isFinal(position) && expedition !== undefined && validField(field, bounds, geometry?.contour)
   if (isFinal(position) || !Array.isArray(choices) || choices.length < 1 || choices.length > 2 ||
       new Set(choices).size !== choices.length || !choices.every(id =>
         typeof id === 'string' && hasRoomAt({ ...position, depth: depth + 1 }, id))) return false
@@ -121,7 +124,7 @@ function validRun(value: unknown): value is Run | null {
     offers.length >= (field === undefined ? 1 : 0) && offers.length <= (field === undefined ? 2 : maxFieldDrops) &&
     (field !== undefined || new Set(offers.map(offer => object(offer) && `${offer.slot}/${offer.id}`)).size === offers.length) &&
     offers.every(offer => validOffer(offer, campaign, loadout.tap)) &&
-    (field === undefined || expedition !== undefined && validField(field, bounds) && Array.isArray(value.lootIds) &&
+    (field === undefined || expedition !== undefined && validField(field, bounds, geometry?.contour) && Array.isArray(value.lootIds) &&
       value.lootIds.length === offers.length && new Set(value.lootIds).size === offers.length &&
       value.lootIds.every((id, index) => typeof id === 'string' && (field as FieldState).drops.some(drop =>
         drop.kind === 'gear' && drop.id === id && drop.offer.id === offers[index].id && drop.offer.slot === offers[index].slot &&

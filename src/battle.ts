@@ -1,11 +1,12 @@
 import { CHARGE_STAGES, FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
-import { enemyById, loadoutFromInstrument, resolveLoadout, shotHeadings, STARTER_LOADOUT,
+import { enemyById, loadoutFromInstrument, resolveLoadout, shotHeadings, solidTerrain, STARTER_LOADOUT,
   type AttackKind, type Instrument, type Loadout, type Room, type Shot } from './content.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
 
 const DT = TICK_MS / 1000
+const skyWind = { headroom: 24, height: 67, downforce: 960 }
 type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
@@ -70,7 +71,7 @@ interface Bullet extends Point {
   orbit?: { angle: number; speed: number; life: number }
 }
 
-function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: Rect[], field: Rect) {
+function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: readonly Rect[], field: Rect) {
   const cross = axis === 'x' ? 'y' : 'x'
   const size = axis === 'x' ? 'w' : 'h'
   const crossSize = axis === 'x' ? 'h' : 'w'
@@ -127,6 +128,7 @@ function flightWaypoint(from: Point, destination: Point, walls: readonly Rect[],
 
 export class Battle {
   readonly bounds: Rect
+  readonly walls: readonly Rect[]
   readonly player = { x: 0, y: 0, vx: 0, vy: 0, hp: MAX_HP, radius: PLAYER_RADIUS, face: -0.5, invulnerable: 0 }
   readonly targets: Target[] = []
   readonly bullets: Bullet[] = []
@@ -163,6 +165,7 @@ export class Battle {
 
   constructor(readonly room: Room, gear: Instrument | Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0) {
     this.bounds = room.bounds ?? FIELD
+    this.walls = solidTerrain(room)
     const legacy = 'id' in gear
     this.loadout = legacy ? loadoutFromInstrument(gear.id) : { ...gear }
     const stats = resolveLoadout(legacy ? STARTER_LOADOUT : this.loadout)
@@ -176,7 +179,7 @@ export class Battle {
     this.shield = this.stats.shield
     this.roll = randomSource(seed)
     Object.assign(this.player, room.start, { hp: clamp(hp ?? maxHp, 1, maxHp) })
-    this.bulletWalls = { 3: room.platforms.map(wall => pad(wall, 3)), 4: room.platforms.map(wall => pad(wall, 4)) }
+    this.bulletWalls = { 3: this.walls.map(wall => pad(wall, 3)), 4: this.walls.map(wall => pad(wall, 4)) }
     if (room.kind !== 'training') room.spawns.forEach((_, index) => this.addTarget(index))
   }
 
@@ -225,6 +228,11 @@ export class Battle {
   get maxAmmo() { return this.stats.maxAmmo }
   get ammoRecharge() { return this.ammoProgress / this.stats.ammoRegenTicks }
   get gearReady() { return this.tick < this.traitUntil }
+  get skyPressure() {
+    if (!this.room.contour || this.room.region === 'hollow') return 0
+    const altitude = this.player.y - this.bounds.y - this.player.radius - skyWind.headroom
+    return 1 - clamp(altitude / skyWind.height, 0, 1)
+  }
 
   private chargeLevelAt(heldMs: number) {
     let level = 0
@@ -412,7 +420,7 @@ export class Battle {
   private move() {
     const player = this.player
     if (player.invulnerable > 0) player.invulnerable--
-    const walls = this.room.platforms
+    const walls = this.walls
     // Freeze on the first fixed step while the gesture is being resolved.
     if (this.braced) return false
     if (this.isAiming) {
@@ -420,8 +428,9 @@ export class Battle {
       const aim = direction(this.aimAngle)
       const step = -feel.aimDriftSpeed * DT
       moveAxis(player, 'x', aim.x * step, player.radius, walls, this.bounds)
-      if (Math.abs(aim.y * step) > 1e-5) {
-        const delta = aim.y * step
+      const vertical = aim.y * step
+      if (Math.abs(vertical) > 1e-5) {
+        const delta = vertical < 0 ? vertical * (1 - this.skyPressure) : vertical
         this.grounded = moveAxis(player, 'y', delta, player.radius, walls, this.bounds) && delta > 0
       }
       return false
@@ -429,11 +438,14 @@ export class Battle {
     const fallLimit = this.flight > 0 ? feel.flightSpeed * this.stats.flightScale : feel.maxFallSpeed
     if (this.flight > 0) this.flight--
     else player.vx *= 0.962
-    player.vy = Math.min(player.vy + feel.gravity * DT, fallLimit)
+    const pressure = this.skyPressure
+    const gravity = feel.gravity + (player.vy < 0 ? pressure * skyWind.downforce : 0)
+    player.vy = Math.min(player.vy + gravity * DT, fallLimit)
     if (moveAxis(player, 'x', player.vx * DT, player.radius, walls, this.bounds)) player.vx = 0
     const falling = player.vy > 0
     const diving = this.jumped && player.vy >= feel.stompMinSpeed
-    const hitY = moveAxis(player, 'y', player.vy * DT, player.radius, walls, this.bounds)
+    const vertical = player.vy * DT * (player.vy < 0 ? 1 - pressure : 1)
+    const hitY = moveAxis(player, 'y', vertical, player.radius, walls, this.bounds)
     if (hitY) player.vy = 0
     const landed = falling && hitY && !this.grounded
     this.grounded = falling && hitY
@@ -598,17 +610,17 @@ export class Battle {
         const destination = this.skimmerDestination(target)
         const aim = direction(angleTo(target, destination))
         const pace = destination !== this.player || distance(target, this.player) > 69 ? 1 : -0.7
-        moveAxis(target, 'x', aim.x * speed * DT * pace, data.radius, this.room.platforms, this.bounds)
-        moveAxis(target, 'y', aim.y * speed * DT * pace, data.radius, this.room.platforms, this.bounds)
+        moveAxis(target, 'x', aim.x * speed * DT * pace, data.radius, this.walls, this.bounds)
+        moveAxis(target, 'y', aim.y * speed * DT * pace, data.radius, this.walls, this.bounds)
       } else if (data.period) {
         const phaseSpeed = 1 + (target.phase - 1) * 0.16
         const wave = (this.tick + target.id * 37) * DT * Math.PI * 2 * phaseSpeed / data.period
         const x = target.origin.x + Math.sin(wave) * (data.behavior === 'boss' ? 91 : 52)
         const maxStep = speed * DT
-        moveAxis(target, 'x', clamp(x - target.x, -maxStep, maxStep), data.radius, this.room.platforms, this.bounds)
+        moveAxis(target, 'x', clamp(x - target.x, -maxStep, maxStep), data.radius, this.walls, this.bounds)
         if (data.behavior === 'weave' || (data.behavior === 'boss' && target.phase > 1)) {
           const y = target.origin.y + Math.sin(wave * 1.5) * (data.behavior === 'boss' ? 33 : 43)
-          moveAxis(target, 'y', clamp(y - target.y, -maxStep * 0.875, maxStep * 0.875), data.radius, this.room.platforms, this.bounds)
+          moveAxis(target, 'y', clamp(y - target.y, -maxStep * 0.875, maxStep * 0.875), data.radius, this.walls, this.bounds)
         }
       }
     }
@@ -618,7 +630,7 @@ export class Battle {
     const radius = target.data.radius
     let walls = this.flightWalls.get(radius)
     if (!walls) {
-      walls = this.room.platforms.map(rect => pad(rect, radius - .1))
+      walls = this.walls.map(rect => pad(rect, radius - .1))
       this.flightWalls.set(radius, walls)
     }
     if (walls.every(wall => segmentRect(target, this.player, wall) === Infinity)) {
@@ -815,7 +827,7 @@ export class Battle {
   }
 
   private clearPath(from: Point, to: Point) {
-    return this.room.platforms.every(wall => segmentRect(from, to, wall) >= 1)
+    return this.walls.every(wall => segmentRect(from, to, wall) >= 1)
   }
 
   private burst(origin: Point, radius: number, damage: number, color: string, except?: Target, element?: Element) {

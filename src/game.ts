@@ -17,7 +17,7 @@ interface RoutePreview {
   detail: string
   risk: 'risky' | 'safe' | 'normal'
   reward: string
-  map?: { bounds: Rect; platforms: Rect[]; start: Point }
+  map?: { bounds: Rect; platforms: Rect[]; contour?: Rect[]; start: Point }
 }
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
   ({ bounds: { x: 38, y, w: 284, h: detail ? 62 : 48 }, title, detail, primary, act })
@@ -193,10 +193,10 @@ export class Game {
         option.bonusRewards ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
       const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth) : undefined
       if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
-      const { bounds, platforms, start, spawns } = generated
+      const { bounds, platforms, contour, start, spawns } = generated
       const shape = room.kind === 'boss' ? '首领场' : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
       return { id, name: room.name, detail: `${shape} · ${spawns.length} 敌`, risk, reward,
-        map: { bounds, platforms, start } }
+        map: { bounds, platforms, contour, start } }
     })
     this.plannedRoutes = { run, field, entries }
     return entries
@@ -527,7 +527,7 @@ export class Game {
   train() {
     this.practiceRoom = undefined
     this.world = undefined
-    this.battle = new Battle(training, STARTER_LOADOUT)
+    this.battle = new Battle(seededRoom(training, 0, 0), STARTER_LOADOUT)
     this.open('training')
   }
 
@@ -815,7 +815,8 @@ export class Game {
     this.practiceRoom = id
     this.world = undefined
     const maxHp = MAX_HP + this.journal.data.profile.lifeBonus
-    this.battle = new Battle(room, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp)
+    const arena = seededRoom(room, this.run?.seed ?? 0, room.region === 'hollow' ? 7 : 3)
+    this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp)
     this.open('battle')
   }
 

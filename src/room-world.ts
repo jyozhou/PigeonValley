@@ -1,11 +1,12 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
-import { enemyById, type Room } from './content.ts'
+import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
+import { roomContour } from './room-contours.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
-export const ROOM_LAYOUT = 4
-export type RoomLayout = 2 | 3 | typeof ROOM_LAYOUT
+export const ROOM_LAYOUT = 5
+export type RoomLayout = 2 | 3 | 4 | typeof ROOM_LAYOUT
 export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
 export type Prop = Point & { kind: PropKind }
 export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
@@ -152,7 +153,7 @@ function sizedRoom(template: Room, seed: number, depth: number): Room {
   return { ...template, bounds, start, platforms, spawns }
 }
 
-export function seededRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout = ROOM_LAYOUT): Room {
+function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout): Room {
   if (layout === 1) return legacyRoom(template, seed, depth)
   const room = sizedRoom(template, seed, depth)
   if (layout === 2 || room.kind !== 'combat' || !room.bounds) return room
@@ -258,26 +259,56 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
   return { ...room, platforms, spawns }
 }
 
-function restingY(room: Room, x: number, from: number, margin: number) {
+export function seededRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout = ROOM_LAYOUT): Room {
+  const room = interiorRoom(template, seed, depth, layout)
+  if (layout !== ROOM_LAYOUT) return room
   const bounds = room.bounds ?? FIELD
+  const contour = roomContour(bounds, room.kind, room.region === 'hollow', seed ^ Math.imul(depth + 1, 0x77eb5421),
+    room.start.x > bounds.x + bounds.w / 2)
+  return { ...room, bounds, contour }
+}
+
+function restingY(bounds: Rect, solids: readonly Rect[], x: number, from: number, margin: number, clearance: number) {
   let y = bounds.y + bounds.h - margin
-  for (const shelf of room.platforms) if (x >= shelf.x && x <= shelf.x + shelf.w && shelf.y >= from + margin) y = Math.min(y, shelf.y - margin)
-  const clearance = room.bounds ? PLAYER_RADIUS : 0
+  for (const shelf of solids) if (x >= shelf.x && x <= shelf.x + shelf.w && shelf.y >= from + margin) y = Math.min(y, shelf.y - margin)
   for (;;) {
-    const wall = room.platforms.find(rect => x >= rect.x - clearance && x <= rect.x + rect.w + clearance &&
+    const wall = solids.find(rect => x >= rect.x - clearance && x <= rect.x + rect.w + clearance &&
       y > rect.y - margin && y < rect.y + rect.h + margin)
     if (!wall) return y
     y = wall.y - margin
   }
 }
 
+function restingPoint(room: Room, solids: readonly Rect[], preferred: number, from: number, margin: number): Point {
+  const bounds = room.bounds ?? FIELD
+  if (!room.contour) {
+    return { x: preferred, y: restingY(bounds, solids, preferred, from, margin, room.bounds ? PLAYER_RADIUS : 0) }
+  }
+  const free = pad(bounds, -margin)
+  const landing = (x: number) => {
+    if (x < free.x || x > free.x + free.w) return
+    const y = restingY(bounds, solids, x, from, margin, margin)
+    if (y >= free.y) return { x, y }
+  }
+  const first = landing(preferred)
+  if (first) return first
+  // A roof-connected wall has no usable surface above it. Search for a nearby entrance to the same floor.
+  const inward = preferred < bounds.x + bounds.w / 2 ? 1 : -1
+  for (let span = 4; span <= free.w; span += 4) {
+    const spot = landing(preferred + span * inward) ?? landing(preferred - span * inward)
+    if (spot) return spot
+  }
+  return { ...room.start }
+}
+
 export function propsIn(room: Room, seed: number, depth: number, final: boolean): Prop[] {
   const bounds = room.bounds ?? FIELD
+  const solids = solidTerrain(room)
   const nearLeft = room.start.x < bounds.x + bounds.w / 2
   const fromStart = (offset: number) => room.start.x + (nearLeft ? offset : -offset)
   const prop = (kind: PropKind, offset: number): Prop => {
     const x = clamp(fromStart(offset), bounds.x + 30, bounds.x + bounds.w - 30)
-    return { kind, x, y: restingY(room, x, room.start.y - 54, 16) }
+    return { kind, ...restingPoint(room, solids, x, room.start.y - 54, 16) }
   }
   const rng = randomSource(seed ^ Math.imul(depth + 7, 0xc2b2ae35))
   const props = final ? [] : [prop('chest', 48), prop('portal', 146)]
@@ -290,9 +321,11 @@ export class FieldActivity {
   readonly props: Prop[]
   readonly state: FieldState
   private defeated = new Set<number>()
+  private readonly solids: readonly Rect[]
 
   constructor(readonly room: Room, seed: number, depth: number, final: boolean, readonly offers: readonly Offer[], restored?: FieldState) {
     this.props = propsIn(room, seed, depth, final)
+    this.solids = solidTerrain(room)
     this.state = restored ? { ...restored, drops: [...restored.drops] } :
       { chestOpen: false, purchases: 0, drops: [], ...(offers[1] ? { chestLoot: offers[1] } : {}) }
   }
@@ -323,7 +356,8 @@ export class FieldActivity {
   drop(drop: Drop) {
     const bounds = this.room.bounds ?? FIELD
     const x = clamp(drop.x, bounds.x + 11, bounds.x + bounds.w - 11)
-    this.state.drops.push({ ...drop, x, y: restingY(this.room, x, drop.y - 10, drop.kind === 'gear' ? 14 : 8) })
+    const landing = restingPoint(this.room, this.solids, x, drop.y - 10, drop.kind === 'gear' ? 14 : 8)
+    this.state.drops.push({ ...drop, ...landing })
   }
 
   scoop(player?: Point) {

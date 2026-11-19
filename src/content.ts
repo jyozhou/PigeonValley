@@ -283,10 +283,15 @@ export interface Room {
   kind: 'training' | 'combat' | 'boss'
   region?: 'wind' | 'hollow'
   bounds?: Rect
+  contour?: Rect[]
   start: Point
   platforms: Rect[]
   spawns: (Point & { enemy: string })[]
   rewardIds: string[]
+}
+
+export function solidTerrain(room: Room): readonly Rect[] {
+  return room.contour ? [...room.platforms, ...room.contour] : room.platforms
 }
 
 const platform = (x: number, y: number, w: number): Rect => ({ x, y, w, h: 10 })

@@ -360,8 +360,8 @@ function potionIcon(ctx: Context, x: number, y: number) {
 
 function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
   const { bounds, room } = battle
-  paintRoomShell(ctx, bounds, room.platforms, hollow)
-  platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
+  paintRoomShell(ctx, bounds, room.platforms, hollow, room.contour)
+  if (!room.contour) platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
   for (const block of room.platforms) platform(ctx, block, hollow)
 }
 
@@ -418,12 +418,28 @@ function roomLayers(ctx: Context, battle: Battle, camera: Point, view: Rect, hol
   else paintRoomDepth(ctx, room, bounds, hollow)
   ctx.restore()
   roomAir(ctx, bounds, hollow, reduced ? 0 : battle.tick * TICK_MS)
+  if (battle.skyPressure > 0) {
+    ctx.save()
+    ctx.globalAlpha = .17 + battle.skyPressure * .53
+    for (let i = 0; i < 6; i++) {
+      const fall = (i * 31 + (reduced ? 0 : battle.tick * 2.1)) % 90
+      const x = player.x + (i - 2.5) * 28
+      const y = player.y - 54 + fall
+      ctx.beginPath()
+      ctx.moveTo(x - 12, y - 14)
+      ctx.quadraticCurveTo(x + 14, y - 11, x + 9, y + 10)
+      ctx.strokeStyle = '#c4e0d091'
+      ctx.lineWidth = i % 3 === 0 ? 1.75 : 1
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
   ctx.restore()
   if (art.shell) {
     const { layer, area } = art.shell
     ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
   } else terrainArt(ctx, battle, hollow)
-  paintBoundaryResponse(ctx, bounds, player, hollow)
+  paintBoundaryResponse(ctx, bounds, player, hollow, room.contour)
 }
 
 function chest(ctx: Context, x: number, y: number, open: boolean) {
@@ -895,6 +911,9 @@ function battleFooter(ctx: Context, game: Game, battle: Battle) {
 }
 
 function debugBodies(ctx: Context, battle: Battle) {
+  ctx.strokeStyle = '#76ffd280'
+  ctx.lineWidth = 1
+  for (const solid of battle.room.contour ?? []) ctx.strokeRect(solid.x, solid.y, solid.w, solid.h)
   for (const target of battle.targets) if (target.hp) ring(ctx, target.x, target.y, target.data.radius, '#76ffd2')
   for (const bullet of battle.bullets) ring(ctx, bullet.x, bullet.y, bullet.radius, '#76ffd2')
   ring(ctx, battle.player.x, battle.player.y, battle.player.radius, '#76ffd2')
@@ -1453,14 +1472,19 @@ function interactionIcon(ctx: Context, target: Button['target'], x: number, y: n
 }
 
 function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number]['map']>, x: number, y: number) {
-  const { bounds, platforms, start } = preview
+  const { bounds, platforms, contour, start } = preview
   const factor = Math.min(49 / bounds.w, 29 / bounds.h)
   const w = bounds.w * factor, h = bounds.h * factor
   x += (49 - w) / 2
   y += (29 - h) / 2
   rect(ctx, x, y, w, h, '#131f32')
-  line(ctx, x, y, x + w, y, '#678091a8')
-  line(ctx, x, y + h, x + w, y + h, '#93b2bab0')
+  if (contour) {
+    for (const wall of contour) rect(ctx, x + (wall.x - bounds.x) * factor, y + (wall.y - bounds.y) * factor,
+      wall.w * factor, wall.h * factor, '#63808b')
+  } else {
+    line(ctx, x, y, x + w, y, '#678091a8')
+    line(ctx, x, y + h, x + w, y + h, '#93b2bab0')
+  }
   for (const wall of platforms) rect(ctx, x + (wall.x - bounds.x) * factor, y + (wall.y - bounds.y) * factor,
     Math.max(1, wall.w * factor), Math.max(1, wall.h * factor), '#8ca5ab')
   diamond(ctx, x + (start.x - bounds.x) * factor, y + (start.y - bounds.y) * factor, 1.9, 2.2, gold)
