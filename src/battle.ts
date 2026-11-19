@@ -183,6 +183,8 @@ export class Battle {
   result: 'clear' | 'dead' | undefined
   private flight = 0
   private readyAt = 0
+  private chargeReadyAt = 0
+  private chargeCooldownTicks = 1
   private volley: { tick: number; angle: number; shot: Shot; charged: boolean; color: string; payload: Payload }[] = []
   private ammoProgress = 0
   private bulletWalls: Record<number, Rect[]>
@@ -253,6 +255,7 @@ export class Battle {
   }
   get maxCharge() { return this.stats.chargeTimes.length }
   get firstChargeMs() { return this.stats.chargeTimes[0] }
+  get chargeRecovery() { return Math.max(0, this.chargeReadyAt - this.tick) / this.chargeCooldownTicks }
   get shieldActive() { return this.shield > 0 && this.chargeLevel > 0 }
   get parryActive() { return this.tick < this.parryUntil }
   get parryReady() { return this.stats.parry && this.tick >= this.parryReadyAt }
@@ -353,14 +356,16 @@ export class Battle {
       case 'tap': {
         this.braced = false
         if (this.isAiming) break
-        this.stopFlight()
         const target = this.findTarget(3)
         if (this.grounded) {
           this.launchAway(Math.PI / 2, false)
           if (target.hasTarget) break
         }
         if (this.tick < this.readyAt) break
-        if (target.hasTarget) player.vy = -feel.tapHopSpeed
+        if (target.hasTarget) {
+          this.stopFlight()
+          player.vy = -feel.tapHopSpeed
+        }
         this.readyAt = this.tick + this.stats.tap.cooldown
         if (this.ammo < this.stats.tap.ammoCost) {
           this.show('dry', player)
@@ -408,11 +413,9 @@ export class Battle {
             this.addTarget(0)
           }
         }
-        if (level) {
-          const boosted = this.gearReady
-          this.traitUntil = 0
+        if (level && this.tick >= this.chargeReadyAt) {
           if (this.parryReady) this.parryUntil = this.tick + defense.parryWindow
-          this.fire(angle ?? this.findTarget(4).angle, level, boosted)
+          this.fire(angle ?? this.findTarget(4).angle, level, this.gearReady)
         }
         break
       }
@@ -544,6 +547,10 @@ export class Battle {
     const charged = level > 0
     const { shot: base, cooldown, family, color, voice } = charged ? this.stats.charge : this.stats.tap
     this.readyAt = this.tick + cooldown
+    if (charged) {
+      this.chargeReadyAt = this.readyAt
+      this.chargeCooldownTicks = cooldown
+    }
     this.player.face = angle
     const mode = charged ? this.stats.charge.mode : undefined
     if (mode === 'guard') {
@@ -562,19 +569,20 @@ export class Battle {
     const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical, form } as const
     this.sounds.push(shotCue(voice, level))
     this.show('fire', this.player, { direction: angle, charged, color, form })
-    if (boosted) this.show('gear', this.player, { direction: angle, charged, level: 2, color: this.stats.accessory.color })
-    if (mode === 'orbit') {
-      this.castOrbit(angle, shot, color, payload)
-      return
+    const appliedBoost = mode === 'orbit' ? this.castOrbit(angle, shot, color, payload, boosted) : boosted
+    if (appliedBoost) {
+      if (charged) this.traitUntil = 0
+      this.show('gear', this.player, { direction: angle, charged, level: 2, color: this.stats.accessory.color })
     }
+    if (mode === 'orbit') return
     if (mode === 'ring') {
-      this.spawnBullet(this.player, angle, { ...shot, speed: shot.speed * 1.25, life: (shot.life ?? 50) * 2, damage: shot.damage + 1 },
-        false, true, color).payload = payload
+      this.spawnBullet(this.player, angle, { ...shot, speed: shot.speed * 1.25, life: (shot.life ?? 50) * 2,
+        damage: shot.damage + 1, pierce: shot.pierce + Number(boosted) }, false, true, color).payload = payload
     }
     shotHeadings(angle, shot).forEach((heading, index) => {
       const delay = index * shot.gap
       const directed = shot.mirrorCurve ? { ...shot, curve: shotCurve(shot, index) } : shot
-      const note = boosted && index === Math.floor(shot.count / 2)
+      const note = boosted && mode !== 'ring' && index === Math.floor(shot.count / 2)
         ? { ...directed, pierce: shot.pierce + Number(charged), damage: shot.damage + Number(!charged) }
         : directed
       if (charged && delay === 0) {
@@ -586,7 +594,7 @@ export class Battle {
     this.volley.sort((a, b) => a.tick - b.tick)
   }
 
-  private castOrbit(angle: number, shot: Shot, color: string, payload: Payload) {
+  private castOrbit(angle: number, shot: Shot, color: string, payload: Payload, boosted: boolean) {
     for (const bullet of this.bullets) {
       if (!bullet.orbit) continue
       const offset = Math.sin(bullet.orbit.angle - angle) * .16
@@ -596,13 +604,25 @@ export class Battle {
       bullet.orbit = undefined
     }
     const orbit = { ...shot, speed: 0, life: 720 }
+    let boostedNote: Bullet | undefined
+    let bestAlignment = -Infinity
     for (const a of shotHeadings(angle, shot)) {
       const origin = { x: this.player.x + Math.cos(a) * 28, y: this.player.y + Math.sin(a) * 28 }
       if (!inside(origin, this.bounds) || this.bulletWalls[4].some(wall => inside(origin, wall))) continue
       const bullet = this.spawnBullet(origin, a, orbit, false, true, color)
       bullet.payload = payload
       bullet.orbit = { angle: a, speed: shot.speed, life: shot.life ?? 60 }
+      if (boosted) {
+        const alignment = Math.cos(a - angle)
+        if (alignment > bestAlignment) {
+          boostedNote = bullet
+          bestAlignment = alignment
+        }
+      }
     }
+    if (!boostedNote) return false
+    boostedNote.pierce++
+    return true
   }
 
   private show(kind: BattleVisual['kind'], point: Point, attrs: Omit<BattleVisual, 'kind' | 'tick' | 'x' | 'y'> = {}) {

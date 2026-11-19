@@ -1174,16 +1174,19 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   hitEffects(ctx, effects, now, reduced)
   const face = battle.isAiming ? battle.aim : player.face
   if (battle.isAiming) {
-    const level = battle.chargeLevel, stages = battle.maxCharge, next = battle.nextChargeProgress
+    const level = battle.chargeLevel, stages = battle.maxCharge
+    const recovery = battle.chargeRecovery
+    const next = recovery > 0 ? 1 - recovery : battle.nextChargeProgress
     const full = level === stages
-    const aimColor = full ? gold : level > 0 ? battle.stats.charge.color : mint
+    const aimColor = recovery > 0 ? '#b4b4c5' : full ? gold : level > 0 ? battle.stats.charge.color : mint
     const unitX = Math.cos(face)
     const unitY = Math.sin(face)
     const marker = 34 + battle.charge * 27
     const radius = full ? 23 : level > 0 ? 20 : 18
     line(ctx, player.x + 19 * unitX, player.y + 19 * unitY, player.x + marker * unitX, player.y + marker * unitY, aimColor, 1.5)
     diamond(ctx, player.x + marker * unitX, player.y + marker * unitY, full ? 4 : 3, full ? 4 : 3, aimColor, '#203445')
-    ring(ctx, player.x, player.y, radius, full ? '#f7d38dcd' : '#9fd9d574', full ? 1.9 : .9)
+    const rim = recovery > 0 ? '#9395ae8e' : full ? '#f7d38dcd' : '#9fd9d574'
+    ring(ctx, player.x, player.y, radius, rim, full && recovery === 0 ? 1.9 : .9)
     if (next > 0) {
       ctx.beginPath()
       ctx.arc(player.x, player.y, radius, -Math.PI / 2, Math.PI * (next * 2 - .5))

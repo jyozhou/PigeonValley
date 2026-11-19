@@ -75,6 +75,7 @@ export class Game {
   world?: FieldActivity
   private fieldCoins = 0
   private fieldEnergy = 0
+  private roomCoinRemainder = 50
   notice?: string
   debug = false
   ending?: { result: 'win' | 'loss'; seed: number; depth: number; campaign: Campaign; feathers: number; challenge: boolean }
@@ -438,7 +439,9 @@ export class Game {
     this.commands = []
     const field = this.scene === 'field'
     this.battle.step(commands, field)
-    if (!this.journal.data.profile.muted) for (const id of new Set(this.battle.sounds)) this.sound(id)
+    if (this.battle.sounds.length && !this.journal.data.profile.muted) {
+      for (const id of new Set(this.battle.sounds)) this.sound(id)
+    }
     if (this.world) {
       for (const target of this.battle.targets) this.world.addDefeat(target, this.battle.targets.length)
       this.collectResources(false)
@@ -584,6 +587,7 @@ export class Game {
     this.battle = undefined
     this.world = undefined
     this.comparedGear.clear()
+    this.roomCoinRemainder = 50
     const snapshot = run.phase === 'field' || run.phase === 'reward' ? run.field : undefined
     if (run.expedition && (run.phase === 'battle' || snapshot)) {
       const room = seededRoom(roomById(run.room)!, run.seed, run.depth, run.layout ?? 1)
@@ -711,8 +715,7 @@ export class Game {
     if (this.world) {
       this.world.openChest()
       this.collectResources(true)
-      const bonus = Math.round(benefits.coins * (1 + battle.stats.coinsBonus))
-      this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + bonus)
+      this.addFieldCoins(benefits.coins, battle.stats.coinsBonus)
       battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
       this.rememberField(() => {
         battle.openClearedField()
@@ -734,8 +737,16 @@ export class Game {
     if (!this.world || !this.battle) return
     const { coins, energy } = this.world.scoop(all ? undefined : this.battle.player)
     if (coins || energy && this.fieldEnergy < travel.maxEnergy) this.playEffect('pickup')
-    this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + Math.round(coins * (1 + this.battle.stats.coinsBonus)))
+    this.addFieldCoins(coins, this.battle.stats.coinsBonus)
     this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + energy)
+  }
+
+  private addFieldCoins(coins: number, bonus: number) {
+    if (!coins) return
+    // Keep the fractional part through the room. Starting at half a coin rounds the total to the nearest coin.
+    const credit = this.roomCoinRemainder + coins * (100 + Math.round(bonus * 100))
+    this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + Math.floor(credit / 100))
+    this.roomCoinRemainder = credit % 100
   }
 
   private fieldBase(run: Run): RunBase {
