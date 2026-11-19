@@ -4,8 +4,8 @@ import { clamp, distance, inside, pad, randomSource, type Point, type Rect } fro
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
-export const ROOM_LAYOUT = 3
-export type RoomLayout = 2 | typeof ROOM_LAYOUT
+export const ROOM_LAYOUT = 4
+export type RoomLayout = 2 | 3 | typeof ROOM_LAYOUT
 export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
 export type Prop = Point & { kind: PropKind }
 export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
@@ -192,7 +192,30 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
 
   const rise = (rng() - .5) * .066
   const reach = (rng() - .5) * .06
-  if (bounds.w >= 700) {
+  if (layout >= 4 && room.region === 'hollow') {
+    if (bounds.w >= 700) {
+      // Two staggered furnace flues leave a low, middle and high way to cross.
+      block(.31 + reach, .43 + rise, .40 + reach, .78 + rise)
+      block(.59 - reach, .23 - rise, .69 - reach, .56 - rise)
+      block(.28 + reach, .43 + rise, .43 + reach, .49 + rise)
+      block(.55 - reach, .50 - rise, .72 - reach, .56 - rise)
+      shelf('left', .67 - rise, .19, .055)
+      shelf('right', .40 + rise, .19, .060)
+    } else if (bounds.h >= 790) {
+      shelf('left', .237 + rise, .30 + reach, .067)
+      shelf('right', .271 + rise, .28 - reach, .046)
+      shelf('right', .56 - rise, .34 + reach, .084)
+      shelf('left', .62 - rise, .29 - reach, .063)
+      block(.44 - reach, .44, .59 - reach, .474)
+      shelf('right', .76, .215 + reach, .04)
+    } else {
+      shelf('left', .48 + rise, .27 + reach, .14)
+      shelf('right', .59 - rise, .32 - reach, .091)
+      block(.36 - reach, .26 - rise, .66 - reach, .314 - rise)
+      block(.57 - reach, .314 - rise, .66 - reach, .40 - rise)
+      block(.30 + reach, .67 + rise, .386 + reach, .795 + rise)
+    }
+  } else if (bounds.w >= 700) {
     // The middle pier divides fire lanes. Both the upper and lower routes stay open.
     const center = .50 + reach
     block(center - .075, .32 + rise, center + .075, .68 + rise)

@@ -11,6 +11,14 @@ import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Pr
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
 export interface CombatViewport { screen: Rect; safe: Rect }
+interface RoutePreview {
+  id: string
+  name: string
+  detail: string
+  risk: 'risky' | 'safe' | 'normal'
+  reward: string
+  map?: { bounds: Rect; platforms: Rect[]; start: Point }
+}
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
   ({ bounds: { x: 38, y, w: 284, h: detail ? 62 : 48 }, title, detail, primary, act })
 const halfButton = (title: string, y: number, side: 0 | 1, act: Button['act']): Button =>
@@ -78,6 +86,7 @@ export class Game {
   private equipmentReturn: 'title' | 'training' | 'battle' | 'paused' = 'title'
   private nearbyGear?: GearDrop
   private comparedGear = new Set<string>()
+  private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
   gearChoice?: GearChoice
   private heldButton?: { id: number; button: Button; since: number; finished: boolean }
   private heldLoot?: { id: number; start: Point; scroll: number; moved: boolean; index?: number }
@@ -168,19 +177,29 @@ export class Game {
     const slot = this.selectedOffer?.slot
     return slot === 'pair' ? 'tap' : slot
   }
-  get routePreview() {
+  get routePreview(): readonly RoutePreview[] {
     const run = this.run
     if (!run) return []
+    const field = this.world !== undefined
+    if (this.plannedRoutes?.run === run && this.plannedRoutes.field === field) return this.plannedRoutes.entries
     const possible = routeChoices(run)
-    const choices = this.world ? possible.map(option => option.room.id) : run.phase === 'route' ? run.choices : []
-    return choices.map(id => {
+    const choices = field ? possible.map(option => option.room.id) : run.phase === 'route' ? run.choices : []
+    const depth = run.depth + 1
+    const entries = choices.map(id => {
       const room = roomById(id)!
-      const option = possible.find(choice => choice.room.id === id) ?? roomBenefits({ ...run, room: id, depth: run.depth + 1 })
+      const option = possible.find(choice => choice.room.id === id) ?? roomBenefits({ ...run, room: id, depth })
       const risk = option.kind === 'risk' ? 'risky' as const : option.kind === 'recovery' ? 'safe' as const : 'normal' as const
       const reward = [option.healing ? `清房恢复 ${option.healing}` : '', option.coins ? `羽币 +${option.coins}` : '',
         option.bonusRewards ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
-      return { id, name: room.name, detail: room.hint, risk, reward }
+      const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth) : undefined
+      if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
+      const { bounds, platforms, start, spawns } = generated
+      const shape = room.kind === 'boss' ? '首领场' : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
+      return { id, name: room.name, detail: `${shape} · ${spawns.length} 敌`, risk, reward,
+        map: { bounds, platforms, start } }
     })
+    this.plannedRoutes = { run, field, entries }
+    return entries
   }
 
   buttons(): Button[] {

@@ -290,15 +290,27 @@ function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
     chest(ctx, x, y + 6, !!game.world?.state.chestOpen)
   } else if (prop.kind === 'portal') {
     const locked = game.portalLocked
-    const color = locked ? '#ce957f' : '#a6f0dc'
-    const pulse = game.settings.reducedMotion ? 0 : Math.sin(now / 300) * 2
-    rect(ctx, x - 26, y + 10, 52, 5, '#1a2c40')
-    path(ctx, [x - 22, y + 11, x - 22, y - 23, x - 14, y - 34, x + 14, y - 34, x + 22, y - 23, x + 22, y + 11], '#244653', color)
-    path(ctx, [x - 16, y + 9, x - 16, y - 20, x - 10, y - 28, x + 10, y - 28, x + 16, y - 20, x + 16, y + 9],
-      locked ? '#493441' : '#376970')
-    diamond(ctx, x, y - 11 - pulse, 6, 12, color)
-    if (locked) for (let dy = -18; dy < 5; dy += 8) rect(ctx, x - 15, y + dy, 30, 2, '#c48773')
-    for (const side of [-1, 1]) rect(ctx, x + side * 20 - 2, y + 3, 5, 3, color)
+    const color = locked ? '#e5a17f' : '#a6f0dc'
+    const hollow = game.world?.room.region === 'hollow'
+    const pulse = game.settings.reducedMotion || locked ? 0 : Math.sin(now / 300) * 2
+    rect(ctx, x - 27, y + 12, 54, 4, '#192438')
+    path(ctx, [x - 23, y + 12, x - 23, y - 22, x - 16, y - 31, x - 6, y - 35, x + 6, y - 35,
+      x + 16, y - 31, x + 23, y - 22, x + 23, y + 12], hollow ? '#66495b' : '#3e626b', hollow ? '#d4aa90' : '#b0c7b5')
+    path(ctx, [x - 16, y + 9, x - 16, y - 20, x - 8, y - 29, x + 8, y - 29, x + 16, y - 20, x + 16, y + 9],
+      locked ? '#3a2939' : '#234856', color + '99')
+    for (const side of [-1, 1]) {
+      line(ctx, x + side * 19, y - 20, x + side * 19, y + 5, hollow ? '#b87d72' : '#8aac9e')
+      diamond(ctx, x + side * 19, y - 20, 2.5, 3.5, color)
+      rect(ctx, x + side * 20 - 2, y + 7, 5, 3, '#ad9985')
+    }
+    if (locked) {
+      for (const dy of [-18, -10, -2, 6]) rect(ctx, x - 15, y + dy, 30, 1.5, '#b67c6c')
+      diamond(ctx, x, y - 8, 4, 6, color)
+    } else {
+      ring(ctx, x, y - 9, 9 + pulse * .5, color + '66')
+      diamond(ctx, x, y - 11 - pulse, 5, 9, color)
+      diamond(ctx, x + .5, y - 12 - pulse, 1.9, 5, '#f4ffe3')
+    }
   } else if (prop.kind === 'shop') {
     rect(ctx, x - 21, y - 22, 3, 36, '#9d7566')
     rect(ctx, x + 18, y - 22, 3, 36, '#9d7566')
@@ -959,6 +971,16 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   }
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
   if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y)
+  const arrival = (game.run?.depth === 0 && battle.room.id === 'gate') || (game.run?.depth === 4 && battle.room.id === 'kiln')
+  if (arrival && game.scene === 'battle' && battle.tick < 105) {
+    const y = safe.y + 68
+    const title = hollow ? '星窑' : '风谷'
+    ctx.globalAlpha = clamp((105 - battle.tick) / 25, 0, 1)
+    plate(ctx, center - 64, y - 17, 128, 34, '#1c2436ed', '#ac94a880', 5)
+    sparkle(ctx, center - 49, y, 4, hollow ? '#edbba1' : mint)
+    text(ctx, title + ' · ' + battle.room.name, center + 7, y, 12, '#f9dfcc', 'center', true, 95)
+    ctx.globalAlpha = 1
+  }
   if (player.hp > 0 && (battle.ammo <= battle.stats.tap.ammoCost || effects.some(effect => effect.kind === 'dry'))) {
     const point = project(player, camera, view)
     const x = clamp(point.x, safe.x + 25, safe.x + safe.w - 25)
@@ -1313,12 +1335,14 @@ function overlay(ctx: Context, game: Game, view: Rect) {
     const full = won && game.ending?.campaign !== 'prototype'
     header(ctx, full ? '归音' : won ? '风门之外' : '挑战结束', 240,
       full ? '阿翎敲响风钟。候鸟循着声音翻过山脊。' : won ? '钟声渐远，通往谷底的风门敞开了。' : '回到风门，开始下一次挑战。')
+    if (full) text(ctx, '星窑亮起，最后一只掉队的鸟也找到了方向。', 180, 294, 12, ink, 'center', false, 277)
     if (game.ending) {
-      text(ctx, '种子 ' + game.ending.seed + '　·　回声 +' + game.ending.feathers, 180, 308, 12, muted, 'center')
+      const y = full ? 322 : 308
+      text(ctx, '种子 ' + game.ending.seed + '　·　回声 +' + game.ending.feathers, 180, y, 12, muted, 'center')
       const depth = '到达第 ' + (game.ending.depth + 1) + ' 间'
-      text(ctx, game.ending.challenge ? '单生命挑战　·　' + depth : depth, 180, 330, 12, mint, 'center')
+      text(ctx, game.ending.challenge ? '单生命挑战　·　' + depth : depth, 180, y + 20, 12, mint, 'center')
     }
-    feather(ctx, 173, 354, 9, won ? gold : muted)
+    feather(ctx, 173, full ? 365 : 354, 9, won ? gold : muted)
   } else if (game.scene === 'settings') {
     plate(ctx, 25, 128, 310, 503, surface, stroke, 8)
     const { wins, losses, bestDepth } = game.journal.data.profile
@@ -1368,6 +1392,20 @@ function interactionIcon(ctx: Context, target: Button['target'], x: number, y: n
   } else sparkle(ctx, x, y, 8, gold)
 }
 
+function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number]['map']>, x: number, y: number) {
+  const { bounds, platforms, start } = preview
+  const factor = Math.min(49 / bounds.w, 29 / bounds.h)
+  const w = bounds.w * factor, h = bounds.h * factor
+  x += (49 - w) / 2
+  y += (29 - h) / 2
+  rect(ctx, x, y, w, h, '#131f32')
+  line(ctx, x, y, x + w, y, '#678091a8')
+  line(ctx, x, y + h, x + w, y + h, '#93b2bab0')
+  for (const wall of platforms) rect(ctx, x + (wall.x - bounds.x) * factor, y + (wall.y - bounds.y) * factor,
+    Math.max(1, wall.w * factor), Math.max(1, wall.h * factor), '#8ca5ab')
+  diamond(ctx, x + (start.x - bounds.x) * factor, y + (start.y - bounds.y) * factor, 1.9, 2.2, gold)
+}
+
 function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game['routePreview'][number], progress = 0) {
   const { x, y: top, w, h } = button.bounds
   const y = top + (pressed ? 2 : 0)
@@ -1380,8 +1418,10 @@ function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game[
     rect(ctx, x + 4, y + 9, 3, h - 18, riskColor)
     text(ctx, title, x + 17, y + 17, 17, ink, 'left', true, w - 88)
     text(ctx, route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通', x + w - 14, y + 16, 10, riskColor, 'right', true)
-    text(ctx, route.detail, x + 17, y + 35, 11, muted, 'left', false, w - 31)
-    if (route.reward) text(ctx, route.reward, x + 17, y + 51, 11, gold, 'left', false, w - 31)
+    if (route.map) routeMap(ctx, route.map, x + w - 63, y + 26)
+    const available = w - (route.map ? 86 : 31)
+    text(ctx, route.detail, x + 17, y + 35, 11, muted, 'left', false, available)
+    if (route.reward) text(ctx, route.reward, x + 17, y + 51, 11, gold, 'left', false, available)
     return
   }
   if (button.icon === 'pause') {
