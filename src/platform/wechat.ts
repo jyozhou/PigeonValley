@@ -51,7 +51,8 @@ const effects = new EffectVoices(() => {
   return sound
 }, sound => sound.stop(), Date.now)
 const songs = new Map<Music, WxAudio>()
-const seed = parseRunSeed(wx.getLaunchOptionsSync?.()?.query?.seed)
+const query = wx.getLaunchOptionsSync?.()?.query
+const seed = parseRunSeed(query?.seed)
 let afterShow = true
 let currentMusic: Music | undefined
 const shouldDraw = drawCadence()
@@ -61,7 +62,7 @@ const game = new Game(new SaveJournal({
     return typeof data === 'string' && data ? data : undefined
   },
   set: (key, value) => wx.setStorageSync(key, value),
-}), playSound, seed === undefined ? undefined : () => seed)
+}), playSound, seed === undefined ? undefined : () => seed, query?.debug === '1')
 
 function playSound(id: Sound) {
   if (afterShow) effects.play(id)

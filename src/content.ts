@@ -1,6 +1,6 @@
 import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
-import { defense, resolveModifiers, type GearSlot, type GearStats } from './gear-effects.ts'
+import { affixes, defense, resolveModifiers, type GearSlot, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
@@ -419,8 +419,12 @@ function validateShot(pattern: Shot, id: string) {
 }
 
 export function validateContent() {
-  for (const list of [instruments, tapAttacks, chargeAttacks, accessories, enemies, [training, ...rooms]]) {
-    if (new Set(list.map(item => item.id)).size !== list.length) throw new Error('Duplicate content ID')
+  for (const list of [instruments, tapAttacks, chargeAttacks, accessories, affixes, enemies, [training, ...rooms]]) {
+    const ids = new Set<string>()
+    for (const { id } of list) {
+      if (ids.has(id)) throw new Error('Duplicate content ID ' + id)
+      ids.add(id)
+    }
   }
   for (const { id, shot, cooldown } of [...tapAttacks, ...chargeAttacks]) {
     validateShot(shot, id)
