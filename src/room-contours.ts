@@ -31,7 +31,7 @@ function profileBands(length: number, steps: readonly Step[], style: ProfileStyl
     }
   }
   const last = edges[edges.length - 1]
-  if (style === 'arch') points.push({ at: Math.round((edges.at(-2)!.at + last.at) / 2), depth: last.depth })
+  if (style === 'arch') points.push({ at: Math.round((edges[edges.length - 2].at + last.at) / 2), depth: last.depth })
   points.push(last)
   let pending: { start: number; at: number; depth: number } | undefined
   for (let i = 1; i < points.length; i++) {

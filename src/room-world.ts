@@ -15,7 +15,7 @@ export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
 export type PropKind = 'chest' | 'shop' | 'portal' | 'echo'
 export type Prop = Point & { kind: PropKind }
-export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true }
+export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEquipped?: true; viewed?: true }
 export type Potion = Point & { id: string; kind: 'heal'; amount: number }
 export type Drop = GearDrop | Potion | (Point & { id: string; kind: 'coin' | 'energy'; amount: number })
 export type Nearby = Prop | GearDrop | Potion
@@ -518,6 +518,14 @@ export class FieldActivity {
     const x = clamp(drop.x, bounds.x + 11, bounds.x + bounds.w - 11)
     const landing = restingPoint(this.room, this.solids, x, drop.y - 10, drop.kind === 'gear' ? 14 : 8)
     this.state.drops.push({ ...drop, ...landing })
+  }
+
+  markGearViewed(drop: GearDrop): GearDrop {
+    const index = this.state.drops.indexOf(drop)
+    if (index < 0 || drop.viewed || drop.wasEquipped) return drop
+    const viewed = { ...drop, viewed: true } as const
+    this.state.drops[index] = viewed
+    return viewed
   }
 
   scoop(player?: Point) {

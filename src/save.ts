@@ -91,6 +91,7 @@ function validField(value: unknown, bounds: Rect, contour?: readonly Rect[]) {
     if (!inside(point, bounds) || contour?.some(wall => inside(point, wall))) return false
     ids.add(drop.id)
     if (drop.kind === 'gear') return (drop.wasEquipped === undefined || drop.wasEquipped === true) &&
+      (drop.viewed === undefined || drop.viewed === true) &&
       validOffer(drop.offer, SHOWCASE_CAMPAIGN, undefined)
     if (drop.kind === 'heal') return count(drop.amount) && drop.amount > 0 && drop.amount <= MAX_HP + MAX_LIFE_BONUS
     return (drop.kind === 'coin' || drop.kind === 'energy') && count(drop.amount) && drop.amount > 0 && drop.amount <= 100
@@ -113,7 +114,7 @@ function validRun(value: unknown): value is Run | null {
   if (layout !== undefined && (!isRoomLayout(layout) || campaign !== SHOWCASE_CAMPAIGN)) return false
   const position = { seed, campaign, depth, room, layout }
   if (!hasRoomAt(position, room)) return false
-  if (trail !== undefined && (!Array.isArray(trail) || trail.length < 1 || trail.length > depth + 1 || trail.at(-1) !== room ||
+  if (trail !== undefined && (!Array.isArray(trail) || trail.length < 1 || trail.length > depth + 1 || trail[trail.length - 1] !== room ||
       !trail.every((id, index) => typeof id === 'string' && hasRoomAt({ ...position, depth: depth + 1 - trail.length + index }, id)))) return false
   const expedition = value.expedition
   if (expedition !== undefined && (!object(expedition) || campaign !== SHOWCASE_CAMPAIGN ||

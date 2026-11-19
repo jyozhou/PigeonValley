@@ -58,10 +58,6 @@ const lootDragThreshold = 6
 const confirmHoldMs = 380
 
 function gearDrops(field: FieldState) { return field.drops.filter(drop => drop.kind === 'gear') }
-function gearReadKey(id: string, offer: GearDrop['offer']) {
-  return `${id}/${offer.slot}/${offer.id}/${offer.affixes?.join(',') ?? ''}`
-}
-
 function runBase({ seed, room, campaign, depth, layout, trail, hp, maxHp, loadout, coins, expedition }: Run): RunBase {
   return { seed, room, campaign, depth, layout, ...(trail ? { trail } : {}), hp, maxHp, loadout, coins, expedition }
 }
@@ -122,7 +118,6 @@ export class Game {
   private pausedScene: 'training' | 'battle' | 'field' = 'training'
   private equipmentReturn: 'title' | 'paused' = 'title'
   private nearbyGear?: GearDrop
-  private comparedGear = new Set<string>()
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
   private equipmentAttributes?: { loadout: Readonly<Loadout>; slot: GearSlot; offer?: Offer; view: AttributeView; scroll: number }
   gearChoice?: GearChoice
@@ -187,7 +182,8 @@ export class Game {
   get maxHp() { return this.battle?.maxHp ?? this.run?.maxHp ?? MAX_HP + this.journal.data.profile.lifeBonus }
   get practiceRooms() {
     const { bosses, wins } = this.journal.data.profile
-    return rooms.filter(room => room.kind === 'boss' && (bosses.includes(room.id) || wins > 0 && room.id !== TIDE_COURT_ID))
+    return rooms.filter(room => room.kind === 'boss' &&
+      (this.diagnostics || bosses.includes(room.id) || wins > 0 && room.id !== TIDE_COURT_ID))
   }
   get transition() { return this.settings.reducedMotion ? 0 : Math.max(0, 1 - this.sceneAge / transitionMs) }
   get settings() {
@@ -250,7 +246,7 @@ export class Game {
   }
   get hasUnreadLoot() {
     return this.scene === 'field' && !!this.world?.state.drops.some(drop =>
-      drop.kind === 'gear' && !drop.wasEquipped && !this.comparedGear.has(gearReadKey(drop.id, drop.offer)))
+      drop.kind === 'gear' && !drop.wasEquipped && !drop.viewed)
   }
   private get lootOffers() { return !this.error && this.scene === 'reward' && this.run?.phase === 'reward' ? this.run.offers : [] }
   private get lootPotions() {
@@ -265,8 +261,8 @@ export class Game {
     return entries.slice(first, end).map((entry, offset) => {
       const index = first + offset
       const bounds = { ...lootStrip, x: lootStrip.x + index * lootTileStep - this.lootScroll, w: lootTileWidth }
-      const key = this.lootKey(index)
-      return { ...entry, index, bounds, unread: !!key && !this.comparedGear.has(key),
+      const drop = this.lootDrop(index)
+      return { ...entry, index, bounds, unread: !!drop && !drop.wasEquipped && !drop.viewed,
         selected: index === this.rewardSelection, pressed: !this.heldLoot?.moved && this.heldLoot?.index === index }
     })
   }
@@ -304,7 +300,7 @@ export class Game {
 
   buttons(): Button[] {
     if (this.pending) {
-      return [button(this.pending.label, 377, this.pending.act, undefined, true)]
+      return [button(this.pending.label, 377, () => this.pending?.act(), undefined, true)]
     }
     if (this.inBattle && (!this.battle?.result || this.scene === 'field')) {
       const { pause, confirm, loot } = this.hud
@@ -463,15 +459,13 @@ export class Game {
     if (inside(point, lootStrip)) return this.lootTiles.find(tile => inside(point, tile.bounds))?.index
   }
 
-  private lootKey(index: number) {
+  private lootDrop(index: number) {
     const run = this.run
-    if (this.scene !== 'reward' || run?.phase !== 'reward') return
+    if (run?.phase !== 'reward') return
     const id = run.lootIds?.[index]
-    const offer = run.offers[index]
-    if (!id || !offer) return
-    const drop = run.field?.drops.find(item => item.id === id)
-    if (drop?.kind === 'gear' && drop.wasEquipped) return
-    return gearReadKey(id, offer)
+    if (!id) return
+    const drop = this.world?.state.drops.find(item => item.id === id)
+    if (drop?.kind === 'gear') return drop
   }
 
   private selectEquipmentSlot(slot: GearSlot) {
@@ -490,8 +484,8 @@ export class Game {
     const reveal = start + lootTileWidth - lootStrip.w
     this.lootScroll = clamp(Math.max(reveal, Math.min(start, this.lootScroll)), 0, this.lootMaxScroll)
     if (this.offerTab) this.equipmentSlot = this.offerTab
-    const key = this.lootKey(index)
-    if (read && key) this.comparedGear.add(key)
+    const drop = read && this.lootDrop(index)
+    if (drop) this.world?.markGearViewed(drop)
   }
 
   private chooseNearbyGear(choice: GearChoice) {
@@ -499,7 +493,7 @@ export class Game {
     if (this.scene !== 'gearDecision' || !drop) return
     if (this.gearChoice !== choice) {
       this.gearChoice = choice
-      if (choice === 'incoming') this.comparedGear.add(gearReadKey(drop.id, drop.offer))
+      if (choice === 'incoming' && this.world) this.nearbyGear = this.world.markGearViewed(drop)
       return
     }
     if (choice === 'incoming') this.swapGear(drop)
@@ -731,7 +725,6 @@ export class Game {
     this.notice = undefined
     this.battle = undefined
     this.world = undefined
-    this.comparedGear.clear()
     this.roomCoinRemainder = 50
     this.gainedResources = undefined
     const snapshot = run.phase === 'field' || run.phase === 'reward' ? run.field : undefined
@@ -783,7 +776,9 @@ export class Game {
     const previous = { slot, id: battle.loadout[slot], ...(affixes?.length ? { affixes: [...affixes] } : {}) }
     const loadout = applyOffer(battle.loadout, drop.offer)
     const field = world.snapshot()
-    field.drops = field.drops.map(item => item === drop ? { ...drop, offer: previous, wasEquipped: true } : item)
+    const { id, x, y } = drop
+    const exchanged: GearDrop = { kind: 'gear', id, x, y, offer: previous, wasEquipped: true }
+    field.drops = field.drops.map(item => item === drop ? exchanged : item)
     const equip = () => {
       world.state.drops = [...field.drops]
       battle.equip(loadout)
