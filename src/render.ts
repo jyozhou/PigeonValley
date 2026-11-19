@@ -1128,7 +1128,7 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
     if (kind === 'dry' || kind === 'windup') continue
     const completeness = 1 - t
     ctx.globalAlpha = completeness * (reduced ? .65 : 1)
-    if (kind === 'fire') {
+    if (kind === 'fire' || kind === 'ricochet') {
       const r = charged ? 17 : 10
       const dx = Math.cos(direction)
       const dy = Math.sin(direction)
@@ -1308,6 +1308,12 @@ function battleFooter(ctx: Context, game: Game, battle: Battle) {
     ctx.fillRect(x, y, w, h)
     rect(ctx, x, y, w, 1, '#b7cec69d')
     rect(ctx, x, y + 1, w, 1, '#0b1525b9')
+    const notice = game.fieldNotice
+    if (notice) {
+      const statusWidth = Math.min(244, game.hud.safe.w - 20)
+      plate(ctx, center - statusWidth / 2, y - 76, statusWidth, 24, '#142333eb', '#96c1be82', 5)
+      text(ctx, notice, center, y - 64, 12, ink, 'center', false, statusWidth - 15)
+    }
     return
   }
   if (battle.room.kind === 'training') {
@@ -1947,8 +1953,8 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
       diamond(ctx, 260, 138, 4, 6, tone + '87')
       drawPortrait(ctx, boss, { x: 100, y: 58, w: 160, h: 160 })
     }
-    plate(ctx, 25, 234, 310, 314, surface, stroke, 8)
     const paused = game.scene === 'paused'
+    plate(ctx, 25, 234, 310, paused ? 339 : 314, surface, stroke, 8)
     if (game.isGearTrial) header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 276,
       paused ? game.battle?.room.name : undefined)
     else header(ctx, paused ? '暂停' : '练习完成', 276, paused ? game.battle?.room.name : '可以前往风门挑战。')
@@ -2361,7 +2367,7 @@ export class Renderer {
         }
       }
       const duration = event.amount ? 560 : event.end ? 145 : event.kind === 'element' ? 315 :
-        event.kind === 'fire' ? 160 : event.kind === 'clear' || event.kind === 'phase' ? 420 : 210
+        event.kind === 'fire' || event.kind === 'ricochet' ? 160 : event.kind === 'clear' || event.kind === 'phase' ? 420 : 210
       this.effects.push({ ...event, began: now, duration })
     }
     if (this.effects.length > 24) this.effects.splice(0, this.effects.length - 24)

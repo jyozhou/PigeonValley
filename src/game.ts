@@ -91,7 +91,7 @@ export class Game {
   private fieldEnergy = 0
   private roomCoinRemainder = 50
   private gainedResources?: { tick: number; coins: number; energy: number }
-  notice?: string
+  private notification?: { text: string; until: number }
   debug = false
   ending?: {
     result: 'win' | 'loss'
@@ -117,6 +117,7 @@ export class Game {
   private sceneAge = transitionMs
   private pausedScene: 'training' | 'battle' | 'field' = 'training'
   private equipmentReturn: 'title' | 'paused' = 'title'
+  private settingsReturn: 'title' | 'paused' = 'title'
   private nearbyGear?: GearDrop
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
   private equipmentAttributes?: { loadout: Readonly<Loadout>; slot: GearSlot; offer?: Offer; view: AttributeView; scroll: number }
@@ -153,8 +154,19 @@ export class Game {
   }
 
   get touchPhase() { return this.gesture.phase }
+  get notice() { return this.notification?.text }
+  set notice(text: string | undefined) {
+    this.notification = text ? { text, until: (this.presentationNow ?? 0) + 1850 } : undefined
+  }
+  get fieldNotice() {
+    const status = this.notification
+    return status && (this.presentationNow ?? 0) < status.until ? status.text : undefined
+  }
   get checkpointHint() { return this.pending?.hint }
-  get battlePaused() { return this.scene === 'paused' || this.scene === 'equipment' && this.equipmentReturn === 'paused' }
+  get battlePaused() {
+    return this.scene === 'paused' || this.scene === 'equipment' && this.equipmentReturn === 'paused' ||
+      this.scene === 'settings' && this.settingsReturn === 'paused'
+  }
   get pressedButton() { return this.heldButton?.button.title }
   get confirmProgress() {
     const held = this.heldButton
@@ -339,23 +351,25 @@ export class Game {
             : button('开始挑战', 430, () => this.start()),
           button('首领训练', 488, () => { this.practiceStatus = undefined; this.open('practice') }),
           halfButton('角色装备', 546, 0, () => this.showEquipment()),
-          halfButton('设置与战绩', 546, 1, () => this.open('settings'))]
+          halfButton('设置与战绩', 546, 1, () => this.showSettings('title'))]
       }
       case 'training':
         if (this.gearTrial) return [button('返回装备对比', 359, () => this.finishGearTrial(), undefined, true),
           button('再试一次', 418, () => this.retryGearTrial())]
         return [button(this.run ? '继续挑战' : '开始挑战', 359, () => this.run ? this.resume() : this.start(), undefined, true),
           button('再练一次', 418, () => this.train()), button('返回标题', 477, () => this.open('title'))]
-      case 'paused':
+      case 'paused': {
+        const settings = button('设置', 508, () => this.showSettings('paused'))
         if (this.gearTrial) return [button('继续试奏', 334, () => this.open('training'), undefined, true),
           button('重开试奏', 393, () => this.retryGearTrial()),
           halfButton('角色装备', 452, 0, () => this.showEquipment()),
-          halfButton('结束试奏', 452, 1, () => this.finishGearTrial())]
+          halfButton('结束试奏', 452, 1, () => this.finishGearTrial()), settings]
         return [button('继续', 334, () => this.open(this.pausedScene), undefined, true),
           button(this.pausedScene === 'training' ? '重开训练房' : this.pausedScene === 'field' ? '回到检查点' : '重进当前房间', 393,
             () => this.practiceRoom ? this.trainBoss(this.practiceRoom) : this.pausedScene === 'training' ? this.train() : this.resume()),
           halfButton('角色装备', 452, 0, () => this.showEquipment()),
-          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title'))]
+          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title')), settings]
+      }
       case 'equipment':
       case 'reward':
         return this.equipmentButtons()
@@ -399,7 +413,7 @@ export class Game {
           button('音效 · ' + on(effects), 374, () => this.toggle('muted')),
           button('减弱动效 · ' + on(reducedMotion), 428, () => this.toggle('reducedMotion')),
           button(leftHanded ? '左手布局' : '右手布局', 482, () => this.toggle('leftHanded')),
-          button('返回标题', 536, () => this.open('title')),
+          button(this.settingsReturn === 'paused' ? '返回暂停' : '返回标题', 536, () => this.open(this.settingsReturn)),
         ]
       }
       case 'practice': {
@@ -534,6 +548,11 @@ export class Game {
     if (scene !== 'title' && scene !== 'paused') return
     this.equipmentReturn = scene
     this.open('equipment')
+  }
+
+  private showSettings(from: 'title' | 'paused') {
+    this.settingsReturn = from
+    this.open('settings')
   }
 
   private closeEquipment() {
@@ -868,7 +887,7 @@ export class Game {
       battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
       this.rememberField(() => {
         battle.openClearedField()
-        this.notice = '清场 · 点宝箱图标查看本房掉落'
+        this.notice = '清场 · 宝箱已开启'
         this.open('field')
       })
       return

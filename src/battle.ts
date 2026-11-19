@@ -14,7 +14,7 @@ type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
 export type BattleVisual = Point & {
-  kind: 'launch' | 'fire' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element'
+  kind: 'launch' | 'fire' | 'ricochet' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element'
   tick: number
   direction?: number
   charged?: boolean
@@ -791,12 +791,16 @@ export class Battle {
     return [origin, { x: origin.x + (end.x - origin.x) * at, y: origin.y + (end.y - origin.y) * at }]
   }
 
-  private noteLimit(from: Point, to: Point, normal?: Point) {
+  private noteEdge(from: Point, to: Point) {
     const { x, y, w, h } = this.bounds
     const dx = to.x - from.x, dy = to.y - from.y
     const exitX = dx === 0 ? Infinity : ((dx > 0 ? x + w : x) - from.x) / dx
     const exitY = dy === 0 ? Infinity : ((dy > 0 ? y + h : y) - from.y) / dy
-    const edge = Math.min(1, exitX, exitY)
+    return Math.min(1, exitX, exitY)
+  }
+
+  private noteLimit(from: Point, to: Point, normal?: Point) {
+    const edge = this.noteEdge(from, to)
     const wall = this.bulletObstruction(from, to, 4, normal)
     if (wall <= edge) return wall
     if (normal) normal.x = normal.y = 0
@@ -884,13 +888,14 @@ export class Battle {
       }
       if (blockedAt !== Infinity) {
         if (!normal || !normal.x && !normal.y) continue
+        if (blockedAt > this.noteEdge(bullet, next)) continue
         const impact = { x: bullet.x + (next.x - bullet.x) * blockedAt, y: bullet.y + (next.y - bullet.y) * blockedAt }
         bullet.x = impact.x + normal.x * reflectionClearance
         bullet.y = impact.y + normal.y * reflectionClearance
         if (normal.x) bullet.vx = -bullet.vx
         if (normal.y) bullet.vy = -bullet.vy
         bullet.ricochet = undefined
-        this.show('fire', impact, { direction: Math.atan2(bullet.vy, bullet.vx), form: 'chime', color: bullet.color })
+        this.show('ricochet', impact, { direction: Math.atan2(bullet.vy, bullet.vx), form: 'chime', color: bullet.color })
         this.sounds.push('ricochet')
       } else {
         if (!inside(next, this.bounds)) continue
