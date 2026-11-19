@@ -149,7 +149,16 @@ void mount()
 
 if (typeof __PIGEON_LIVE_PREVIEW__ !== 'undefined' && __PIGEON_LIVE_PREVIEW__) {
   const changes = new EventSource('/esbuild')
-  changes.addEventListener('change', () => {
+  let connections = 0
+  changes.addEventListener('open', () => { connections++ })
+  changes.addEventListener('change', event => {
+    // On the initial build every output is reported as added, including the files this page just loaded.
+    if (connections === 1 && event instanceof MessageEvent && typeof event.data === 'string') {
+      try {
+        const { added, removed, updated } = JSON.parse(event.data) as { added: string[]; removed: string[]; updated: string[] }
+        if (added.includes('/index.html') && added.includes('/game.js') && !removed.length && !updated.length) return
+      } catch { /* An unrecognized event still requests a normal reload. */ }
+    }
     if (game?.saving || game?.error) previewReloadPending = true
     else location.reload()
   })
