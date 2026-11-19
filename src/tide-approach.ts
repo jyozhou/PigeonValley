@@ -4,7 +4,7 @@ const start = { x: 138, y: 643 }
 
 export const aftertone = {
   id: 'aftertone', name: '返照磬', family: '击乐', color: '#9cd3ff', voice: 'chime', chestOnly: true,
-  notes: '音弹撞上实体地形会反弹一次。长按拖动可看见反弹路径。',
+  notes: '音弹撞地形反弹一次。蓄到一级拖动可预览。',
   shot: { count: 1, spread: 0, gap: 0, speed: 610, damage: 5, pierce: 0, life: 68, ricochet: true },
   cooldown: 22,
 } satisfies ChargeAttack

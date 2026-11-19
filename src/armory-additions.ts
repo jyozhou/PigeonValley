@@ -3,7 +3,7 @@ import type { Accessory, ChargeAttack, Shot, TapAttack } from './content.ts'
 export const expeditionTaps: readonly TapAttack[] = [
   {
     id: 'star-seed', name: '星种铃', family: '击乐', color: '#edb8ff', voice: 'chime',
-    notes: '六枚短程音弹向四周散开，适合飞进敌群。每次消耗两格弹药。',
+    notes: '六枚短程音弹向四周散开，适合飞入敌群。',
     shot: { count: 6, spread: 360, gap: 0, speed: 375, damage: 3, pierce: 0, life: 25 },
     cooldown: 19, ammoCost: 2,
   },
@@ -19,7 +19,7 @@ export const mirroredTap: TapAttack & { shot: Shot & { mirrorCurve: true } } = {
 export const expeditionCharges: readonly ChargeAttack[] = [
   {
     id: 'heron-whistle', name: '鹭喙哨', family: '管乐', color: '#c3d5fe', voice: 'reed',
-    notes: '蓄得快，只发一枚高速长程音弹。适合抓住敌人短暂露出的空当。',
+    notes: '蓄力快，单发高速远射，适合抢攻。',
     shot: { count: 1, spread: 0, gap: 0, speed: 810, damage: 6, pierce: 0, life: 52 },
     cooldown: 17, modifiers: { haste: .16 },
   },

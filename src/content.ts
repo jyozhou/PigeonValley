@@ -108,7 +108,7 @@ export interface Accessory extends Gear {
 const tapNotes: Record<string, string> = {
   plucked: '三枚音弹同时出手，适合斜向切入补射。',
   reed: '直线三连音，能沿远处窄缝持续射击。',
-  zither: '宽扇短程五连弦，靠近敌人才能打全。每次消耗两格弹药。',
+  zither: '短程五发扇射，靠近敌人才能打全。',
   horn: '快速重音，适合从短暂空隙命中远处单个敌人。',
 }
 const chargeNotes: Record<string, string> = {
@@ -151,7 +151,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '向四周放出一圈音弹，另有一发沿准星飞出。',
     shot: { ...shot(12, 360, 0, 420, 1), life: 46 }, cooldown: 18, modifiers: { chargeLevels: 2 } },
   { id: 'moonchime', name: '游月铃', family: '击乐', color: '#b8c0fa', voice: 'chime', mode: 'orbit',
-    notes: '蓄射生成环绕音弹。再蓄射可把余弹推出，再生成一圈。',
+    notes: '蓄射生成环绕弹，同时推出上次的余弹。',
     shot: { ...shot(3, 360, 0, 490, 2), life: 58 }, cooldown: 15, notesPerTier: 1, modifiers: { chargeLevels: 2 } },
   { id: 'veilpipe', name: '守风簧', family: '管乐', color: '#a9e6e8', voice: 'reed', mode: 'guard',
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
