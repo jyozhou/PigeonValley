@@ -5,11 +5,12 @@ import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote 
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
-import { chargeCue, shotCue, type EffectSound } from './sound-cues.ts'
+import { chargeCue, shotCue, type EffectSound, type ShotVoice } from './sound-cues.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67, downforce: 960 }
 const reflectionClearance = .05
+const tapReplyTicks = 30
 type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
@@ -187,6 +188,7 @@ export class Battle {
   result: 'clear' | 'dead' | undefined
   private flight = 0
   private readyAt = 0
+  private tapLead?: { voice: ShotVoice; tick: number }
   private chargeReadyAt = 0
   private chargeCooldownTicks = 1
   private volley: { tick: number; angle: number; shot: Shot; charged: boolean; color: string; payload: Payload }[] = []
@@ -578,6 +580,7 @@ export class Battle {
     if (charged) {
       this.chargeReadyAt = this.readyAt
       this.chargeCooldownTicks = cooldown
+      this.tapLead = undefined
     }
     this.player.face = angle
     const mode = charged ? this.stats.charge.mode : undefined
@@ -595,7 +598,9 @@ export class Battle {
     const wind = family === '管乐'
     const form = wind ? 'pipe' : family === '击乐' ? 'chime' : 'pluck'
     const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical, form } as const
-    this.sounds.push(shotCue(voice, level))
+    const reply = !charged && this.tapLead?.voice === voice && this.tick - this.tapLead.tick <= tapReplyTicks
+    if (!charged) this.tapLead = reply ? undefined : { voice, tick: this.tick }
+    this.sounds.push(shotCue(voice, level, reply))
     this.show('fire', this.player, { direction: angle, charged, color, form })
     const appliedBoost = mode === 'orbit' ? this.castOrbit(angle, shot, color, payload, boosted) : boosted
     if (appliedBoost) {

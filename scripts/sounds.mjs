@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { effectCues, musicCues, shotStrengths, shotVoices } from '../src/sound-cues.ts'
+import { effectCues, musicCues, shotVariants, shotVoices } from '../src/sound-cues.ts'
 
 const rate = 16000
 const tau = Math.PI * 2
@@ -15,13 +15,13 @@ const cues = {
 
 const voices = {
   harp: {
-    midi: 74, length: .12, attack: .0035, decay: 3.6, gain: .23,
+    midi: 74, reply: 7, length: .12, attack: .0035, decay: 3.6, gain: .23,
     tone: (phase, time, drive) =>
       Math.sin(phase) + (.38 + .2 * drive) * Math.sin(phase * 2.007) * Math.exp(-30 * time)
       + .18 * Math.sin(phase * 3.012) * Math.exp(-54 * time),
   },
   zither: {
-    midi: 69, length: .13, attack: .003, decay: 3.8, gain: .20,
+    midi: 69, reply: -7, length: .13, attack: .003, decay: 3.8, gain: .20,
     tone: (phase, time, drive) => {
       const bent = phase + .8 * (1 - Math.exp(-80 * time))
       return .76 * Math.sin(bent) + (.53 + .17 * drive) * Math.sin(bent * 2.015) * Math.exp(-10 * time)
@@ -29,7 +29,7 @@ const voices = {
     },
   },
   reed: {
-    midi: 76, length: .14, attack: .010, decay: 1.9, gain: .19,
+    midi: 76, reply: 3, length: .14, attack: .010, decay: 1.9, gain: .19,
     tone: (phase, time, drive) => {
       const flutter = phase - .32 * (1 - Math.exp(-44 * time)) + .105 * Math.sin(39 * time)
       const breath = Math.sin(7331 * time) * Math.sin(10883 * time)
@@ -37,7 +37,7 @@ const voices = {
     },
   },
   horn: {
-    midi: 57, length: .16, attack: .013, decay: 2.0, gain: .21,
+    midi: 57, reply: 5, length: .16, attack: .013, decay: 2.0, gain: .21,
     tone: (phase, time, drive) => {
       const bloom = phase - 1.3 * (1 - Math.exp(-37 * time)) + .16 * Math.sin(31 * time)
       return .84 * Math.sin(bloom) + (.38 + .17 * drive) * Math.sin(bloom * 2)
@@ -45,13 +45,13 @@ const voices = {
     },
   },
   chime: {
-    midi: 79, length: .14, attack: .004, decay: 2.9, gain: .15,
+    midi: 79, reply: -5, length: .14, attack: .004, decay: 2.9, gain: .15,
     tone: (phase, time, drive) =>
       .88 * Math.sin(phase) + (.32 + .18 * drive) * Math.sin(phase * 2.404) * Math.exp(-19 * time)
       + .24 * Math.sin(phase * 1.497) * Math.exp(-28 * time) + .17 * Math.sin(phase * 3.887) * Math.exp(-43 * time),
   },
   drum: {
-    midi: 55, length: .14, attack: .0035, decay: 3.4, gain: .24,
+    midi: 55, reply: 7, length: .14, attack: .0035, decay: 3.4, gain: .24,
     tone: (phase, time, drive) => {
       const drop = phase + (1.75 + drive) * (1 - Math.exp(-43 * time))
       return Math.sin(drop) + .45 * Math.sin(drop * 1.646) * Math.exp(-36 * time)
@@ -254,6 +254,11 @@ function shotWave(voice, { extra, drive, gain, harmonies }) {
   return arrangementWave([note(voice, midi, 0, length, gain, drive), ...notes])
 }
 
+function replyWave(voice) {
+  const { midi, reply, length } = voices[voice]
+  return arrangementWave([note(voice, midi + reply, 0, length * .92, .92, .22)])
+}
+
 function scoreWave({ phrases, meter, beat, lead, bass, backing }) {
   const notes = []
   const measures = phrases.flat()
@@ -280,13 +285,15 @@ function scoreWave({ phrases, meter, beat, lead, bass, backing }) {
 export async function writeSounds(path) {
   const clips = [
     ...Object.entries(cues).map(([id, cue]) => [id, () => cueWave(id, cue)]),
-    ...Object.keys(voices).flatMap(voice => shotTiers.map((tier, index) =>
-      [`shot-${voice}-${index}`, () => shotWave(voice, tier)])),
+    ...Object.keys(voices).flatMap(voice => [
+      ...shotTiers.map((tier, index) => [`shot-${voice}-${index}`, () => shotWave(voice, tier)]),
+      [`shot-${voice}-reply`, () => replyWave(voice)],
+    ]),
     ...Object.entries(motifs).map(([id, notes]) => [id, () => arrangementWave(notes)]),
     ...Object.entries(scores).map(([id, score]) => ['music-' + id, () => scoreWave(score)]),
   ]
   const expected = new Set([...effectCues, ...musicCues.map(id => 'music-' + id),
-    ...shotVoices.flatMap(voice => shotStrengths.map(strength => `shot-${voice}-${strength}`))])
+    ...shotVoices.flatMap(voice => shotVariants.map(variant => `shot-${voice}-${variant}`))])
   for (const [id] of clips) if (!expected.delete(id)) throw new Error('Unknown or repeated sound asset ' + id)
   if (expected.size) throw new Error('Missing sound assets ' + [...expected].join(', '))
   await mkdir(path, { recursive: true })
