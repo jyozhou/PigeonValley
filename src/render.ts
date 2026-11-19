@@ -1903,6 +1903,23 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
     text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
 }
 
+function defeatArt(ctx: Context) {
+  const glow = ctx.createRadialGradient(180, 177, 18, 180, 177, 119)
+  glow.addColorStop(0, '#ad827260')
+  glow.addColorStop(.54, '#4763666f')
+  glow.addColorStop(1, '#16253800')
+  ctx.fillStyle = glow
+  ctx.fillRect(54, 55, 252, 245)
+  ring(ctx, 180, 177, 83, '#a6b9af30')
+  ring(ctx, 180, 177, 74, '#ddcb9a35')
+  path(ctx, [119, 235, 134, 228, 233, 228, 242, 235, 228, 243, 145, 243], '#314e58', '#8ca19a')
+  line(ctx, 147, 242, 224, 242, '#172738')
+  drawBird(ctx, 192, 198, 2.7, { pose: 'hurt', frame: 2, facing: 0 })
+  feather(ctx, 216, 222, 15, '#e5bc89')
+  sparkle(ctx, 120, 161, 3, '#d3daba87')
+  sparkle(ctx, 249, 137, 4, '#c5d5b989')
+}
+
 function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, portrait?: Artwork, boss?: Artwork) {
   if (illustratedEnding) {
     const top = view.y + view.h * .37
@@ -1944,10 +1961,11 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     const { ending } = game
     const won = ending?.result === 'win'
     const tideCoda = game.journal.data.profile.tideEcho && ending?.trail.includes(TIDE_COURT_ID)
+    if (ending?.result === 'loss') defeatArt(ctx)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
     header(ctx, illustratedEnding ? '归音' : won ? '风门之外' : '挑战结束', 336,
       illustratedEnding ? tideCoda ? '回声绕过水门，候鸟循第二声归巢。' : '阿翎敲响风钟，候鸟循声翻过山脊。' :
-        won ? '通往谷底的风门敞开了。' : undefined)
+        won ? '通往谷底的风门敞开了。' : '风声暂歇，羽弦仍有余音。')
     if (ending) {
       const progress = ending.challenge ? '单生命 · ' : ''
       const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
