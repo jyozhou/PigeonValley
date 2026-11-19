@@ -22,6 +22,7 @@ interface RoutePreview {
   detail: string
   risk: 'risky' | 'safe' | 'normal'
   reward: string
+  tideApproach?: true
   card?: RoomCard
   map?: { bounds: Rect; platforms: Rect[]; contour?: Rect[]; start: Point }
 }
@@ -259,9 +260,20 @@ export class Game {
     const offer = this.selectedOffer
     return this.viewingFieldLoot && this.comparesEquipment && !!(this.battle && this.world && offer && offer.slot !== 'pair')
   }
-  get hasUnreadLoot() {
-    return this.scene === 'field' && !!this.world?.state.drops.some(drop =>
-      drop.kind === 'gear' && !drop.wasEquipped && !drop.viewed)
+  private get unreadRoomGear() {
+    return this.world?.state.drops.filter(drop => drop.kind === 'gear' && !drop.wasEquipped && !drop.viewed).length ?? 0
+  }
+  get hasUnreadLoot() { return this.scene === 'field' && this.unreadRoomGear > 0 }
+  get departureNotice() {
+    if (!this.world || !this.battle) return
+    const gear = this.unreadRoomGear
+    if (gear) return `还有 ${gear} 件装备未查看 · 离开后留在本房`
+    const { chestOpen, drops } = this.world.state
+    if (this.battle.player.hp < this.battle.maxHp && drops.some(drop => drop.kind === 'heal')) {
+      return '还有可用血瓶 · 离开后留在本房'
+    }
+    if (!chestOpen && this.world.props.some(prop => prop.kind === 'chest')) return '宝箱尚未开启'
+    if (drops.some(drop => drop.kind === 'coin' || drop.kind === 'energy')) return '尚有资源留在本房'
   }
   private get lootOffers() { return !this.error && this.scene === 'reward' && this.run?.phase === 'reward' ? this.run.offers : [] }
   private get lootPotions() {
@@ -305,9 +317,13 @@ export class Game {
       const { bounds, platforms, contour, attachedPlatforms, start, spawns, form, card } = generated
       const shape = room.kind === 'boss' ? '首领场' : form ? formLabels[form] : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
       const tidal = id === TIDE_COURT_ID
-      const chest = card && room.chestGear && gearById(room.chestGear.slot, room.chestGear.id)?.name
+      const tideApproach = room.region === 'tidal' && room.kind === 'combat'
+      const chest = room.chestGear && gearById(room.chestGear.slot, room.chestGear.id)?.name
+      const chestBenefit = chest ? `宝箱含 ${chest}` : ''
       return { id, name: room.name, detail: tidal ? '可选首领 · 听潮鸮' : `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
-        risk, reward: tidal ? '宝箱游月铃 · 清房回 1 生命' : card ? [cardBenefit(card), chest].filter(Boolean).join(' · ') : reward, card,
+        risk, reward: tidal ? `${chestBenefit} · 清房回 ${option.healing} 生命` :
+          card ? [cardBenefit(card), chestBenefit].filter(Boolean).join(' · ') : reward, card,
+        ...(tideApproach ? { tideApproach: true as const } : {}),
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour, start } }
     })
     this.plannedRoutes = { run, field, entries }

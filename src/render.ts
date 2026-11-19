@@ -1888,14 +1888,15 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
   } else if (game.scene === 'route') {
     plate(ctx, 25, 323, 310, 307, surface, stroke, 8)
     header(ctx, '选择下一间房', 358)
-    text(ctx, '生命 ' + (game.battle?.player.hp ?? run?.hp) + ' / ' + game.maxHp, 120, 390, 13, mint, 'center')
-    diamond(ctx, 190, 392, 3, 4, gold)
-    text(ctx, '羽币 ' + game.purse, 200, 390, 13, gold)
+    text(ctx, '生命 ' + (game.battle?.player.hp ?? run?.hp) + ' / ' + game.maxHp, 120, 385, 13, mint, 'center')
+    diamond(ctx, 190, 387, 3, 4, gold)
+    text(ctx, '羽币 ' + game.purse, 200, 385, 13, gold)
     if (game.energy !== undefined) {
       const short = game.energy < game.portalCost
-      text(ctx, short ? '能量不足 · 消耗 1 生命，下一房的门暂时封闭' :
-        `${game.battle?.result === 'clear' ? '' : '未回收物品将留在本房 · '}传送消耗 ${game.portalCost} 能量`,
-        180, 414, 11, short ? threat : muted, 'center', false, 290)
+      text(ctx, short ? `门能 ${game.energy}/${game.portalCost} · 消耗 1 生命，下一房暂时封门` : `传送消耗 ${game.portalCost} 能量`,
+        180, 402, 11, short ? threat : muted, 'center', false, 290)
+      const notice = game.departureNotice
+      if (notice) text(ctx, notice, 180, 417, 11, gold, 'center', false, 290)
     }
   } else if (game.scene === 'shop') {
     plate(ctx, 25, 199, 310, 369, surface, stroke, 8)
@@ -2033,29 +2034,43 @@ function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number
   diamond(ctx, start.x, start.y, 1.9, 2.2, gold)
 }
 
+type MapMarker = 'bird' | 'enemy' | 'portal' | 'shop' | 'echo'
+
+function pausedMapMarker(ctx: Context, kind: MapMarker, { x, y }: Point, portalLocked: boolean) {
+  if (kind === 'shop') {
+    rect(ctx, x - 4, y - 3, 8, 7, navy)
+    rect(ctx, x - 3, y - 1, 6, 4, '#e9bf93')
+    rect(ctx, x - 4, y - 3, 8, 2, '#ed997e')
+  } else if (kind === 'echo') {
+    plate(ctx, x - 3.2, y - 4.8, 6.4, 9.6, '#9984b4', navy, 1.2)
+    line(ctx, x - 1.6, y - 1, x + 1.6, y - 1, '#f5e7f7')
+  } else if (kind === 'enemy') circle(ctx, x, y, 2.65, threat)
+  else diamond(ctx, x, y, kind === 'portal' ? 3.4 : 3.8, 4.5, kind === 'bird' ? gold : portalLocked ? muted : mint, navy)
+}
+
 function pausedRoomMap(ctx: Context, game: Game, battle: Battle) {
   plate(ctx, 55, 62, 250, 151, '#142537ed', '#668391', 8)
   const { bounds, room } = battle
   const contour = room.contour && room.attachedPlatforms ? [...room.contour, ...room.attachedPlatforms] : room.contour
   const locate = paintRoomMap(ctx, { bounds, platforms: room.platforms, contour }, { x: 69, y: 73, w: 222, h: 107 })
-  const portal = game.world?.props.find(prop => prop.kind === 'portal')
-  if (portal) {
-    const point = locate(portal)
-    diamond(ctx, point.x, point.y, 3.4, 4.5, game.portalLocked ? muted : mint, navy)
+  const props = game.world?.props ?? []
+  for (const prop of props) {
+    if (prop.kind !== 'chest') pausedMapMarker(ctx, prop.kind, locate(prop), !!game.portalLocked)
   }
   for (const target of battle.targets) if (target.hp) {
-    const point = locate(target)
-    circle(ctx, point.x, point.y, 2.65, threat)
+    pausedMapMarker(ctx, 'enemy', locate(target), false)
   }
-  const bird = locate(battle.player)
-  diamond(ctx, bird.x, bird.y, 3.8, 4.6, gold, navy)
+  pausedMapMarker(ctx, 'bird', locate(battle.player), false)
   line(ctx, 69, 189, 291, 189, '#66839166')
-  diamond(ctx, 91, 201, 2.8, 3.3, gold)
-  circle(ctx, 167, 201, 2.4, threat)
-  diamond(ctx, 237, 201, 2.8, 3.3, mint)
-  text(ctx, '阿翎', 101, 201, 11, ink)
-  text(ctx, '敌人', 177, 201, 11, ink)
-  text(ctx, '出口', 247, 201, 11, ink)
+  const legend = [['bird', '阿翎'], ['enemy', '敌人'], ['portal', '出口'],
+    ['shop', '商店'], ['echo', '记事碑']] as const
+  const shown = legend.filter(([kind]) => kind === 'bird' || kind === 'enemy' || props.some(prop => prop.kind === kind))
+  shown.forEach(([kind, name], index) => {
+    const space = 222 / shown.length
+    const x = 69 + index * space + (space - (name.length * 10 + 11)) / 2
+    pausedMapMarker(ctx, kind, { x: x + 4, y: 201 }, !!game.portalLocked)
+    text(ctx, name, x + 11, 201, 10, ink)
+  })
 }
 
 function routeSigil(ctx: Context, card: RoomCard, x: number, y: number) {
@@ -2135,7 +2150,8 @@ function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game[
     else rect(ctx, x + 4, y + 9, 3, h - 18, riskColor)
     const inset = route.card ? 45 : 17
     text(ctx, route.card?.title ?? title, x + inset, y + 17, 17, route.card?.color ?? ink, 'left', true, w - inset - 66)
-    text(ctx, route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通', x + w - 14, y + 16, 10, riskColor, 'right', true)
+    const label = route.tideApproach ? '可赴潮镜庭' : route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通'
+    text(ctx, label, x + w - 14, y + 16, 10, route.tideApproach ? mint : riskColor, 'right', true)
     if (route.map) routeMap(ctx, route.map, x + w - 63, y + 26)
     const available = w - inset - (route.map ? 69 : 14)
     text(ctx, route.detail, x + inset, y + 35, 11, muted, 'left', false, available)
