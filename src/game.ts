@@ -5,10 +5,10 @@ import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, t
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, distance, inside, segmentRect, type Point, type Rect } from './math.ts'
-import { applyOffer, buildOffers, previewOffer, slotLabels } from './loot.ts'
+import { applyOffer, buildOffers, loadoutAttributes, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
-import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Profile, type Run, type RunBase, type Save } from './save.ts'
+import { equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
@@ -32,6 +32,13 @@ interface GearTrial {
   slot: GearSlot
   selection: number
   scroll: number
+  effectScroll: number
+}
+type Attributes = ReturnType<typeof loadoutAttributes>
+interface AttributeView {
+  before: Attributes
+  after: Attributes | undefined
+  effects: readonly { label: string; lost: boolean; added: boolean }[]
 }
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
   ({ bounds: { x: 38, y, w: 284, h: detail ? 62 : 48 }, title, detail, primary, act })
@@ -42,6 +49,8 @@ const transitionMs = 150
 const inputGuardMs = 120
 export const lootStrip = { x: 20, y: 521, w: 320, h: 50 }
 export const gearCards = { current: { x: 174, y: 174, w: 166, h: 163 }, incoming: { x: 174, y: 347, w: 166, h: 163 } }
+export const gearEffectList = { x: 28, y: 384, w: 130, h: 116 }
+export const gearEffectRowHeight = 15
 type GearChoice = keyof typeof gearCards
 const lootTileWidth = 86
 const lootTileStep = lootTileWidth + 6
@@ -103,9 +112,11 @@ export class Game {
   private nearbyGear?: GearDrop
   private comparedGear = new Set<string>()
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
+  private equipmentAttributes?: { loadout: Readonly<Loadout>; slot: GearSlot; offer?: Offer; view: AttributeView; scroll: number }
   gearChoice?: GearChoice
   private heldButton?: { id: number; button: Button; since: number; finished: boolean }
   private heldLoot?: { id: number; start: Point; scroll: number; moved: boolean; index?: number }
+  private heldEffects?: { id: number; y: number; scroll: number }
   private pending?: () => void
   private commands: Command[] = []
   private gesture = new Gesture(command => this.commands.push(command), () => this.battle?.firstChargeMs)
@@ -179,6 +190,41 @@ export class Game {
   }
   get equipmentLoadout() { return this.battle?.loadout ?? this.run?.loadout ?? STARTER_LOADOUT }
   get comparesEquipment() { return this.scene === 'reward' && this.equipmentSlot === this.offerTab }
+  get attributeView() { return this.attributeState().view }
+  get effectScroll() { return this.attributeState().scroll }
+  get effectMaxScroll() { return Math.max(0, this.attributeView.effects.length * gearEffectRowHeight - gearEffectList.h) }
+
+  private attributeState() {
+    const loadout = this.equipmentLoadout
+    const slot = this.equipmentSlot
+    const comparing = this.comparesEquipment || this.scene === 'gearDecision' && this.gearChoice === 'incoming'
+    const offer = comparing ? this.selectedOffer : undefined
+    const cached = this.equipmentAttributes
+    if (cached && cached.loadout === loadout && cached.slot === slot && cached.offer === offer) return cached
+    const before = loadoutAttributes(loadout, slot)
+    const after = offer && loadoutAttributes(applyOffer(loadout, offer), slot)
+    const effects = before.effects.map(label => ({ label, lost: !!after && !after.effects.includes(label), added: false }))
+    if (after) for (const label of after.effects) {
+      if (!before.effects.includes(label)) effects.push({ label, lost: false, added: true })
+    }
+    return this.equipmentAttributes = { loadout, slot, offer, view: { before, after, effects }, scroll: 0 }
+  }
+
+  private isEffectList(point: Point) {
+    return !this.error && (this.scene === 'equipment' || this.scene === 'reward' || this.scene === 'gearDecision') &&
+      inside(point, gearEffectList) && this.effectMaxScroll > 0
+  }
+
+  scrollEffects(delta: number, point: Point) {
+    if (!Number.isFinite(delta) || !delta || this.heldEffects || this.heldLoot || this.heldButton || !this.isEffectList(point)) return false
+    this.setEffectScroll(this.effectScroll + delta)
+    return true
+  }
+
+  private setEffectScroll(scroll: number) {
+    this.attributeState().scroll = clamp(scroll, 0, this.effectMaxScroll)
+  }
+
   get viewingFieldLoot() { return this.scene === 'reward' && this.run?.phase === 'reward' && !!this.run.field }
   get canTryGear() {
     const offer = this.selectedOffer
@@ -440,7 +486,7 @@ export class Game {
     const { battle, world, rewardPreview } = this
     if (!this.canTryGear || !battle || !world || !rewardPreview) return
     this.gearTrial = { loadout: rewardPreview.replacement, battle, world,
-      slot: this.equipmentSlot, selection: this.rewardSelection, scroll: this.lootScroll }
+      slot: this.equipmentSlot, selection: this.rewardSelection, scroll: this.lootScroll, effectScroll: this.effectScroll }
     this.retryGearTrial()
   }
 
@@ -461,6 +507,7 @@ export class Game {
     this.equipmentSlot = trial.slot
     this.rewardSelection = trial.selection
     this.lootScroll = trial.scroll
+    this.setEffectScroll(trial.effectScroll)
   }
 
   private showEquipment() {
@@ -538,6 +585,13 @@ export class Game {
   }
 
   contact(event: Contact) {
+    if (this.heldEffects) {
+      const touch = this.heldEffects
+      if (event.id !== touch.id || event.kind === 'down') return
+      if (event.kind !== 'cancel') this.setEffectScroll(touch.scroll + touch.y - event.point.y)
+      if (event.kind === 'up' || event.kind === 'cancel') this.heldEffects = undefined
+      return
+    }
     if (this.heldLoot) {
       this.contactLoot(event, this.heldLoot)
       return
@@ -545,6 +599,10 @@ export class Game {
     if (event.kind === 'down') {
       const sinceChange = event.ms - (this.sceneChangedAt ?? -Infinity)
       if (sinceChange >= 0 && sinceChange < inputGuardMs) return
+      if (!this.heldButton && this.isEffectList(event.point)) {
+        this.heldEffects = { id: event.id, y: event.point.y, scroll: this.effectScroll }
+        return
+      }
       if (!this.heldButton && this.lootCount && inside(event.point, lootStrip)) {
         this.heldLoot = { id: event.id, start: event.point, scroll: this.lootScroll, moved: false, index: this.lootIndexAt(event.point) }
         return
@@ -972,6 +1030,7 @@ export class Game {
 
   private open(scene: Scene) {
     this.resetInput()
+    this.equipmentAttributes = undefined
     if (scene !== this.scene) {
       this.sceneAge = 0
       this.sceneChangedAt = this.presentationNow
@@ -997,6 +1056,7 @@ export class Game {
     this.commands = []
     this.heldButton = undefined
     this.heldLoot = undefined
+    this.heldEffects = undefined
     this.clock.reset()
     this.battle?.cancelInput()
   }

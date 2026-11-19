@@ -1,4 +1,4 @@
-import { Game } from '../game.ts'
+import { Game, gearEffectList, gearEffectRowHeight } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
@@ -71,6 +71,13 @@ for (const [name, kind] of [
     }
   })
 }
+canvas.addEventListener('wheel', event => {
+  if (event.ctrlKey) return
+  const rect = canvas.getBoundingClientRect()
+  const point = renderer.point(event.clientX - rect.left, event.clientY - rect.top)
+  const scale = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? gearEffectRowHeight : gearEffectList.h
+  if (game.scrollEffects(event.deltaY * scale, point)) event.preventDefault()
+}, { passive: false })
 canvas.addEventListener('contextmenu', event => event.preventDefault())
 window.addEventListener('resize', resize)
 const hide = () => {

@@ -8,8 +8,8 @@ import { roomById, type AttackKind } from './content.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
 import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
-import { gearCards, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
-import { equipmentCard, loadoutAttributes, slotLabels } from './loot.ts'
+import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
+import { equipmentCard, slotLabels } from './loot.ts'
 import { clamp, distance, inside, randomSource, type Point, type Rect } from './math.ts'
 import { drawBird, type BirdPose } from './pixel-art.ts'
 import type { RoomCard } from './room-cards.ts'
@@ -1538,7 +1538,6 @@ function roomLootStrip(ctx: Context, game: Game) {
   }
 }
 
-type Attributes = ReturnType<typeof loadoutAttributes>
 
 const attributeColors = ['#dee9eb', '#ffb082', '#d9c4ff', '#a6e0e3']
 
@@ -1556,11 +1555,12 @@ function instrumentEmblem(ctx: Context, gear: ReturnType<typeof equipmentCard>) 
   drawGearGlyph(ctx, cx, cy, gear.slot, gear.id, gear.color, 68)
 }
 
-function attributePanel(ctx: Context, before: Attributes, after: Attributes | undefined, charge: boolean) {
+function attributePanel(ctx: Context, game: Game) {
+  const { before, after, effects } = game.attributeView
   const x = 31, right = 156
   plate(ctx, 20, 174, 146, 336, '#1b2b40', '#59728a', 8)
   text(ctx, '角色总属性', x, 190, 13, ink, 'left', true)
-  text(ctx, charge ? '蓄射' : '点射', right, 190, 10, muted, 'right')
+  text(ctx, game.equipmentSlot === 'charge' ? '蓄射' : '点射', right, 190, 10, muted, 'right')
   let y = 213
   before.groups.forEach((group, groupIndex) => {
     line(ctx, x, y - 10, right, y - 10, '#6f8b9b55')
@@ -1579,39 +1579,33 @@ function attributePanel(ctx: Context, before: Attributes, after: Attributes | un
     })
     y += 4
   })
-  const effects = before.effects.map(label => ({ label, lost: after !== undefined && !after.effects.includes(label) }))
-  const added = after?.effects.filter(label => !before.effects.includes(label)) ?? []
-  if (!effects.length && !added.length) return
+  if (!effects.length) return
   line(ctx, x, y - 9, right, y - 9, '#6f8b9b55')
   text(ctx, '特殊效果', x, y + 2, 11, gold, 'left', true)
-  const tags = [...effects.map(({ label, lost }) => ({ label, lost, color: lost ? threat : ink })),
-    ...added.map(label => ({ label: `+ ${label}`, lost: false, color: gained }))]
-  let font = 11
-  let lines: typeof tags[]
-  for (;;) {
-    ctx.font = `${font}px sans-serif`
-    lines = [[]]
-    let used = 0
-    for (const tag of tags) {
-      const width = Math.min(right - x, ctx.measureText(tag.label).width)
-      if (used + width > right - x) { lines.push([]); used = 0 }
-      lines[lines.length - 1].push(tag)
-      used += width + 7
-    }
-    if (y + 17 + (lines.length - 1) * (font + 2) <= 499 || font === 9) break
-    font--
+  const pane = gearEffectList
+  const rowHeight = gearEffectRowHeight
+  const { effectScroll: scroll, effectMaxScroll: maxScroll } = game
+  const width = right - x - (maxScroll ? 8 : 0)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(pane.x, pane.y, pane.w, pane.h)
+  ctx.clip()
+  const start = Math.floor(scroll / rowHeight)
+  for (let index = start; index < effects.length; index++) {
+    const top = pane.y + index * rowHeight - scroll
+    if (top >= pane.y + pane.h) break
+    const { label, added, lost } = effects[index]
+    const middle = top + rowHeight / 2
+    const color = added ? gained : lost ? threat : ink
+    if (index % 2 === 1) rect(ctx, pane.x + 1, top, pane.w - (maxScroll ? 8 : 2), rowHeight, '#26384a80')
+    text(ctx, added ? '+ ' + label : label, x, middle, 11, color, 'left', false, width)
+    if (lost) line(ctx, x, middle, x + Math.min(width, ctx.measureText(label).width), middle, color)
   }
-  y += 17
-  for (const row of lines) {
-    let left = x
-    for (const { label, lost, color } of row) {
-      text(ctx, label, left, y, font, color, 'left', false, right - left)
-      const width = Math.min(right - left, ctx.measureText(label).width)
-      if (lost) line(ctx, left, y, left + width, y, color)
-      left += width + 7
-    }
-    y += font + 2
-  }
+  ctx.restore()
+  if (!maxScroll) return
+  const thumb = pane.h ** 2 / (effects.length * rowHeight)
+  rect(ctx, right - 1, pane.y, 2, pane.h, '#3a5268')
+  rect(ctx, right - 1, pane.y + (pane.h - thumb) * scroll / maxScroll, 2, thumb, '#a1c9c0')
 }
 
 function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
@@ -1669,9 +1663,7 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
     sparkle(ctx, x + w - 27, y + 103, 5, '#e7c9959b')
     drawPortrait(ctx, portrait, { x: x + 8, y: y + 7, w: w - 16, h: h - 14 })
   } else instrumentEmblem(ctx, current)
-  attributePanel(ctx, loadoutAttributes(loadout, game.equipmentSlot),
-    compareStats ? loadoutAttributes(comparison.replacement, game.equipmentSlot) : undefined,
-    game.equipmentSlot === 'charge')
+  attributePanel(ctx, game)
   if (loot) roomLootStrip(ctx, game)
   if (game.viewingFieldLoot && comparison && !game.canTryGear)
     text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
