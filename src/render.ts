@@ -1,4 +1,5 @@
 import alingPortrait from '../art/aling-display.png'
+import alingCombat from '../art/aling-combat.png'
 import chorusPortrait from '../art/boss-chorus.png'
 import keeperPortrait from '../art/boss-keeper.png'
 import owlPortrait from '../art/boss-owl.png'
@@ -16,7 +17,8 @@ import { affixById, elementArt, elements, type Element } from './gear-effects.ts
 import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, slotLabels } from './loot.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
-import { birdFrameAt, drawBird, makeBirdPainter, type BirdPose } from './pixel-art.ts'
+import { makeBirdPainter, type BirdPainter } from './aling-art.ts'
+import { PlayerAnimation } from './player-animation.ts'
 import type { RoomCard } from './room-cards.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
@@ -38,12 +40,11 @@ type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
 type Backdrop = 'title' | 'valley' | 'hollow' | 'tidal' | 'dawn'
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
-const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait,
+const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait, combat: alingCombat,
   keeper: keeperPortrait, chorus: chorusPortrait, owl: owlPortrait }
 type ArtKey = keyof typeof artPaths
 const bossPortraits: Readonly<Partial<Record<string, ArtKey>>> = { bell: 'keeper', heart: 'chorus', 'tide-court': 'owl' }
 type Effect = BattleVisual & { began: number; duration: number }
-type PlayerAnimation = { pose?: BirdPose['pose']; since: number }
 
 const navy = '#101b2c'
 const ink = '#f6ecd6'
@@ -1388,7 +1389,7 @@ function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect,
 }
 
 function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect, animation: PlayerAnimation,
-    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: typeof drawBird) {
+    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: BirdPainter) {
   const { player } = battle
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
@@ -1507,37 +1508,9 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
         i < level ? aimColor : '#172e43', i < level ? '#182d37' : '#9fd9d594')
     }
   }
-  let cue: Effect | undefined
-  for (let index = effects.length - 1; index >= 0; index--) {
-    const effect = effects[index]
-    if (!effect.hostile && (effect.kind === 'hurt' || effect.kind === 'fire' || effect.kind === 'guard' || effect.kind === 'launch' ||
-        effect.kind === 'land' || effect.kind === 'stomp')) {
-      cue = effect
-      break
-    }
-  }
-  let pose: BirdPose['pose'] = 'idle'
-  if (cue?.kind === 'hurt') pose = 'hurt'
-  else if (battle.isAiming) pose = 'charge'
-  else if (cue?.kind === 'stomp') pose = 'rebound'
-  else if (cue?.kind === 'land') pose = 'land'
-  else if (cue?.kind === 'fire') pose = cue.charged ? 'release' : 'shot'
-  else if (cue?.kind === 'guard') pose = 'release'
-  else if (battle.isBraced && !battle.grounded) pose = 'hover'
-  else if (battle.isDiving) pose = 'fall'
-  else if (cue?.kind === 'launch' && !battle.grounded && Math.abs(player.vx) > Math.abs(player.vy)) pose = 'bank'
-  else if (!battle.grounded) pose = player.vy < -12 ? 'lift' : player.vy > 12 ? 'fall' : 'glide'
   if (player.hp > 0) {
     if (player.invulnerable && !battle.stompProtected && !reduced && battle.tick % 11 < 4) ctx.globalAlpha = .67
-    const oneShot = pose === 'bank' || pose === 'rebound' || pose === 'shot' || pose === 'release' || pose === 'land' || pose === 'hurt'
-    if (animation.pose !== pose) {
-      animation.pose = pose
-      animation.since = now
-    }
-    const start = cue && (oneShot || pose === 'lift' && cue.kind === 'launch') ? cue.began : animation.since
-    const frame = reduced ? 0 : birdFrameAt(pose, Math.max(0, now - start), oneShot ? cue?.duration : undefined)
-    playerPainter(ctx, player.x, player.y, .87, { pose, frame, diving: battle.isDiving, facing: face,
-      voice: battle.stats[battle.isAiming || pose === 'release' ? 'charge' : 'tap'].voice })
+    playerPainter(ctx, player.x, player.y, .87, animation.sample(battle, face, reduced))
     ctx.globalAlpha = 1
     if (battle.stompProtected) ring(ctx, player.x, player.y, 21, '#ffe39d9e')
     else if (player.invulnerable > 0) ring(ctx, player.x, player.y, 12, '#f4bcc17e')
@@ -1608,7 +1581,7 @@ function drawPortrait(ctx: Context, art: Artwork, { x, y, w, h }: Rect) {
   ctx.restore()
 }
 
-function titleArt(ctx: Context, now: number, reduced: boolean, portrait?: Artwork) {
+function titleArt(ctx: Context, now: number, reduced: boolean, drawBird: BirdPainter, portrait?: Artwork) {
   const drift = reduced ? 0 : Math.sin(now / 850)
   const headline = '鸽 谷'
   line(ctx, 93, 78, 126, 78, '#c1cbbf88')
@@ -1838,7 +1811,7 @@ function attributePanel(ctx: Context, game: Game) {
   rect(ctx, right - 1, pane.y + (pane.h - thumb) * scroll / maxScroll, 2, thumb, '#a1c9c0')
 }
 
-function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
+function equipmentPage(ctx: Context, game: Game, drawBird: BirdPainter, portrait?: Artwork) {
   const loot = game.scene === 'reward'
   const decision = game.scene === 'gearDecision'
   const shop = game.scene === 'shopPreview'
@@ -1906,7 +1879,7 @@ function equipmentPage(ctx: Context, game: Game, portrait?: Artwork) {
     text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
 }
 
-function defeatArt(ctx: Context) {
+function defeatArt(ctx: Context, drawBird: BirdPainter) {
   const glow = ctx.createRadialGradient(180, 177, 18, 180, 177, 119)
   glow.addColorStop(0, '#ad827260')
   glow.addColorStop(.54, '#4763666f')
@@ -1917,13 +1890,13 @@ function defeatArt(ctx: Context) {
   ring(ctx, 180, 177, 74, '#ddcb9a35')
   path(ctx, [119, 235, 134, 228, 233, 228, 242, 235, 228, 243, 145, 243], '#314e58', '#8ca19a')
   line(ctx, 147, 242, 224, 242, '#172738')
-  drawBird(ctx, 192, 198, 2.7, { pose: 'hurt', frame: 2, facing: 0 })
+  drawBird(ctx, 187, 211, 2.7, { pose: 'weary', frame: 0, facing: 0 })
   feather(ctx, 216, 222, 15, '#e5bc89')
   sparkle(ctx, 120, 161, 3, '#d3daba87')
   sparkle(ctx, 249, 137, 4, '#c5d5b989')
 }
 
-function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, portrait?: Artwork, boss?: Artwork) {
+function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, drawBird: BirdPainter, portrait?: Artwork, boss?: Artwork) {
   if (illustratedEnding) {
     const top = view.y + view.h * .37
     const shade = ctx.createLinearGradient(0, top, 0, view.y + view.h)
@@ -1938,7 +1911,7 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
     header(ctx, game.error, 284, game.checkpointHint)
   } else if (game.scene === 'equipment' || game.scene === 'reward' || game.scene === 'gearDecision' || game.scene === 'shopPreview') {
-    equipmentPage(ctx, game, portrait)
+    equipmentPage(ctx, game, drawBird, portrait)
   } else if (game.scene === 'route') {
     plate(ctx, 25, 323, 310, 307, surface, stroke, 8)
     header(ctx, '选择下一间房', 358)
@@ -1968,7 +1941,7 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     const { ending } = game
     const won = ending?.result === 'win'
     const tideCoda = game.journal.data.profile.tideEcho && ending?.trail.includes(TIDE_COURT_ID)
-    if (ending?.result === 'loss') defeatArt(ctx)
+    if (ending?.result === 'loss') defeatArt(ctx, drawBird)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
     header(ctx, illustratedEnding ? '归音' : won ? '风门之外' : '挑战结束', 336,
       illustratedEnding ? tideCoda ? '回声绕过水门，候鸟循第二声归巢。' : '阿翎敲响风钟，候鸟循声翻过山脊。' :
@@ -2274,18 +2247,18 @@ export class Renderer {
   private viewport: CombatViewport = { screen: COMBAT_VIEW, safe: COMBAT_VIEW }
   private effects: Effect[] = []
   private camera: Point = { x: 0, y: 0 }
-  private animation: PlayerAnimation = { since: 0 }
+  private readonly animation = new PlayerAnimation()
   private previousBattle?: Battle
   private renderedTick = -1
   private readonly backdrops = new Map<Backdrop, Layer>()
   private readonly artwork = new Map<ArtKey, Artwork>()
   private readonly requestedArt = new Set<ArtKey>()
   private scenery?: { room: Battle['room']; art: RoomArtwork }
-  private readonly playerPainter: typeof drawBird
+  private readonly playerPainter: BirdPainter
 
   constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
       private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {
-    this.playerPainter = makeBirdPainter(makeLayer)
+    this.playerPainter = makeBirdPainter(() => this.image('combat')?.image)
   }
 
   resize({ width, height, ratio, safe, hudTop }: Viewport) {
@@ -2353,9 +2326,9 @@ export class Renderer {
     const enclosed = key === 'hollow' || key === 'tidal'
     if (battle) combat(ctx, game, battle, this.camera, view, this.animation, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter)
-    else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, portrait)
+    else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
-      overlay(ctx, game, view, illustratedEnding, portrait, boss)
+      overlay(ctx, game, view, illustratedEnding, this.playerPainter, portrait, boss)
     controls(ctx, game, trainingArt)
     if (game.saving) {
       const { safe, center } = game.hud
@@ -2467,7 +2440,6 @@ export class Renderer {
     if (battle !== this.previousBattle) {
       this.previousBattle = battle
       this.renderedTick = -1
-      this.animation.pose = undefined
       this.effects.length = 0
     }
     this.effects = this.effects.filter(effect => now - effect.began < effect.duration)
