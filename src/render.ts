@@ -481,7 +481,7 @@ function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, tidal: boo
 }
 
 function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean, reduced: boolean, art: RoomArtwork) {
-  const { bounds, room, player } = battle
+  const { bounds, room } = battle
   const tidal = room.region === 'tidal'
   paintRoomExterior(ctx, bounds, visible, hollow, tidal)
   ctx.save()
@@ -497,12 +497,13 @@ function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean
   ctx.restore()
   roomAir(ctx, bounds, hollow, tidal, reduced ? 0 : battle.tick * TICK_MS)
   if (battle.skyPressure > 0) {
+    const center = battle.bodyCenter
     ctx.save()
     ctx.globalAlpha = .17 + battle.skyPressure * .53
     for (let i = 0; i < 6; i++) {
       const fall = (i * 31 + (reduced ? 0 : battle.tick * 2.1)) % 90
-      const x = player.x + (i - 2.5) * 28
-      const y = player.y - 54 + fall
+      const x = center.x + (i - 2.5) * 28
+      const y = center.y - 54 + fall
       ctx.beginPath()
       ctx.moveTo(x - 12, y - 14)
       ctx.quadraticCurveTo(x + 14, y - 11, x + 9, y + 10)
@@ -1397,8 +1398,9 @@ function project(point: Point, camera: Point, view: Rect): Point {
 function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect, safe: Rect) {
   const active = battle.targets.filter(target => target.hp > 0)
   if (active.some(target => inside(project(target, camera, view), view))) return
+  const center = battle.bodyCenter
   const target = active.reduce<Target | undefined>((nearest, next) =>
-    !nearest || distance(next, battle.player) < distance(nearest, battle.player) ? next : nearest, undefined)
+    !nearest || distance(next, center) < distance(nearest, center) ? next : nearest, undefined)
   if (!target) return
   const spot = project(target, camera, view)
   const x = clamp(spot.x, safe.x + 17, safe.x + safe.w - 17)
@@ -1412,16 +1414,16 @@ function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect,
 
 const aimDial = { radius: 31, extendAfterDrag: 17, white: '#fffdf7', charged: '#ffac42' }
 
-function chargeDial(ctx: Context, battle: Battle) {
-  const { aimCenter, chargeLevel, maxCharge } = battle
+function chargeDial(ctx: Context, battle: Battle, center: Point) {
+  const { chargeLevel, maxCharge } = battle
   const { radius, white, charged } = aimDial
   const full = chargeLevel === maxCharge
-  ring(ctx, aimCenter.x, aimCenter.y, radius, full ? charged : white, .9)
+  ring(ctx, center.x, center.y, radius, full ? charged : white, .9)
   const mark = (tier: number, color: string) => {
     const angle = -Math.PI / 2 + 2 * Math.PI * tier / maxCharge
     const dx = Math.cos(angle), dy = Math.sin(angle)
-    line(ctx, aimCenter.x + (radius - 4) * dx, aimCenter.y + (radius - 4) * dy,
-      aimCenter.x + (radius + 4) * dx, aimCenter.y + (radius + 4) * dy, color, 3)
+    line(ctx, center.x + (radius - 4) * dx, center.y + (radius - 4) * dy,
+      center.x + (radius + 4) * dx, center.y + (radius + 4) * dy, color, 3)
   }
   if (!full) mark(chargeLevel + battle.nextChargeProgress, white)
   // Draw reached nodes last so the crossing itself reads as a level-up.
@@ -1430,7 +1432,7 @@ function chargeDial(ctx: Context, battle: Battle) {
 
 function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect,
     effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: BirdPainter) {
-  const { player } = battle
+  const { player, bodyCenter } = battle
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
   const { safe, center, confirm } = game.hud
@@ -1450,8 +1452,8 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       const tone = nearest.kind === 'portal' ? portalLight(game) : mint
       for (let part = 1; part < 9; part += 2) {
         const from = part / 9, to = (part + 1) / 9
-        line(ctx, player.x + (nearest.x - player.x) * from, player.y + (nearest.y - player.y) * from,
-          player.x + (nearest.x - player.x) * to, player.y + (nearest.y - player.y) * to, tone + '8c')
+        line(ctx, bodyCenter.x + (nearest.x - bodyCenter.x) * from, bodyCenter.y + (nearest.y - bodyCenter.y) * from,
+          bodyCenter.x + (nearest.x - bodyCenter.x) * to, bodyCenter.y + (nearest.y - bodyCenter.y) * to, tone + '8c')
       }
     }
   } else if (battle.room.id === 'gate') chest(ctx, 176, 676, battle.result === 'clear')
@@ -1486,7 +1488,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const automatic = battle.isAiming && manualAim === undefined ? battle.automaticAim : undefined
   const face = manualAim ?? automatic?.angle ?? player.face
   if (battle.isAiming) {
-    const origin = battle.aimCenter
+    const origin = bodyCenter
     const level = battle.chargeLevel, stages = battle.maxCharge
     const recovery = battle.chargeRecovery
     const full = level === stages
@@ -1549,11 +1551,10 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     if (player.invulnerable && !battle.stompProtected && !reduced && battle.tick % 11 < 4) ctx.globalAlpha = .67
     playerPainter(ctx, player.x, player.y, combatSpriteScale, battle.playerPose, reduced)
     ctx.globalAlpha = 1
-    if (battle.isAiming) chargeDial(ctx, battle)
-    if (battle.stompProtected) ring(ctx, player.x, player.y, 21, '#ffe39d9e')
-    if (battle.shieldActive) ring(ctx, player.x, player.y, 29, '#99e8ee', 2.5)
-    if (battle.parryActive) ring(ctx, player.x, player.y, 30, '#d5a4ff', 2.5)
-    if (battle.isAiming || reduced) rect(ctx, Math.round(player.x) - 1, Math.round(player.y) - 1, 2, 2, '#fff9ec')
+    if (battle.isAiming) chargeDial(ctx, battle, bodyCenter)
+    if (battle.stompProtected) ring(ctx, bodyCenter.x, bodyCenter.y, 21, '#ffe39d9e')
+    if (battle.shieldActive) ring(ctx, bodyCenter.x, bodyCenter.y, 29, '#99e8ee', 2.5)
+    if (battle.parryActive) ring(ctx, bodyCenter.x, bodyCenter.y, 30, '#d5a4ff', 2.5)
   }
   for (const bullet of battle.bullets) if (bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced)
   if (game.debug) debugBodies(ctx, battle)
@@ -2121,7 +2122,7 @@ function pausedRoomMap(ctx: Context, game: Game, battle: Battle) {
   for (const target of battle.targets) if (target.hp) {
     pausedMapMarker(ctx, 'enemy', locate(target), false)
   }
-  pausedMapMarker(ctx, 'bird', locate(battle.player), false)
+  pausedMapMarker(ctx, 'bird', locate(battle.bodyCenter), false)
   line(ctx, 69, 189, 291, 189, '#66839166')
   const legend = [['bird', '阿翎'], ['enemy', '敌人'], ['portal', '出口'],
     ['shop', '商店'], ['echo', '记事碑']] as const
@@ -2447,7 +2448,7 @@ export class Renderer {
   }
 
   private follow(battle: Battle, reset: boolean) {
-    const { player, bounds } = battle
+    const { bodyCenter, bounds } = battle
     const { screen, safe } = this.viewport
     const w = screen.w / COMBAT_ZOOM, h = screen.h / COMBAT_ZOOM
     const cameraAxis = (origin: number, length: number, span: number, focus: number, previous: number,
@@ -2458,9 +2459,9 @@ export class Renderer {
       const desired = reset ? focus - span * bias : clamp(previous, focus - span * .72, focus - span * .28)
       return clamp(desired, first, last)
     }
-    this.camera.x = cameraAxis(bounds.x, bounds.w, w, player.x, this.camera.x, .5,
+    this.camera.x = cameraAxis(bounds.x, bounds.w, w, bodyCenter.x, this.camera.x, .5,
       safe.x - screen.x + 16, screen.x + screen.w - safe.x - safe.w + 16)
-    this.camera.y = cameraAxis(bounds.y, bounds.h, h, player.y, this.camera.y, .63,
+    this.camera.y = cameraAxis(bounds.y, bounds.h, h, bodyCenter.y, this.camera.y, .63,
       safe.y - screen.y + 49, screen.y + screen.h - safe.y - safe.h + 69)
   }
 

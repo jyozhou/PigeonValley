@@ -164,6 +164,7 @@ export class Battle {
   playerPose: BirdPose
   readonly bounds: Rect
   readonly walls: readonly Rect[]
+  // x/y register the sprite and terrain collider near the boots. Use bodyCenter to locate the character.
   readonly player = { x: 0, y: 0, vx: 0, vy: 0, hp: MAX_HP, radius: PLAYER_RADIUS, face: -0.5, invulnerable: 0 }
   readonly targets: Target[] = []
   readonly bullets: Bullet[] = []
@@ -231,7 +232,7 @@ export class Battle {
   }
 
   private findTarget(bulletRadius: 3 | 4) {
-    const origin = this.shotOrigin
+    const origin = this.reachableBodyCenter
     let best: Target | undefined
     let bestScore = Infinity
     let visible = false
@@ -257,11 +258,11 @@ export class Battle {
   get stompProtected() { return this.tick < this.stompUntil }
   get aimAngle() { return this.activeAim?.angle }
   get aimDragDistance() { return this.activeAim?.dragDistance ?? 0 }
-  // The sprite is registered near the boots. Aim and emit through the torso.
-  get aimCenter(): Point { return { x: this.player.x, y: this.player.y - 13 } }
-  private get shotOrigin(): Point {
-    const center = this.aimCenter
-    // A low ceiling can overlap the drawn head. Keep the emitted note on the player's side.
+  get bodyCenter(): Point { return { x: this.player.x, y: this.player.y - 13 } }
+  get aimCenter(): Point { return this.bodyCenter }
+  get reachableBodyCenter(): Point {
+    const center = this.bodyCenter
+    // The sprite may overlap a low ceiling. Keep shots and interactions on the player's side.
     const at = this.noteLimit(this.player, center)
     if (at < 1) center.y = this.player.y + (center.y - this.player.y) * at + reflectionClearance
     return center
@@ -283,7 +284,7 @@ export class Battle {
     const { shot } = this.stats.charge
     const angle = this.aimAngle
     if (!shot.ricochet || angle === undefined || !this.chargeLevel || this.chargeRecovery > 0) return
-    const origin = this.shotOrigin
+    const origin = this.reachableBodyCenter
     const heading = direction(angle)
     const step = shot.speed * DT
     const frames = shot.life ?? 165
@@ -360,7 +361,7 @@ export class Battle {
     if (diving) this.stomp()
     while (this.volley.length && this.volley[0].tick <= this.tick) {
       const note = this.volley.shift()!
-      this.spawnBullet(this.shotOrigin, note.angle, note.shot, false, note.charged, note.color).payload = note.payload
+      this.spawnBullet(this.reachableBodyCenter, note.angle, note.shot, false, note.charged, note.color).payload = note.payload
     }
     this.playerPose = this.animation.sample(this)
     this.updateBullets()
@@ -368,13 +369,13 @@ export class Battle {
     if (this.result) return
     if (this.player.hp <= 0) {
       this.result = 'dead'
-      this.show('death', this.player)
+      this.show('death', this.bodyCenter)
     } else if (this.targets.length && this.targets.every(target => target.hp <= 0)) {
       if (this.room.kind !== 'training' || this.tutorial === 'stomp') {
         if (this.room.kind === 'training') this.tutorial = 'done'
         this.result = 'clear'
         this.sounds.push('clear')
-        this.show('clear', this.player)
+        this.show('clear', this.bodyCenter)
       } else {
         const practiceStomp = this.tutorial === 'charge'
         this.tutorial = practiceStomp ? 'stomp' : 'charge'
@@ -415,7 +416,7 @@ export class Battle {
         if (target.hasTarget) player.vy = -feel.tapHopSpeed
         this.readyAt = this.tick + this.stats.tap.cooldown
         if (this.ammo < this.stats.tap.ammoCost) {
-          this.show('dry', player)
+          this.show('dry', this.bodyCenter)
           this.sounds.push('dry')
         } else {
           const ammoBefore = this.ammo
@@ -433,7 +434,7 @@ export class Battle {
         const level = this.chargeLevel
         if (this.grounded && (command.angle !== undefined || level > 0)) this.stopFlight()
         if (level > previousLevel) {
-          this.show('chargeLevel', player, { level, color: this.stats.charge.color })
+          this.show('chargeLevel', this.bodyCenter, { level, color: this.stats.charge.color })
           const cue = chargeCue(level, this.maxCharge)
           if (cue) this.sounds.push(cue)
         }
@@ -452,7 +453,7 @@ export class Battle {
           if (!level && this.stats.accessory.trait === 'turn-chime' && priorHeading !== undefined &&
               Math.cos(angle + Math.PI - priorHeading) < 0.500001) {
             this.traitUntil = this.tick + 100
-            this.show('gear', player, { level: 1, color: this.stats.accessory.color })
+            this.show('gear', this.bodyCenter, { level: 1, color: this.stats.accessory.color })
           }
           if (this.room.kind === 'training' && this.tutorial === 'move') {
             this.tutorial = 'tap'
@@ -482,15 +483,16 @@ export class Battle {
       if (this.stats.accessory.critical === 'jump') this.criticalNotes = 1
       const target = this.stats.jumpShot ? this.findTarget(3) : undefined
       if (target?.hasTarget) {
-        this.spawnBullet(this.shotOrigin, target.angle, { ...this.stats.tap.shot, count: 1, damage: this.stats.jumpShot, splash: undefined }, false, false,
+        this.spawnBullet(this.reachableBodyCenter, target.angle, { ...this.stats.tap.shot, count: 1, damage: this.stats.jumpShot, splash: undefined }, false, false,
           this.stats.accessory.color)
       }
     }
     this.player.vx = -Math.cos(angle) * speed
     this.player.vy = -Math.sin(angle) * speed
     this.turnWindow = feel.turnWindowTicks
+    const launchAt = this.grounded ? { x: this.player.x, y: this.player.y + this.player.radius } : this.bodyCenter
     this.grounded = false
-    this.show('launch', this.player, { direction: angle + Math.PI, charged, color: this.stats.charge.color })
+    this.show('launch', launchAt, { direction: angle + Math.PI, charged, color: this.stats.charge.color })
   }
 
   private flightHeading() {
@@ -570,8 +572,9 @@ export class Battle {
     player.invulnerable = Math.max(player.invulnerable, this.stats.stompProtectionTicks)
     if (this.stats.accessory.critical === 'stomp') this.criticalNotes = 3
     this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
-    if (this.stats.stompBurst) this.burst(impact, 61, this.stats.stompBurst, '#ffe39d', first)
-    this.show('stomp', { x: impact.x + footX, y: impact.y + diveSole.y }, { color: '#ffe39d' })
+    const sole = { x: impact.x + footX, y: impact.y + diveSole.y }
+    if (this.stats.stompBurst) this.burst(sole, 61, this.stats.stompBurst, '#ffe39d', first)
+    this.show('stomp', sole, { color: '#ffe39d' })
     this.sounds.push('stomp')
   }
 
@@ -606,7 +609,7 @@ export class Battle {
     this.player.face = angle
     const mode = charged ? this.stats.charge.mode : undefined
     if (mode === 'guard') {
-      this.show('guard', this.player, { color })
+      this.show('guard', this.bodyCenter, { color })
       this.sounds.push('guard')
       return
     }
@@ -620,12 +623,12 @@ export class Battle {
     const reply = !charged && this.tapLead?.voice === voice && this.tick - this.tapLead.tick <= tapReplyTicks
     if (!charged) this.tapLead = reply ? undefined : { voice, tick: this.tick }
     this.sounds.push(shotCue(voice, level, reply))
-    const origin = this.shotOrigin
+    const origin = this.reachableBodyCenter
     this.show('fire', origin, { direction: angle, charged, color, form })
     const appliedBoost = mode === 'orbit' ? this.castOrbit(angle, shot, color, payload, boosted) : boosted
     if (appliedBoost) {
       if (charged) this.traitUntil = 0
-      this.show('gear', this.player, { direction: angle, charged, level: 2, color: this.stats.accessory.color })
+      this.show('gear', this.bodyCenter, { direction: angle, charged, level: 2, color: this.stats.accessory.color })
     }
     if (mode === 'orbit') return
     if (mode === 'ring') {
@@ -659,9 +662,11 @@ export class Battle {
     const orbit = { ...shot, speed: 0, life: 720 }
     let boostedNote: Bullet | undefined
     let bestAlignment = -Infinity
+    const center = this.bodyCenter
+    const source = this.reachableBodyCenter
     for (const a of shotHeadings(angle, shot)) {
-      const origin = { x: this.player.x + Math.cos(a) * 28, y: this.player.y + Math.sin(a) * 28 }
-      if (!inside(origin, this.bounds) || this.bulletWalls[4].some(wall => inside(origin, wall))) continue
+      const origin = orbitPosition(center, a)
+      if (!inside(origin, this.bounds) || this.bulletObstruction(source, origin, 4) !== Infinity) continue
       const bullet = this.spawnBullet(origin, a, orbit, false, true, color)
       bullet.payload = payload
       bullet.orbit = { angle: a, speed: shot.speed, life: shot.life ?? 60 }
@@ -720,9 +725,10 @@ export class Battle {
       if (this.updateEnemyAttack(target)) continue
       const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
       if (data.behavior === 'skimmer') {
-        const destination = this.skimmerDestination(target)
+        const center = this.reachableBodyCenter
+        const destination = this.skimmerDestination(target, center)
         const aim = direction(angleTo(target, destination))
-        const pace = destination !== this.player || distance(target, this.player) > 69 ? 1 : -0.7
+        const pace = destination !== center || distance(target, center) > 69 ? 1 : -0.7
         moveAxis(target, 'x', aim.x * speed * DT * pace, data.radius, this.walls, this.bounds)
         moveAxis(target, 'y', aim.y * speed * DT * pace, data.radius, this.walls, this.bounds)
       } else if (data.period) {
@@ -739,22 +745,22 @@ export class Battle {
     }
   }
 
-  private skimmerDestination(target: Target): Point {
+  private skimmerDestination(target: Target, center: Point): Point {
     const radius = target.data.radius
     let map = this.flightSpaces.get(radius)
     if (!map) {
       map = { walls: this.walls.map(rect => pad(rect, radius - .1)), space: pad(this.bounds, -radius) }
       this.flightSpaces.set(radius, map)
     }
-    if (map.walls.every(wall => segmentRect(target, this.player, wall) === Infinity)) {
+    if (map.walls.every(wall => segmentRect(target, center, wall) === Infinity)) {
       target.waypoint = undefined
-      return this.player
+      return center
     }
     if (this.tick >= (target.replanAt ?? 0) || target.waypoint && distance(target, target.waypoint) < 4) {
-      target.waypoint = flightWaypoint(target, this.player, map)
+      target.waypoint = flightWaypoint(target, center, map)
       target.replanAt = this.tick + 24
     }
-    return target.waypoint ?? this.player
+    return target.waypoint ?? center
   }
 
   private updateEnemyAttack(target: Target): boolean {
@@ -762,9 +768,10 @@ export class Battle {
     const { kind, shot, windup, offset, interleaveReply } = attacks[target.attackIndex]
     const extendedWarning = kind === 'sweep' || kind === 'rails'
     if (!target.firePlan && this.tick >= target.attackAt - windup) {
-      const angle = (kind === 'cross' ? 0 : angleTo(target, this.player)) + offset
+      const center = this.reachableBodyCenter
+      const angle = (kind === 'cross' ? 0 : angleTo(target, center)) + offset
       const origin = { x: target.x, y: target.y }
-      const notes = scheduleEnemyNotes(kind, shot, offset, origin, this.player, this.bounds,
+      const notes = scheduleEnemyNotes(kind, shot, offset, origin, center, this.bounds,
         point => !this.bulletWalls[4].some(wall => inside(point, wall)), interleaveReply)
       const railTrails = kind === 'rails' ? new Map<Point, Point[]>() : undefined
       const previews = notes.map(note => {
@@ -884,7 +891,7 @@ export class Battle {
       let next = { x: bullet.x + bullet.vx * DT, y: bullet.y + bullet.vy * DT }
       if (bullet.orbit) {
         const angle = bullet.orbit.angle += .077
-        next = { x: player.x + Math.cos(angle) * 28, y: player.y + Math.sin(angle) * 28 }
+        next = orbitPosition(this.bodyCenter, angle)
       }
       let normal = bullet.ricochet && !bullet.orbit ? { x: 0, y: 0 } : undefined
       let blockedAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
@@ -962,7 +969,7 @@ export class Battle {
       this.parryUntil = 0
       this.parryReadyAt = this.tick + defense.parryCooldown
       player.invulnerable = this.stats.defenseTicks
-      this.show('guard', player, { color: '#d5a4ff' })
+      this.show('guard', this.bodyCenter, { color: '#d5a4ff' })
       this.sounds.push('guard')
       return
     }
@@ -970,16 +977,17 @@ export class Battle {
       this.shield--
       this.shieldSpent++
       player.invulnerable = this.stats.defenseTicks
-      this.show('guard', player, { color: '#a9e6e8' })
+      this.show('guard', this.bodyCenter, { color: '#a9e6e8' })
       this.sounds.push('guard')
       return
     }
     player.hp = Math.max(0, player.hp - bullet.damage)
     player.invulnerable = this.stats.invulnerableTicks
     this.sounds.push('hurt')
-    this.effects.push({ x: player.x, y: player.y, color: bullet.color, expires: this.tick + 15 })
-    this.show('hurt', player, { direction: Math.atan2(bullet.vy, bullet.vx), color: bullet.color })
-    if (this.stats.revenge) this.burst(player, 81, this.stats.revenge, '#faad97')
+    const center = this.bodyCenter
+    this.effects.push({ ...center, color: bullet.color, expires: this.tick + 15 })
+    this.show('hurt', center, { direction: Math.atan2(bullet.vy, bullet.vx), color: bullet.color })
+    if (this.stats.revenge) this.burst(this.reachableBodyCenter, 81, this.stats.revenge, '#faad97')
   }
 
   private affected(target: Target, element: Element) {
@@ -1045,6 +1053,10 @@ export class Battle {
       if (element && target.hp > 0) this.applyElement(target, element)
     }
   }
+}
+
+function orbitPosition(center: Point, angle: number): Point {
+  return { x: center.x + Math.cos(angle) * 28, y: center.y + Math.sin(angle) * 28 }
 }
 
 function turnNote(note: { vx: number; vy: number }, curve?: number) {

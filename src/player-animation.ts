@@ -28,9 +28,10 @@ export class PlayerAnimation {
     else if (battle.isAiming) {
       pose = battle.chargeLevel === battle.maxCharge ? 'ready' : 'charge'
     } else if (cue?.kind === 'stomp' && age < 12) { pose = 'rebound'; duration = 12 }
-    else if (cue?.kind === 'fire' && age < (cue.charged ? 12 : 9)) {
+    // Keep the playing stance between quick notes. Only the wrist accents each attack.
+    else if (cue?.kind === 'fire' && age < (cue.charged ? 12 : battle.stats.tap.cooldown + 4)) {
       pose = cue.charged ? 'release' : 'shot'
-      duration = cue.charged ? 12 : 9
+      duration = cue.charged ? 12 : 6
       face = cue.direction ?? face
     } else if (battle.isBraced && !grounded) pose = 'hover'
     else if (cue?.kind === 'land' && grounded && age < 9) { pose = 'land'; duration = 9 }

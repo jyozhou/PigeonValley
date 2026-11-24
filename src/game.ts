@@ -189,7 +189,7 @@ export class Game {
   get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
   get portalLocked() { return this.battle?.result !== 'clear' && (this.run?.expedition?.sealed || this.battle?.room.kind === 'boss') }
   get nearestProp() {
-    return this.battle && this.world?.nearby(this.battle.player, this.battle.result === 'clear')
+    return this.battle && this.world?.nearby(this.battle.reachableBodyCenter, this.battle.result === 'clear')
   }
   get storyLines() {
     if (this.world?.room.id === TIDE_COURT_ID) return this.journal.data.profile.tideEcho ? tideCourtCoda : tideCourtHint
@@ -656,8 +656,9 @@ export class Game {
     if (profile.tideEcho || world?.room.id !== TIDE_COURT_ID || !battle ||
         !commands.some(command => command.kind === 'release' && command.angle === undefined && command.heldMs >= battle.firstChargeMs)) return
     const echo = world.props.find(prop => prop.kind === 'echo')
-    if (!echo || distance(battle.player, echo) > tideEchoReach ||
-        battle.walls.some(wall => segmentRect(battle.player, echo, wall) !== Infinity)) return
+    const origin = battle.reachableBodyCenter
+    if (!echo || distance(origin, echo) > tideEchoReach ||
+        battle.walls.some(wall => segmentRect(origin, echo, wall) !== Infinity)) return
     this.save({ ...this.journal.data, profile: { ...profile, tideEcho: true } }, () => {
       this.open('story')
       this.playEffect('tide-echo')
@@ -952,7 +953,7 @@ export class Game {
 
   private collectResources(all: boolean) {
     if (!this.world || !this.battle) return
-    const { coins, energy } = this.world.scoop(all ? undefined : this.battle.player)
+    const { coins, energy } = this.world.scoop(all ? undefined : this.battle.reachableBodyCenter)
     if (this.grantResources(coins, energy)) this.playEffect('pickup')
   }
 
