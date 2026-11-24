@@ -17,6 +17,7 @@ import { trialRoom } from './trial-room.ts'
 import { deviceHints } from './habitat-devices.ts'
 import { fieldSpeciesFor } from './field-calls.ts'
 import { marketName, merchantWares } from './merchant.ts'
+import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
@@ -193,6 +194,14 @@ export class Game {
     return this.battle && this.world?.nearby(this.battle.reachableBodyCenter, this.battle.result === 'clear')
   }
   get storyLines() {
+    const score=this.world?.score
+    if(score){
+      const prize=equipment(score.study.prize.slot,score.study.prize.id)!.name
+      return [score.study.title,score.study.line,
+        score.progress===score.bells.length ? '风带来了回信。' : '清场后，原地蓄到一级松手留下音记。',
+        score.progress===score.bells.length ? '谱上的乐器或饰品已放在碑旁。' : '飞到另一边点射，让回声从音记飞向你。',
+        score.progress===score.bells.length ? prize : figureInstructions[score.study.figure]]
+    }
     if (this.world?.room.id === TIDE_COURT_ID) return this.journal.data.profile.tideEcho ? tideCourtCoda : tideCourtHint
     const region = migrationRegion(this.world?.room.region)
     if (region && this.world) {
@@ -332,7 +341,7 @@ export class Game {
       const hidden = bossChapters[id]?.hidden
       const clockApproach = id === 'missing-hour' || id === 'orphan-minute'
       const landmarkLabel = hidden ? '可选首领' : tideApproach ? '可赴潮镜庭' : clockApproach ? '可寻黑刻' :
-        room.kind === 'boss' ? '章节首领' : undefined
+        room.kind === 'boss' ? '章节首领' : generated.echoStudy ? '回声藏谱' : undefined
       const chest = generated.chestGear && gearById(generated.chestGear.slot, generated.chestGear.id)?.name
       const chestBenefit = chest ? `宝箱含 ${chest}` : ''
       return { id, name: room.name, detail: hidden ? (tidal ? '可选首领 · 听潮鸮' : '可选首领 · 黑刻双影') :
@@ -363,6 +372,7 @@ export class Game {
           else if (nearest.kind === 'heal') label = this.battle?.player.hp === this.maxHp ? '血瓶 · 生命已满' : '使用血瓶'
           else if (nearest.kind === 'portal' && this.portalLocked) label = '传送门封闭'
           else if (nearest.kind === 'portal' && this.fieldEnergy < this.portalCost && this.battle?.player.hp === 1) label = '门能不足'
+          else if(nearest.kind==='echo' && this.world.score) label='阅读回声谱'
           else label = propLabel[nearest.kind]
           const canConfirm = () => this.nearestProp === nearest
           controls.push({ title: label, target: nearest.kind, bounds: confirm, hold: canConfirm,
@@ -663,7 +673,8 @@ export class Game {
       this.collectResources(false)
     }
     if (field) {
-      this.tryTideEcho(commands)
+      if(this.world?.score)this.playFieldScore(commands)
+      else this.tryTideEcho(commands)
       return
     }
     if (this.battle.result) {
@@ -682,6 +693,30 @@ export class Game {
 
   private playEffect(id: EffectSound) {
     if (!this.journal.data.profile.muted) this.sound(id)
+  }
+
+  private playFieldScore(commands:readonly Command[]) {
+    const world=this.world, battle=this.battle
+    const score=world?.score
+    if(!score || !world || !battle || score.progress===score.bells.length)return
+    for(const command of commands){
+      if(command.kind==='release' && command.angle===undefined && command.heldMs>=battle.firstChargeMs){
+        score.mark={...battle.reachableBodyCenter}
+        this.playEffect('warn-reply')
+      } else if(command.kind==='tap' && battle.visuals.some(v=>v.tick===battle.tick && v.kind==='fire' && !v.hostile && !v.charged)){
+        const result=answerEcho(score,battle.reachableBodyCenter,battle.tick,battle.walls)
+        if(result==='answered')this.playEffect('charge-step-3')
+        if(result==='complete'){
+          const stand=world.props.find(p=>p.kind==='echo')!
+          world.drop({...stand,id:echoParcel,kind:'gear',offer:score.study.prize})
+          this.rememberField(()=>{
+            this.notice='回声谱已合奏 · 礼物在碑旁'
+            this.playEffect('tide-echo')
+          })
+        }
+        return
+      }
+    }
   }
 
   private tryTideEcho(commands: readonly Command[]) {

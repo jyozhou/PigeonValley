@@ -66,6 +66,8 @@
     .start { display:block; text-align:center; text-decoration:none; color:#203027; border-color:#efd5a0; background:var(--gold);
       padding:8px 15px; font-weight:650 }
     #empty { text-align:center; color:var(--quiet); font-size:14px }
+    #quiet-study { display:block; margin-top:10px; text-align:center; font-size:13px; color:#cfe1c1 }
+    #quiet-study[hidden] { display:none }
     @media(max-width:730px) {
       main { width:min(96%,520px); padding:14px 0 28px }
       header { padding:0 6px 12px } header h1 { margin-top:15px }
@@ -95,7 +97,8 @@
           <label>场地<select id="arena"></select></label>
           <label>地图种子<input id="seed" inputmode="numeric" type="text" maxlength="10" value="350"></label>
         </div><div class="stage-note"><img id="foe-portrait" alt="" hidden><p id="hint"></p></div>
-          <a class="start" id="launch" href="./index.html">带上这套装备试奏</a></div>
+          <a class="start" id="launch" href="./index.html">带上这套装备试奏</a>
+          <a id="quiet-study" hidden>直接练习本房回声谱</a></div>
       </section>
     </div>
   </main>

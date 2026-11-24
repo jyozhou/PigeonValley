@@ -341,6 +341,7 @@ export interface Room {
   form?: RoomForm
   card?: RoomCard
   enemyEnergy?: number
+  echoStudy?: true
   guardianMotion?: EncounterMotion
   bounds?: Rect
   contour?: Rect[]

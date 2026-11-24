@@ -1,7 +1,8 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { createEchoScore, echoParcel, echoStudies, type EchoScore } from './echo-score.ts'
 import { flywayFlocks } from './field-calls.ts'
 import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
 import { flywayById, guardianArena } from './flyway-sites.ts'
@@ -11,8 +12,8 @@ import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = MARKET_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = ECHO_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -439,7 +440,8 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
     if (guardianMotion) return { ...populated, guardianMotion, enemyEnergy: populated.id === TIDE_COURT_ID ? populated.enemyEnergy : 29 }
   }
   if (layout < TIDE_LAYOUT || room.kind === 'training' || room.id === 'gate' || room.id === TIDE_COURT_ID) return populated
-  return { ...populated, enemyEnergy: room.kind === 'boss' ? 29 : 22 }
+  return { ...populated, enemyEnergy: room.kind === 'boss' ? 29 : 22,
+    ...(layout>=ECHO_LAYOUT && echoStudies[room.id] ? {echoStudy:true as const} : {}) }
 }
 
 function restingY(bounds: Rect, solids: readonly Rect[], x: number, from: number, margin: number, clearance: number) {
@@ -532,7 +534,7 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
     if (!final) props.push(prop('echo', -59))
   } else {
     if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
-    if (room.id === 'gate' || room.id === 'kiln' || expeditionStories[room.id] || migrationRegion(room.region) && room.form === 'flat') props.push(prop('echo', -59))
+    if (room.id === 'gate' || room.id === 'kiln' || room.echoStudy || expeditionStories[room.id] || migrationRegion(room.region) && room.form === 'flat') props.push(prop('echo', -59))
   }
   return placeFacilities(bounds, solids, props)
 }
@@ -540,6 +542,7 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
 export class FieldActivity {
   readonly props: Prop[]
   readonly state: FieldState
+  readonly score?: EchoScore
   private defeated = new Set<number>()
   private readonly solids: readonly Rect[]
 
@@ -549,6 +552,11 @@ export class FieldActivity {
     const chestLoot = room.chestGear ?? offers[1]
     this.state = restored ? { ...restored, drops: [...restored.drops] } :
       { chestOpen: false, purchases: 0, drops: [], ...(chestLoot ? { chestLoot } : {}) }
+    if(room.echoStudy) {
+      const lectern=this.props.find(p=>p.kind==='echo')
+      if(lectern)this.score=createEchoScore(room,lectern,this.solids)
+      if(this.score && this.state.drops.some(d=>d.id===echoParcel))this.score.progress=this.score.bells.length
+    }
   }
 
   addDefeat(target: Point & { id: number; hp: number }, total: number) {

@@ -4,6 +4,7 @@ import { parseRunSeed } from '../src/math.ts'
 import { ROOM_LAYOUT, seededRoom } from '../src/room-world.ts'
 import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
+import type { Room } from '../src/content.ts'
 
 export function rehearsalSelection(params: URLSearchParams) {
   const loadout: Loadout = { ...STARTER_LOADOUT }
@@ -18,10 +19,13 @@ export function rehearsalSelection(params: URLSearchParams) {
   return { room, seed, slot, loadout }
 }
 
-export function rehearsalArena({ room, seed }: ReturnType<typeof rehearsalSelection>) {
-  if (room === trialRoom) return room
+export function rehearsalDepth(room:Room,seed:number) {
   const position = { campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT, seed } as const
   let depth = 0
   while (!hasRoomAt({ ...position, depth }, room.id) && !isFinal({ ...position, depth })) depth++
-  return seededRoom(room, seed, depth)
+  return depth
+}
+
+export function rehearsalArena({ room, seed }: ReturnType<typeof rehearsalSelection>) {
+  return room===trialRoom ? room : seededRoom(room,seed,rehearsalDepth(room,seed))
 }

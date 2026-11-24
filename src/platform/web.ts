@@ -6,7 +6,11 @@ import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import { openWebStorage } from './web-storage.ts'
-import { rehearsalArena, rehearsalSelection } from '../../web/rehearsal.ts'
+import { rehearsalArena, rehearsalDepth, rehearsalSelection } from '../../web/rehearsal.ts'
+import { echoStudies } from '../echo-score.ts'
+import { SHOWCASE_CAMPAIGN } from '../campaign.ts'
+import { MAX_HP } from '../config.ts'
+import { ROOM_LAYOUT } from '../room-world.ts'
 import { chosenMusic, musicChoiceKey, readMusicChoices } from '../../web/music-choices.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
@@ -28,6 +32,7 @@ const effects = new EffectVoices(() => new Audio(), sound => {
 const songs = new Map<Music, HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const audition = params.get('audition') === '1' ? rehearsalSelection(params) : undefined
+const quietStudy = !!audition && params.get('study')==='1' && !!echoStudies[audition.room.id]
 const extras = document.querySelector<HTMLElement>('#extras')
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
@@ -144,7 +149,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
-  if (extras) extras.hidden = !!audition || game.scene !== 'title' || !!game.error
+  if (extras) extras.hidden = quietStudy ? !['paused','title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
   if (previewReloadPending && !game.saving && !game.error) {
     previewReloadPending = false
     location.reload()
@@ -177,11 +182,30 @@ async function mount() {
   }
   game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
-  if (audition) game.audition(rehearsalArena(audition), audition.loadout, '返回试奏室', () => {
+  if (audition) {
     const selection = new URLSearchParams(params)
     selection.delete('audition')
-    location.replace('./workshop.html?' + selection)
-  })
+    selection.delete('study')
+    const back='./workshop.html?' + selection
+    if(quietStudy) {
+      const {room,seed,loadout}=audition
+      game.journal.commit({profile:game.journal.data.profile,run:{
+        campaign:SHOWCASE_CAMPAIGN,layout:ROOM_LAYOUT,depth:rehearsalDepth(room,seed),room:room.id,seed,loadout,
+        hp:MAX_HP,maxHp:MAX_HP,coins:0,phase:'field',expedition:{energy:100,sealed:false},
+        field:{chestOpen:true,purchases:0,drops:[]},
+      }})
+      game.resume()
+      const lectern=game.world?.props.find(p=>p.kind==='echo')
+      if(lectern && game.battle){
+        game.battle.player.x=lectern.x
+        game.battle.player.y=lectern.y
+        game.buttons().find(b=>b.target==='echo')?.act()
+      }
+      const link=document.createElement('a')
+      link.href=back;link.textContent='返回试奏室'
+      extras?.replaceChildren(link)
+    } else game.audition(rehearsalArena(audition),audition.loadout,'返回试奏室',()=>location.replace(back))
+  }
   resize()
   frame(performance.now())
   boot.remove()

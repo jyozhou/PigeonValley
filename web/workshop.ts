@@ -9,6 +9,7 @@ import { bossChapters, habitats, migrationRegion } from '../src/migration-chapte
 import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
 import { rehearsalSelection } from './rehearsal.ts'
+import { echoStudies } from '../src/echo-score.ts'
 
 const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
 const selection = rehearsalSelection(new URLSearchParams(location.search))
@@ -136,6 +137,8 @@ function updateLink() {
   const validSeed = parseRunSeed(seed.value)
   const hint = node('hint')
   const face = node<HTMLImageElement>('foe-portrait')
+  const quiet = node<HTMLAnchorElement>('quiet-study')
+  quiet.hidden=true
   const portrait = guardianPortrait(room.id)
   face.hidden = !portrait
   if (portrait && face.getAttribute('src') !== guardianPortraits[portrait]) face.src = guardianPortraits[portrait]
@@ -157,6 +160,11 @@ function updateLink() {
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
   params.set('audition', '1')
   launch.href = './index.html?' + params
+  if(echoStudies[room.id]){
+    params.set('study','1')
+    quiet.href='./index.html?'+params
+    quiet.hidden=false
+  }
 }
 function refresh() {
   paintSlots()

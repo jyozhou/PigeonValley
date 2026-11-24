@@ -3,6 +3,7 @@ import alingCombat from '../art/aling-combat.png'
 import { guardianPortrait, guardianPortraits } from './guardian-portraits.ts'
 import { flightSheets, hasFlight, paintFlight, type FlightId } from './foe-sprites.ts'
 import { paintManeuver } from './encounter-art.ts'
+import { echoEnd, type EchoScore } from './echo-score.ts'
 import { moveColors,moveHints } from './encounter-motion.ts'
 import { paintDevice } from './habitat-device-art.ts'
 import { paintFieldCall } from './field-call-art.ts'
@@ -408,6 +409,47 @@ function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
     line(ctx, x + 1, y - 11, x + 1, y + 1, '#d7e5b6', 1.5)
     diamond(ctx, x - 2, y + 1, 3, 2, '#d7e5b6')
   }
+}
+
+function echoBells(ctx:Context,score:EchoScore,battle:Battle,reduced:boolean) {
+  const {color}=score.study
+  const active=score.progress<score.bells.length
+  ctx.save()
+  if(score.mark && active) {
+    const mark=score.mark
+    const end=echoEnd(mark,battle.reachableBodyCenter,battle.walls)
+    ctx.setLineDash([2,8])
+    line(ctx,mark.x,mark.y,end.x,end.y,color+'70',1)
+    ctx.setLineDash([])
+    circle(ctx,mark.x,mark.y,5,'#344259')
+    feather(ctx,mark.x-2,mark.y+3,13,color)
+    ring(ctx,mark.x,mark.y,8,color+'b0',1)
+  }
+  const pulse=score.stroke
+  const age=pulse ? battle.tick-pulse.tick : Infinity
+  if(pulse && age<28){
+    ctx.globalAlpha=1-age/28
+    line(ctx,pulse.from.x,pulse.from.y,pulse.to.x,pulse.to.y,pulse.hit?'#f9f4cf':color,reduced?1.5:2.6)
+    if(!reduced) {
+      const t=Math.min(1,age/9)
+      sparkle(ctx,pulse.from.x+(pulse.to.x-pulse.from.x)*t,pulse.from.y+(pulse.to.y-pulse.from.y)*t,4,color)
+    }
+    ctx.globalAlpha=1
+  }
+  score.bells.forEach((p,i)=>{
+    const sounded=i<score.progress
+    const y=p.y+(reduced?0:Math.sin((battle.tick+i*25)/29)*1.25), x=p.x
+    const chosen=score.study.figure!=='answer'||i<=score.progress
+    const metal=sounded?'#d5c9a2':chosen?color:'#83929f'
+    line(ctx,x,y-16,x,y-7,metal,1)
+    diamond(ctx,x,y-16,2.5,3.6,metal)
+    path(ctx,[x-7,y+4,x-5,y+1,x-4,y-5,x-1,y-8,x+3,y-8,x+5,y-3,x+5,y+1,x+8,y+5], '#394456',metal)
+    line(ctx,x-6,y+4,x+6,y+4,metal,1.8)
+    circle(ctx,x+1,y+7,1.9,metal)
+    for(let j=0;j<=i;j++) feather(ctx,x-2-i*2+j*5,y+14,5,metal)
+    if(sounded && age<28 && !reduced)ring(ctx,x,y,9+age*.36,metal+'83',1)
+  })
+  ctx.restore()
 }
 
 function lootArt(ctx: Context, drop: Drop, now: number, reduced: boolean) {
@@ -1516,6 +1558,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const world = game.world
   if (world) {
     for (const prop of world.props) if (inside(prop, nearView)) roomProp(ctx, prop, game, now)
+    if(world.score && battle.result==='clear')echoBells(ctx,world.score,battle,reduced)
     for (const drop of world.state.drops) if (inside(drop, nearView)) lootArt(ctx, drop, now, reduced)
     const nearest = game.inBattle ? game.nearestProp : undefined
     if (nearest) {
