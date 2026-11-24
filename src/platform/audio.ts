@@ -24,6 +24,10 @@ const fieldThemes = {
   canopy:['honey-raft','wren-jig'],rime:['blue-soundings','floe-tango'],
   belfry:['brass-post','escapement'],aurora:['white-harbor','polar-thread'],
 } as const
+const marketThemes = {
+  wind:'pocket-change',hollow:'coal-button',tidal:'salt-in-a-cup',canopy:'three-seed-packets',
+  rime:'mittens-for-two',belfry:'a-brass-halfpenny',aurora:'the-open-envelope',
+} as const satisfies Record<NonNullable<Room['region']>,RecordingId>
 const siteThemes: Readonly<Partial<Record<string,RecordingId>>> = {
   'side-bells':'yard-sparrows',arch:'awning-musette',furnace:'kiln-boots','cool-flue':'last-tea',
   'seed-market':'basket-market','wasp-borough':'basket-market','lullaby-swale':'reed-hammock','pollen-library':'reed-hammock',
@@ -55,6 +59,7 @@ export function musicFor(game: Game): Music | undefined {
   if (game.scene === 'flightBook') return 'title'
   const room = game.battle?.room ??
     ((game.scene === 'route' || game.scene === 'reward') && game.run ? roomById(game.run.room) : undefined)
+  if(room && (game.scene==='shop' || game.scene==='shopPreview'))return marketThemes[room.region??'wind']
   if (room?.kind === 'boss' && secondThemes[room.id] && (game.battle?.result === 'clear' ||
       game.scene === 'route' || game.scene === 'reward' || game.battle?.targets.some(t => t.phase > 1 && t.data.behavior === 'boss'))) {
     return secondThemes[room.id]

@@ -30,6 +30,13 @@ def chamber(cue, bpm, meters, groove, voices, form, verse):
 # Bass is in semitones above its root. Negative accompaniment degrees indicate
 # a voiced chord; positive degrees pick a single note. Timings are eighths.
 RHYTHMS = {
+    'clawhammer': ([(0,0,1.8),(4,7,1.1),(6,12,.7)],[(.5,0,.7),(2,-1,.6),(3,2,.42),(5.5,1,.7),(7,-1,.5)],[(0,'heel'),(4,'paper')]),
+    'foundry-shuffle': ([(0,0,1.55),(2,7,.95),(4,9,1.2),(6,10,1.1)],[(1.34,-1,.61),(3.34,1,.77),(5.34,-1,.62),(7.34,2,.49)],[(0,'hide'),(2.6,'brush'),(4,'heel'),(6.6,'brush')]),
+    'shell-mirror': ([(0,0,3.8)],[(.5,0,2.1),(3,2,2.6),(5,1,1.5)],[(3,'water')]),
+    'seed-pan': ([(0,0,1.25),(2.5,7,1.35),(5.5,12,1)],[(1,-1,.63),(3.5,2,.6),(4.5,-1,.69),(7,1,.62)],[(0,'seedpod'),(2.5,'rim'),(4,'seedpod'),(6.5,'clap')]),
+    'sled-song': ([(0,0,4.8)],[(0,0,2.4),(2.1,2,1.9),(4,1,1.5)],[]),
+    'counter-rag': ([(0,0,1.25),(4,7,1.38)],[(2,-1,.76),(3.5,2,.46),(6,-1,.85),(7.5,1,.42)],[(0,'keytap'),(4,'heel'),(6.5,'rim')]),
+    'post-wave': ([(0,0,3.7),(5.5,7,1.2)],[(0,0,2.3),(2.5,2,1.8),(5,3,2.4),(7,1,.75)],[(0,'subkick'),(4,'paper')]),
     'peal': ([(0,0,3.4),(5,7,2)],[(0,0,3),(3,2,1),(5,-1,1.8),(8,1,.8)],[(0,'low'),(5,'metalhit'),(8,'paper')]),
     'tongs': ([(0,0,1),(2.5,0,.7),(4,7,1.2),(6.5,12,.7)],[(0,0,.55),(1.5,2,.7),(3,-1,.8),(5,1,.7),(6,-1,.65)],[(0,'forge'),(2,'heel'),(3,'chain'),(5.5,'rim'),(7,'forge')]),
     'undertow': ([(0,0,4.4),(6,7,1.5)],[(0,0,2),(2,1,2.1),(4.5,2,2.1)],[(1,'water'),(6,'paper')]),
@@ -61,7 +68,7 @@ def orchestra(score):
     lead, reply, comp, bass = score.voices
     foot, hands, taps = RHYTHMS[score.groove]
     sections = {'a':0,'b':4,'c':8}
-    held = score.groove in ('tea','cradle','estuary','underice','airmail')
+    held = score.groove in ('tea','cradle','estuary','underice','airmail','sled-song','shell-mirror','post-wave')
     for section_no,letter in enumerate(score.form):
         quiet = letter.islower()
         for within in range(4):
@@ -77,6 +84,7 @@ def orchestra(score):
             def sound(voice,key,pos,duration,gain,pan):
                 if not 0 <= pos < beats:
                     return
+                if score.groove=='foundry-shuffle' and pos%2==1:pos+=.29
                 notes.append(Note(voice,key,birth+pos*eighth,max(.045,duration*eighth),gain*body,pan))
             for part, voice, pan in [(first,lead,-.16),(second,reply,.28)]:
                 for ordinal,(pos,key,dur) in enumerate(melody(part,beats)):

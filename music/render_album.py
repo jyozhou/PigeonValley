@@ -15,6 +15,7 @@ from arrange import arrange
 from chamber import ChamberScore, orchestra
 from flyway_book import flyway_scores
 from night_flights import second_movements
+from stall_songs import stall_songs
 from scorebook import scores
 
 RATE = 32000
@@ -28,6 +29,7 @@ PLUCK = {
     'upright': (.015,.73,[1,.62,.19,.16,.06]), 'felt': (.012,.99,[1,.57,.25,.14,.06]),
     'wire': (.004,.65,[1,.28,.59,.17,.29,.10,.11]), 'rubberbass': (.019,.37,[1,.48,.13,.052]),
     'spinet': (.004,.58,[1,.71,.47,.18,.27,.12,.14,.06]), 'pizz': (.01,.39,[1,.76,.18,.075,.09]),
+    'banjo': (.003,.38,[1,.52,.84,.19,.38,.12,.15,.06]), 'slideguitar': (.015,.86,[1,.58,.33,.24,.10,.17,.08]),
 }
 MALLETS = {
     'glass': ([1,2.004,3.99,6.74],[1,.26,.17,.08],1.3),
@@ -37,6 +39,7 @@ MALLETS = {
     'metal': ([1,2.72,4.15,6.84],[1,.39,.24,.15],.58),
     'mbira': ([1,2.02,4.83,6.19],[1,.20,.35,.10],.83),
     'vibraphone': ([1,3.99,10.06],[1,.22,.09],1.65),
+    'steelpan': ([1,2.012,2.98,4.13,4.85],[1,.39,.35,.12,.16],.93),
 }
 SUSTAIN = {
     'flute': (.087,.17,[1,.17,.12,.03],.005), 'whistle': (.045,.11,[1,.11,.05,.03],.0033),
@@ -108,13 +111,16 @@ def oscillator(note, rng):
     if voice in PLUCK:
         attack,decay,partials=PLUCK[voice]
         sound=np.zeros_like(t)
+        if voice=='slideguitar':
+            # The bottleneck approaches the fret from below, then begins a narrow vibrato.
+            base=base-TAU*f*.018*(1-np.exp(-t*13))+.006*f/4.7*np.minimum(1,t/.23)*np.sin(TAU*4.7*t)
         for k,amp in enumerate(partials,1):
             if f*k>RATE*.46: break
             stiff=1+.00009*k*k if voice in ('felt','dulcimer') else 1
             sound+=amp*np.sin(base*k*stiff)*np.exp(-t*(.85+.72*k)/decay)
         if voice in ('mandolin','dulcimer','felt','harp'):
             sound=.82*sound+.22*np.sin(base*1.0017)*np.exp(-t/decay)
-        if voice in ('pizz','spinet','wire'):
+        if voice in ('pizz','spinet','wire','banjo'):
             click=sosfilt(butter(2,min(8000,f*6),fs=RATE,output='sos'),rng.standard_normal(t.size))
             sound+=click*.11*np.exp(-t*75)
         if voice in ('upright','bass','rubberbass','pizz'):
@@ -191,7 +197,7 @@ def main():
                 name='music-'+cue
                 subprocess.run([args.encoder,'-hide_banner','-loglevel','error','-y','-i',str(Path(work)/(name+'.wav')),
                                 '-map_metadata','-1','-codec:a','libmp3lame','-b:a','56k',str(dest/(name+'.mp3'))],check=True)
-    catalog=[*scores,*flyway_scores,*second_movements]
+    catalog=[*scores,*flyway_scores,*second_movements,*stall_songs]
     if set(args.cues)-{s.cue for s in catalog}:parser.error('Unknown recording')
     for score in catalog:
         if args.cues and score.cue not in args.cues:continue

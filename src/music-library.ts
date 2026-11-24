@@ -50,14 +50,25 @@ const secondMovements = {
   'yesterday-walks': { title:'昨天沿你的脚印走来', pack:'belfry', style:'第二乐章 · 影子八音盒与低音卡农' },
   'north-of-morning': { title:'天亮以北还有来信', pack:'aurora', style:'第二乐章 · 九八拍羽群号歌与长笛' },
 } as const
-export const recordings = { ...firstVolume,...chamberVolume,...secondMovements }
+const marketSongs = {
+  'pocket-change':{title:'麻雀的零钱袋',pack:'wind',style:'山风小摊 · 班卓琴与短笛'},
+  'coal-button':{title:'一枚煤灰纽扣',pack:'kiln',style:'炉边贸易所 · 滑棒吉他与蓝调口琴'},
+  'salt-in-a-cup':{title:'搪瓷杯里半勺盐',pack:'tide',style:'退潮货亭 · 变拍玻璃琴与陶笛'},
+  'three-seed-packets':{title:'三袋花种一枝歌',pack:'canopy',style:'苇巢花市 · 钢鼓、拇指琴与籽壳'},
+  'mittens-for-two':{title:'渡口有双旧手套',pack:'rime',style:'冰上渡市 · 口琴与大提琴二重唱'},
+  'a-brass-halfpenny':{title:'黄铜半便士',pack:'belfry',style:'报时柜台 · 羽管短琴拉格与弱音号'},
+  'the-open-envelope':{title:'信封替我留着口',pack:'aurora',style:'末班邮亭 · 慢电波、哼鸣与竖琴'},
+} as const
+export const recordings = { ...firstVolume,...chamberVolume,...secondMovements,...marketSongs }
 export type RecordingId = keyof typeof recordings
 export const recordingIds = Object.keys(recordings) as RecordingId[]
 export const recordingRegions = [...new Set(recordingIds.map(id=>recordings[id].pack))]
 export const regionTitles = {wind:'风谷',kiln:'星窑',tide:'潮镜支路',canopy:'苇海悬圃',rime:'霜玻海峡',belfry:'无针钟城',aurora:'极昼迁台'}
 const packs = new Map(recordingIds.map(id => {
   const region = recordings[id].pack
-  const pack = id in secondMovements ? (['wind','kiln','tide','canopy'].includes(region) ? 'night-south' : 'night-north')
+  const south=['wind','kiln','tide','canopy'].includes(region)
+  const pack = id in marketSongs ? (south?'market-south':'market-north') :
+    id in secondMovements ? (south ? 'night-south' : 'night-north')
     : region + (id in chamberVolume ? '-chamber' : '')
   return [id,pack]
 }))
