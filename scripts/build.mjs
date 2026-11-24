@@ -40,7 +40,8 @@ async function prepare(name, out = `dist/${name}`) {
   if (name === 'web') {
     return {
       ...options,
-      entryPoints: { game: 'src/platform/web.ts', index: 'web/index.html', album: 'web/album.ts', soundtrack: 'web/soundtrack.html' },
+      entryPoints: { game: 'src/platform/web.ts', index: 'web/index.html', album: 'web/album.ts', soundtrack: 'web/soundtrack.html',
+        studio: 'web/workshop.ts', workshop: 'web/workshop.html' },
       loader: { ...options.loader, '.html': 'copy' },
       outdir: out,
     }

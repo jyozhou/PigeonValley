@@ -1356,7 +1356,7 @@ function battleFooter(ctx: Context, game: Game, battle: Battle) {
   const { center, confirm } = game.hud
   if (game.isGearTrial && battle.tick < 185) {
     plate(ctx, center - 77, confirm.y + 7, 154, 21, '#132331c7', '#a9c8b57a', 4)
-    text(ctx, '暂停可返回装备对比', center, confirm.y + 18, 11, mint, 'center')
+    text(ctx, '暂停可' + game.trialReturnLabel, center, confirm.y + 18, 11, mint, 'center')
     return
   }
   if (game.world) {

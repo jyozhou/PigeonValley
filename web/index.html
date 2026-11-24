@@ -17,6 +17,10 @@
     }
     #boot { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; text-align: center; color: #d7e1e1; font: 14px system-ui, sans-serif; }
     #boot-retry { color: #142333; background: #ced9a6; border: 0; border-radius: 5px; padding: 10px 18px; font: inherit; }
+    #extras { position: fixed; bottom: max(7px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+      white-space: nowrap; text-align: center; font: 13px/1.3 system-ui,sans-serif; }
+    #extras a { display:inline-block; padding:5px 12px; color:#e7dfc6; background:#152434e8; text-decoration:none; }
+    #extras a:focus-visible { outline:2px solid #e5be8a; }
   </style>
 </head>
 <body>
@@ -25,6 +29,7 @@
     <span id="boot-status" role="status">正在读取本地进度</span>
     <button id="boot-retry" type="button" hidden>重试</button>
   </div>
+  <nav id="extras" hidden aria-label="电脑试玩"><a href="./workshop.html">试奏室</a><a href="./soundtrack.html">归音曲集</a></nav>
   <script src="./game.js"></script>
 </body>
 </html>

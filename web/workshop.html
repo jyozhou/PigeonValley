@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#142321">
+  <title>候鸟试奏室 · 鸽谷</title>
+  <style>
+    :root {
+      color-scheme:dark; --paper:#f2ead3; --quiet:#b5c1b5; --gold:#f4d398;
+      --line:#50635a; --night:#142321; --serif:Spectral,"Songti SC",SimSun,serif;
+      font:16px/1.55 "Source Sans 3","Microsoft YaHei",sans-serif; color:var(--paper); background:var(--night)
+    }
+    * { box-sizing:border-box }
+    body { margin:0 }
+    body:before { content:""; position:absolute; top:0; left:0; right:0; height:340px; z-index:-1;
+      background:linear-gradient(0deg,var(--night),#1623215e 75%),linear-gradient(90deg,#142321db,transparent 85%),
+        url("art/wind-valley.jpg") 50% 35%/cover }
+    main { width:min(1160px,94%); margin:auto; padding:24px 0 65px }
+    header { padding:0 0 22px }
+    header nav { display:flex; align-items:center; gap:20px }
+    header a { color:var(--paper); font-size:14px; text-underline-offset:4px }
+    header h1 { font:500 clamp(40px,6vw,68px)/1.2 var(--serif); letter-spacing:.06em; margin:25px 0 4px }
+    .layout { display:grid; grid-template-columns:minmax(330px,1fr) minmax(330px,.88fr); gap:24px; align-items:start }
+    .shelf,.desk { background:#1a2b27f7; border:1px solid var(--line); border-radius:7px }
+    .shelf { padding:18px }
+    button,input,select,.start { font:inherit; color:inherit; border:1px solid var(--line); border-radius:4px; background:#20352e }
+    button,.start,select { cursor:pointer }
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--gold); outline-offset:2px }
+    .tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+    .tab { text-align:left; padding:8px 9px; border:1px solid transparent }
+    .tab[aria-pressed=true] { border-color:#a6966f; background:#344238 }
+    .tab small,.tab strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+    .tab small { font-size:12px; color:var(--quiet) } .tab strong { font-size:15px; color:var(--gold); font-weight:550 }
+    .lookup { display:flex; gap:8px; margin:16px 0 10px; align-items:center }
+    .lookup input { min-width:0; flex:1; padding:7px 10px }
+    .lookup label { display:flex; gap:5px; white-space:nowrap; font-size:14px }
+    .lookup label input { accent-color:var(--gold) }
+    #library { max-height:56vh; overflow:auto; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;
+      scrollbar-color:#768471 #20332e; padding:3px }
+    .entry { display:flex; align-items:center; gap:9px; padding:7px; text-align:left; border:1px solid transparent; background:#20342e }
+    .entry:hover { background:#2a4038 } .entry[aria-pressed=true] { color:var(--gold); border-color:#b7a278 }
+    .entry span { min-width:0; font-size:14px; overflow-wrap:anywhere; line-height:1.25 }
+    .entry canvas { width:34px; height:34px; flex:none; image-rendering:pixelated }
+    .desk { position:sticky; top:14px; overflow:hidden }
+    .portrait { position:relative; display:flex; align-items:center; justify-content:center; min-height:138px; overflow:hidden;
+      background:radial-gradient(ellipse at center,#495040,#26382e 68%); border-bottom:1px solid var(--line) }
+    .portrait:before { content:""; position:absolute; width:98px; height:98px; border:1px solid #aa967647; border-radius:50%;
+      box-shadow:0 0 0 12px #75694c17,0 0 0 13px #b1a47325 }
+    #portrait { position:relative; image-rendering:pixelated; width:112px; height:112px }
+    .detail { padding:16px 21px }
+    #family { font-size:12px; color:var(--gold) }
+    .title { display:flex; align-items:center; justify-content:space-between; gap:12px }
+    h2 { font:500 32px/1.32 var(--serif); margin:4px 0 }
+    #favorite { padding:5px 10px; font-size:13px; white-space:nowrap }
+    #favorite[aria-pressed=true] { color:var(--gold); border-color:#ad9466 }
+    p { margin:8px 0 14px }
+    #attributes { display:flex; flex-wrap:wrap; gap:3px 13px; font-size:13px; color:var(--quiet); min-height:20px }
+    .route { border-top:1px solid var(--line); padding:15px 21px 19px; background:#182923 }
+    .fields { display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:10px }
+    .fields label { font-size:13px; color:var(--quiet) }
+    .fields input,select { display:block; width:100%; padding:6px 5px; margin-top:4px; color:var(--paper) }
+    #hint { font-size:13px; color:var(--quiet); min-height:20px }
+    .start { display:block; text-align:center; text-decoration:none; color:#203027; border-color:#efd5a0; background:var(--gold);
+      padding:8px 15px; font-weight:650 }
+    #empty { text-align:center; color:var(--quiet); font-size:14px }
+    @media(max-width:730px) {
+      main { width:min(96%,520px); padding:14px 0 28px }
+      header { padding:0 6px 12px } header h1 { margin-top:15px }
+      .layout { display:flex; flex-direction:column; gap:13px } .shelf,.desk { width:100% } .desk { position:static }
+      .shelf { padding:10px } #library { max-height:200px }
+      .portrait { min-height:70px } #portrait { width:64px; height:64px }
+      .detail,.route { padding:11px 15px } .title h2 { font-size:27px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><nav><a href="./index.html">返回鸽谷</a><a href="./soundtrack.html">归音曲集</a></nav><h1>候鸟试奏室</h1></header>
+    <div class="layout">
+      <section class="shelf" aria-label="挑选装备">
+        <div id="slots" class="tabs" aria-label="装备槽位"></div>
+        <div class="lookup"><input type="search" id="search" placeholder="搜名称或效果" aria-label="搜名称或效果">
+          <label><input type="checkbox" id="only-favorites">只看留选</label></div>
+        <div id="library"></div><p id="empty" hidden>当前筛选下没有装备。</p>
+      </section>
+      <section class="desk" aria-label="选中的装备与场地">
+        <div class="portrait"><canvas id="portrait" width="120" height="120" aria-hidden="true"></canvas></div>
+        <div class="detail"><div id="family"></div><div class="title"><h2 id="gear-name"></h2>
+          <button type="button" id="favorite">留选</button></div>
+          <p id="description"></p><div id="attributes"></div></div>
+        <div class="route"><div class="fields">
+          <label>场地<select id="arena"></select></label>
+          <label>地图种子<input id="seed" inputmode="numeric" type="text" maxlength="10" value="350"></label>
+        </div><p id="hint"></p><a class="start" id="launch" href="./index.html">带上这套装备试奏</a></div>
+      </section>
+    </div>
+  </main>
+  <script src="./studio.js" defer></script>
+</body>
+</html>

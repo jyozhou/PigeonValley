@@ -6,6 +6,7 @@ import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import { openWebStorage } from './web-storage.ts'
+import { rehearsalArena, rehearsalSelection } from '../../web/rehearsal.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
 
@@ -24,6 +25,8 @@ const effects = new EffectVoices(() => new Audio(), sound => {
 }, () => performance.now())
 const songs = new Map<Music, HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
+const audition = params.get('audition') === '1' ? rehearsalSelection(params) : undefined
+const extras = document.querySelector<HTMLElement>('#extras')
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
 let musicRequest = 0
@@ -122,6 +125,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
+  if (extras) extras.hidden = !!audition || game.scene !== 'title' || !!game.error
   if (previewReloadPending && !game.saving && !game.error) {
     previewReloadPending = false
     location.reload()
@@ -141,7 +145,10 @@ async function mount() {
   bootStatus.textContent = '正在读取本地进度'
   let storage: Awaited<ReturnType<typeof openWebStorage>>
   try {
-    storage = await openWebStorage()
+    if (audition) {
+      const memory = new Map<string, string>()
+      storage = { get: key => memory.get(key), set: (key, value) => { memory.set(key, value) } }
+    } else storage = await openWebStorage()
   } catch {
     bootStatus.textContent = '暂时无法读取本地进度'
     bootRetry.hidden = false
@@ -151,6 +158,11 @@ async function mount() {
   }
   game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
+  if (audition) game.audition(rehearsalArena(audition), audition.loadout, '返回试奏室', () => {
+    const selection = new URLSearchParams(params)
+    selection.delete('audition')
+    location.replace('./workshop.html?' + selection)
+  })
   resize()
   frame(performance.now())
   boot.remove()
