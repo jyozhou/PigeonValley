@@ -5,7 +5,8 @@ import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK
 import { createEchoScore, echoParcel, echoStudies, type EchoScore } from './echo-score.ts'
 import { flywayFlocks } from './field-calls.ts'
 import { earlyFlocks } from './rookery-calls.ts'
-import { ENSEMBLE_LAYOUT,NEST_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
+import { CROSSING_LAYOUT,ENSEMBLE_LAYOUT,NEST_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
+import {crossingById,crossingPlan} from './coastal-crossings.ts'
 import {flyWithNest,nestFlights,nestGift,placeNest,type NestFlight,type NestState} from './nest-flight.ts'
 import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
 import { flywayById, guardianArena } from './flyway-sites.ts'
@@ -17,8 +18,8 @@ import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = NEST_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, SHORE_LAYOUT, ROAD_LAYOUT, TEMPO_LAYOUT, ROOKERY_LAYOUT, ENSEMBLE_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = CROSSING_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, SHORE_LAYOUT, ROAD_LAYOUT, TEMPO_LAYOUT, ROOKERY_LAYOUT, ENSEMBLE_LAYOUT, NEST_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -234,7 +235,13 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
   const rise = (rng() - .5) * .066
   const reach = (rng() - .5) * .06
   const alternate = !!room.card && rng() < .5
-  if (card?.id === 'perched-reed') {
+  const crossing=layout>=CROSSING_LAYOUT && crossingById.get(room.id)
+  if(crossing){
+    for(const [x,y,right,bottom] of crossingPlan(crossing,alternate)){
+      const offset=y>.5?rise:-rise
+      block(x===0?0:x+reach,y+offset,right===1?1:right+reach,bottom+offset)
+    }
+  } else if (card?.id === 'perched-reed') {
     // Dry roosts at three elevations. The alternating gaps lead away from the curved shot.
     shelf('left', .48 + rise, .31 + reach, .071)
     shelf('right', .64 - rise, .29, .069)
@@ -547,7 +554,7 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
     if (!final) props.push(prop('echo', -59))
   } else {
     if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
-    if (room.id === 'gate' || room.id === 'kiln' || room.echoStudy || expeditionStories[room.id] || migrationRegion(room.region) && room.form === 'flat') props.push(prop('echo', -59))
+    if (room.id === 'gate' || room.id === 'kiln' || room.echoStudy || expeditionStories[room.id] || crossingById.has(room.id) || migrationRegion(room.region) && room.form === 'flat') props.push(prop('echo', -59))
   }
   return placeFacilities(bounds, solids, props)
 }

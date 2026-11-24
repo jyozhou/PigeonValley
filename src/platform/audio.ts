@@ -1,4 +1,5 @@
 import { roomById, type Room } from '../content.ts'
+import {crossingById} from '../coastal-crossings.ts'
 import { isRecording, recordingPath, type RecordingId } from '../music-library.ts'
 import { migrationRegion } from '../migration-chapters.ts'
 import type { Game } from '../game.ts'
@@ -38,7 +39,7 @@ const siteThemes: Readonly<Partial<Record<string,RecordingId>>> = {
 const fledglingSongs={sparrow:'red-thread-skip',tern:'the-ferry-waits',starling:'stamp-with-a-wing'} as const
 export function musicForRoom(room: Room): Music {
   if (room.kind === 'boss' && guardianThemes[room.id]) return guardianThemes[room.id]
-  const site = siteThemes[room.id]
+  const site = siteThemes[room.id] ?? crossingById.get(room.id)?.song
   if (site) return site
   const local = migrationRegion(room.region)
   if (local) return fieldThemes[local][room.form === 'shaft' || room.form === 'compact' ? 1 : 0]

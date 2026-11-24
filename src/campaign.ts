@@ -4,6 +4,8 @@ import { CARD_LAYOUT, EXPEDITION_LAYOUT, FLYWAY_LAYOUT, MIGRATION_LAYOUT, TIDE_A
 import { bossChapters, chapters } from './migration-chapters.ts'
 import { flywaySites } from './flyway-sites.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
+import {crossingRooms} from './coastal-crossings.ts'
+import {CROSSING_LAYOUT} from './room-cards.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID } from './tide-court.ts'
 
 type Stage = { room: string; heal?: number } | { region: 'wind' | 'hollow'; exclude: string }
@@ -89,7 +91,7 @@ const tideApproachShowcase: readonly ShowcaseStage[] = [
   tideShowcase[TIDE_COURT_DEPTH + 1],
 ]
 
-const expandedIds = new Set(expeditionRooms.map(room => room.id))
+const expandedIds = new Set([...expeditionRooms,...crossingRooms].map(room => room.id))
 const migrationStages: ShowcaseStage[] = chapters.flatMap(({ sites, secret }): ShowcaseStage[] => {
   const [entry, left, right, shelter, reward, boss] = sites.map(site => site.id)
   return [{ room: entry }, { from: { [entry]: [[left], [right]] } },
@@ -106,7 +108,28 @@ const flywayStages = chapters.flatMap(({ region,sites,secret }): ShowcaseStage[]
     { from:{ [left]:ordinary,[fair]:ordinary,[right]:upper,[steep]:upper } },{ room:boss }]
 })
 const flywayShowcase = [...tideApproachShowcase,...flywayStages]
-const showcaseFor = (layout?: number) => layout !== undefined && layout >= FLYWAY_LAYOUT ? flywayShowcase :
+// A coastal inn provides an easy destination. Choosing a tidal signal station always reveals the owl.
+const windSecond=tideApproachShowcase[2],kilnSecond=tideApproachShowcase[6]
+function addDestinations(stage:ShowcaseStage,ordinary:string,risky:string):Record<string,Branch>{
+  if(!('from' in stage))throw new Error('Expected a route crossing')
+  return Object.fromEntries(Object.entries(stage.from).map(([from,[left,right]])=>
+    [from,[[...left,ordinary],[...right,risky]]]))
+}
+const kilnForks=addDestinations(kilnSecond,'water-trough','lostwax-pit')
+// Tide entrances promise the owl on the second card, including the two entrances from earlier maps.
+for(const id of ['moon-arcade','feather-lock'])kilnForks[id]=[kilnForks[id][0],[TIDE_COURT_ID]]
+const coastalShowcase:readonly ShowcaseStage[]=[
+  flywayShowcase[0],
+  {from:{gate:[['slope','reeds','side-bells','scorelines'],['bridge','arch','wing-curtain','lark-well']]}},
+  {from:{...addDestinations(windSecond,'scorelines','wing-mill'),
+    scorelines:[['reeds','side-bells'],['perch','wing-mill']], 'lark-well':[['slope','scorelines'],['wing-mill','arch']]}},
+  flywayShowcase[3],flywayShowcase[4],
+  {from:{kiln:[['drums','glass','cool-flue','lamp-wicket'],['loom','furnace','ember-bridge','moon-arcade','feather-lock','salt-stairs','tidal-semaphore']]}},
+  {from:{...kilnForks,'lamp-wicket':[['water-trough','glass'],['lostwax-pit','lanterns']],
+    'salt-stairs':[['cool-flue','water-trough'],[TIDE_COURT_ID]],'tidal-semaphore':[['glass','lamp-wicket'],[TIDE_COURT_ID]]}},
+  ...flywayShowcase.slice(7),
+]
+const showcaseFor = (layout?: number) => layout !== undefined && layout>=CROSSING_LAYOUT ? coastalShowcase : layout !== undefined && layout >= FLYWAY_LAYOUT ? flywayShowcase :
   layout !== undefined && layout >= MIGRATION_LAYOUT ? migrationShowcase : layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
   layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
@@ -241,6 +264,7 @@ export function validateCampaigns() {
   validateShowcase(tideApproachShowcase)
   validateShowcase(migrationShowcase)
   validateShowcase(flywayShowcase)
+  validateShowcase(coastalShowcase)
 }
 
 function validateShowcase(stages: readonly ShowcaseStage[]) {

@@ -9,6 +9,7 @@ import { clamp, distance, inside, segmentRect, type Point, type Rect } from './m
 import { applyOffer, buildOffers, loadoutAttributes, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, MARKET_LAYOUT, TIDE_LAYOUT, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
+import {crossingById} from './coastal-crossings.ts'
 import { bossChapters, habitats, migrationRegion } from './migration-chapters.ts'
 import { CheckpointConflict, equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type FlightRecord, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
@@ -227,6 +228,8 @@ export class Game {
         score.progress===score.bells.length ? prize : figureInstructions[score.study.figure]]
     }
     if (this.world?.room.id === TIDE_COURT_ID) return this.journal.data.profile.tideEcho ? tideCourtCoda : tideCourtHint
+    const crossing=this.world && crossingById.get(this.world.room.id)
+    if(crossing)return [crossing.name,crossing.memory,crossing.hint]
     const region = migrationRegion(this.world?.room.region)
     if (region && this.world) {
       const guest = this.world.room.spawns.map(s=>fieldSpeciesFor(s.enemy)).find(Boolean)

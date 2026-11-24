@@ -1,4 +1,5 @@
 import {clamp,inside,pad,segmentCircle,segmentRect,type Point,type Rect} from './math.ts'
+import {crossingById} from './coastal-crossings.ts'
 
 export type RoadInstrument = 'vane'|'bellows'|'basin'
 const sites:Record<string,RoadInstrument>={
@@ -6,7 +7,7 @@ const sites:Record<string,RoadInstrument>={
   'cool-flue':'bellows','ember-bridge':'bellows',kiln:'bellows',furnace:'bellows',
   'moon-arcade':'basin','feather-lock':'basin',
 }
-export const roadInstrumentFor=(id:string):RoadInstrument|undefined=>sites[id]
+export const roadInstrumentFor=(id:string):RoadInstrument|undefined=>sites[id]??crossingById.get(id)?.device
 export const roadHints:Record<RoadInstrument,string>={
   vane:'击响风舌，顺着风旗的气流会把敌弹吹高。',
   bellows:'点射两次，或蓄射一次，风箱就会吹出一排炉火。',

@@ -19,6 +19,7 @@ import type { RoomCard, RoomForm } from './room-cards.ts'
 import type { Offer } from './save.ts'
 import type { ShotVoice } from './sound-cues.ts'
 import { aftertone, tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
+import {crossingRooms} from './coastal-crossings.ts'
 import { tideCourtRoom, tideOwl } from './tide-court.ts'
 export type { GearSlot } from './gear-effects.ts'
 
@@ -457,6 +458,7 @@ export const rooms: Room[] = [
   tideCourtRoom,
   ...tideApproachRooms,
   ...migrationRooms,
+  ...crossingRooms,
 ]
 
 export const roomById = (id: string) => rooms.find(room => room.id === id)

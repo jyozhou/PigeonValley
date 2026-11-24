@@ -1,4 +1,5 @@
 import { randomSource } from './math.ts'
+import {crossingById,crossingCard} from './coastal-crossings.ts'
 import { migrationCard } from './migration-chapters.ts'
 import type { Room } from './content.ts'
 
@@ -20,6 +21,7 @@ export const TEMPO_LAYOUT = 21
 export const ROOKERY_LAYOUT = 22
 export const ENSEMBLE_LAYOUT = 23
 export const NEST_LAYOUT = 24
+export const CROSSING_LAYOUT = 25
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`
@@ -71,6 +73,8 @@ const expeditionDecks: Readonly<Partial<Record<string, readonly RoomCard[]>>> = 
 
 export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, seed: number, depth: number, layout = MIGRATION_LAYOUT): RoomCard | undefined {
   if (room.kind !== 'combat') return
+  const crossing=layout>=CROSSING_LAYOUT && crossingById.get(room.id)
+  if(crossing)return crossingCard(crossing)
   const local = migrationCard(room)
   if (local) return local
   if (room.id === 'gate') return deck['first-bell']
