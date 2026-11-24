@@ -8,6 +8,7 @@ export const TIDE_LAYOUT = 9
 export const TIDE_APPROACH_LAYOUT = 10
 export const SONGBOOK_LAYOUT = 11
 export const MIGRATION_LAYOUT = 12
+export const COUNTERPOINT_LAYOUT = 13
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`

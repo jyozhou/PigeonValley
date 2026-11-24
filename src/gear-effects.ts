@@ -15,7 +15,7 @@ export interface GearStats {
   coins?: number; bargain?: number
 }
 
-type ElementEffect = { element: Element; kind: 'inflict' | 'bonus' | 'rupture'; value: number }
+type ElementEffect = { element: Element; kind: 'inflict' | 'bonus' | 'rupture'; value: number; requiresStatus?: true }
 type Affix = { id: string; label: string; badge: string; slots: readonly GearSlot[]; stats?: GearStats; element?: ElementEffect }
 const any = ['tap', 'charge', 'accessory'] as const
 const weapons = ['tap', 'charge'] as const

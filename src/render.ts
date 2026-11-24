@@ -1023,7 +1023,7 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
   }
 }
 
-function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
+function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean, tick: number) {
   const x = Math.round(bullet.x)
   const y = Math.round(bullet.y)
   const r = bullet.radius
@@ -1068,6 +1068,13 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
     return
   }
   const color = bullet.payload?.critical ? gold : bullet.color
+  if (bullet.nestReady !== undefined) {
+    const ready = tick >= bullet.nestReady
+    path(ctx, [x-8,y, x-5,y+5, x+4,y+5, x+9,y-1, x+2,y+2, x-2,y+2], '#74634d',color)
+    diamond(ctx, x, y-1, ready ? 4 : 2.4, ready ? 6 : 4, color)
+    if (ready && (reducedMotion || tick%40 < 20)) rect(ctx, x, y-5, 2, 2, '#fff4db')
+    return
+  }
   if (bullet.orbit) {
     ring(ctx, x, y, 6.5, color + '96', 1.6)
     sparkle(ctx, x, y, 5, '#fff7df')
@@ -1498,7 +1505,16 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       }
     }
   }
-  for (const bullet of battle.bullets) if (!bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced)
+  for (const slot of ['tap','charge'] as const) {
+    const echo = battle.echoes[slot]
+    if (!echo || !inside(echo,nearView)) continue
+    const color = battle.stats[slot].color
+    diamond(ctx,echo.x,echo.y,6,8,color + '70')
+    line(ctx,echo.x+1,echo.y+1,echo.x+1,echo.y-7,color,1.6)
+    line(ctx,echo.x+1,echo.y-7,echo.x+5,echo.y-5,color,1.6)
+    circle(ctx,echo.x-1.5,echo.y+1.5,2.4,color)
+  }
+  for (const bullet of battle.bullets) if (!bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced, battle.tick)
   hitEffects(ctx, effects, now, reduced)
   const manualAim = battle.aimAngle
   const automatic = battle.isAiming && manualAim === undefined ? battle.automaticAim : undefined
@@ -1567,12 +1583,17 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     if (player.invulnerable && !battle.stompProtected && !reduced && battle.tick % 11 < 4) ctx.globalAlpha = .67
     playerPainter(ctx, player.x, player.y, combatSpriteScale, battle.playerPose, reduced)
     ctx.globalAlpha = 1
+    const slot = battle.isAiming ? 'charge' : 'tap'
+    const accent = battle.stats[slot].accent
+    if (accent && battle.accentCount[slot] === accent.every - 1) {
+      sparkle(ctx, bodyCenter.x + (Math.cos(battle.playerPose.facing) < 0 ? -13 : 13), bodyCenter.y + 2, 3.5, battle.stats[slot].color)
+    }
     if (battle.isAiming) chargeDial(ctx, battle, bodyCenter)
     if (battle.stompProtected) ring(ctx, bodyCenter.x, bodyCenter.y, 21, '#ffe39d9e')
     if (battle.shieldActive) ring(ctx, bodyCenter.x, bodyCenter.y, 29, '#99e8ee', 2.5)
     if (battle.parryActive) ring(ctx, bodyCenter.x, bodyCenter.y, 30, '#d5a4ff', 2.5)
   }
-  for (const bullet of battle.bullets) if (bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced)
+  for (const bullet of battle.bullets) if (bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced, battle.tick)
   if (game.debug) debugBodies(ctx, battle)
   ctx.restore()
   if (!game.inBattle) return
@@ -1703,7 +1724,11 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
     if (pattern.phrase || pattern.falling) {
       const cy = y + 37, elbow = px + 18
       line(ctx, origin, cy, elbow, cy, gear.color + '90')
-      if (pattern.phrase === 'bloom' || pattern.phrase === 'fork') {
+      if (pattern.phrase === 'nest') {
+        diamond(ctx,elbow,cy,3,5,gear.color)
+        line(ctx,elbow-5,cy+6,elbow+5,cy+6,gear.color)
+        ring(ctx,elbow,cy,8,gear.color+'75',1)
+      } else if (pattern.phrase === 'bloom' || pattern.phrase === 'fork') {
         const angles = pattern.phrase === 'bloom' ? [0, 1, 2, 3, 4, 5].map(i => i * Math.PI / 3) : [-.48, .48]
         for (const angle of angles) {
           const end = { x: elbow + 10 * Math.cos(angle), y: cy + 9 * Math.sin(angle) }

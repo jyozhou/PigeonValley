@@ -16,6 +16,78 @@ function model(playing: Playing, grip: Point, rows: string[], mouth?: Point) {
 // Both the hand and the equipment card draw the same native pixels. A is the
 // equipment's accent. Grip and mouthpiece are actual pixels on each instrument.
 const models = {
+  'egg-shaker': model('shake', [5,8], [
+    '....YY', '...YfAAb', '..YAAgAAw', '.gAAggAAAw', '.gAAAggAAw', '..gAAAAAw', '...gYAYg', '....ggg', '.....ww', '.....bg',
+  ]),
+  'willow-chain': model('shake', [4,1], [
+    '..gYggggYg', '...gg..gg', '...gt..gt', '..gYt..Ymt', '.tAAg.tAAm', '..tm...tm', '...s', '..lAl', '...s',
+  ]),
+  'ferry-lute': model('pluck', [5,6], [
+    '...........wYf', '..........Ywg', '........wwg', '......wYgg', '...wwgYfg', '.gYAffgg', 'gAAAffg', 'gAkkAAg', 'bAkAAwg', '.wAwwg', '..wwg',
+  ]),
+  'woodpecker-clave': model('strike', [5,6], [
+    '.........Yf', '......w.YYg', '..ww...Ywg', '.wYgw.wgg', '..gYAggg', '...gAAg', '....wYgw', '...wgggwg', '..wgg..bw', '..ww',
+  ]),
+  'odd-fife': model('blow', [5,3], [
+    '.........wfg...m', '.........gAg..tm', '.......YggAgtmtA', 'YgggYwggkAgAAg', '.bbwwwbbggtmt', '...........t',
+  ], [0,3]),
+  'scree-ocarina': model('blow', [5,4], [
+    '.........gg', '.......gYffg', '.....gYAkAAg', 'YgggYAkkAAAw', '.wggAAAkAAgw', '...ggAkkgg', '.....gggg', '......w.Y', '........g',
+  ], [0,3]),
+  'lime-lapbell': model('strike', [5,4], [
+    '..Y........Y', '.gfg.....ggg', '.gAAg...gAAf', '..gAAgggAAAg', '...gYgYAYgg', '....wgAg', '...Ygg.gY', '..gYg..gg', '..ww',
+  ]),
+  'mirror-crotharp': model('pluck', [4,6], [
+    '..........sfY', '.........sls', '........sls', '.....ssfls', '...sAAfls', '..sAAlfAs', '.sAAsfAAls', '.sAflAAlls', '..sfAAlls', '...sllss', '....ss',
+  ]),
+  'kettle-reed': model('blow', [5,4], [
+    '.......ggg', '......Yfggg', '.....gAkkAg', 'YggggAkkgAAg', '.wbgAAAAgAAg', '....gAAAggg', '.....gAgw', '......gg',
+  ], [0,3]),
+  'reed-loom': model('pluck', [3,6], [
+    '............mYm', '.........mtmAtt', '.......mtmAgtt', '.....mttAgmtt', '...mtmAgmttt', '..tmAgmAgmt', '.tmAgmAgtt', 'ttgmAgtt', 'ttggtt', '.tt',
+  ]),
+  'coast-cabasa': model('shake', [3,7], [
+    '......Ygg', '....lfAAfg', '...lAksAgAg', '..sAksAksAA', '..sAffAAAgs', '...sAAggss', '...gww', '..wgg', '.wgg', 'Ywg',
+  ]),
+  'citrine-pipe': model('blow', [5,3], [
+    '............Yf', '.........gYfAg', '......gYfgAkgg', 'YgYwgYAkAwgYAg', '.bggwggwggggg', '.........wY', '..........g',
+  ], [0,3]),
+  'rain-quiet': model('blow', [4,3], [
+    '.........t..mf', '........mtmmAf', '.....mtmAtttm', 'YggmAgtmAAmt', '.wgtttmgttt', '......m..m',
+  ], [0,3]),
+  'harbor-cymbal': model('strike', [4,3], [
+    '.....Yg', '...gYfAg', '.gYAAAAAAYg', 'gYAgYggYAAAg', '.gggggggggg', '....w..ww', '..gYgggYYgg', '.gAAgggAAAYg', '..ggggggggg',
+  ]),
+  'nest-harp': model('pluck', [5,7], [
+    '...m.........Yf', '..mAt......gYAg', '..tm..Y...Yg.g', '...g.gg..g.g.g', '...gY.g.g..g.g', '...gYggg...gg', '....gAfgg.gg', '....gAfgYgg', '....wAAfYg', '.....wwgg',
+  ]),
+  'glacier-clapper': model('strike', [4,6], [
+    '......fl..lf', '....lfAl.sfAl', '...lfAls.fAAs', '...sAlss.lAls', '...sAlss.lAss', '...slls.sfss', '....gYgYgg', '.....gggg', '......sg',
+  ]),
+  'orange-fanfare': model('blow', [5,4], [
+    '.............Yf', '...........gYAg', '........ggYAAAg', 'YggggggYAAAggbg', '.bgwgwYAg..Ygg', '...wgAAAg.gYg', '....gYAg..gg', '.....gggggg',
+  ], [0,3]),
+  'beacon-psaltery': model('pluck', [4,6], [
+    '..........Yfg', '........gYAfsg', '......sflfsAg', '...sslfAlflg', '.sffslAlflsg', 'slAlflAflsg', 'slAsflflsg', '.slslflsg', '..ssllsg', '...sssg',
+  ]),
+  'wake-chime': model('shake', [4,1], [
+    '....gYYg', '....g..g', '...sYgYgs', '..sAAflAAs', '..sAAflAAs', '..sAflAAAs', '.sslAAAAAss', 'sflffffflfls', '....sYg', '.....g',
+  ]),
+  'two-bar-drum': model('strike', [4,5], [
+    '..ssffsss', '.sfAAffAAs', 'slAAAAAAAls', 'sYfggggfYgs', 'sAgkAAkgAAs', 'sAAggAAggAs', '.sgAkgAkgs', '.ssYggYgss', '...w.b.w',
+  ]),
+  'harrier-pipe': model('blow', [5,4], [
+    '.......fm...mt', '......fAAmmmt', '.....tAkkAmm...t', 'YgggmAfmAtmmmmmt', '.wgtAAAAgtttt', '....tmmtt', '.....m',
+  ], [0,3]),
+  'star-thimble': model('shake', [4,5], [
+    '....Y..f', '...gfgYg...f', '..lAAgAAl.lAl', '.lAAggAAAgAs', '.slgggYggs', '...sAs.lAl', '...lAl..s', '....s',
+  ]),
+  'thaw-slides': model('blow', [5,3], [
+    '..............lf', '..........sllfAl', '......sflAlsssss', 'YgglAAAslAflAlss', '.ssllssllllllss', '....s......s', '....ssslllss',
+  ], [0,3]),
+  'gilt-dulcimer': model('strike', [5,5], [
+    '.....Yf....Yf', '....gw....gg', '...gw....gg', '..gYggffggYgg', '.gAffggffggAAg', 'gAfgAAAAffgAAg', '.gYggffggffgYg', '..ggYAYAYgggg', '...gwwwwwwg',
+  ]),
   plucked: model('pluck', [3,8], [
     '..........YYg', '.........Yfgg', '.......ggg..Y', '.Y....g.g..gY', '.Yg..g..g..gY',
     '.wggg..g..g.Y', '..g.g..g..gYf', '..wg..g..gYff', '...wg.g.YAffg', '...wgggAfffg',

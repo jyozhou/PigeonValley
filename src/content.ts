@@ -1,5 +1,6 @@
 import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
 import { songbookCharms, songbookCharges, songbookTaps } from './songbook-gear.ts'
+import { counterpointCharms, counterpointCharges, counterpointTaps } from './counterpoint-gear.ts'
 import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationRegion } from './migration-chapters.ts'
 import type { Element } from './gear-effects.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
@@ -25,7 +26,8 @@ export interface Shot {
   mirrorCurve?: true
   ricochet?: true
   gravity?: number
-  phrase?: { after: number; kind: 'return' | 'fork' | 'bloom' | 'seek' }
+  phrase?: { after: number; kind: 'return' | 'fork' | 'bloom' | 'seek' | 'nest' }
+  passes?: number
   splash?: { radius: number; scale: number }
 }
 
@@ -90,9 +92,14 @@ export const instrumentById = (id: string) => instruments.find(instrument => ins
 
 export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<GearSlot, readonly string[]>> }
 type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true; infusion?: Element }
-export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
-export interface ChargeAttack extends Gear {
+interface PlayedGear extends Gear {
+  echoOrigin?: true
+  accent?: { every: number; count: number; spread: number; damageScale: number }
+}
+export interface TapAttack extends PlayedGear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
+export interface ChargeAttack extends PlayedGear {
   shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
+  hush?: { radius: number; angle: number; count: number }
 }
 
 export function shotOutput(shot: Shot, level: number, notesPerTier = 0) {
@@ -106,7 +113,9 @@ export interface Accessory extends Gear {
   flightScale: number
   protectionScale: number
   trait?: 'near-note' | 'turn-chime'
-  refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload'
+  refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload' |
+    'duet-ammo' | 'stomp-heal' | 'high-note' | 'new-target' | 'long-rest' | 'empty-reply' | 'frost-coat' | 'guard-counter' | 'bank-note'
+  duet?: { coat: 'tap' | 'charge'; element: Element; response: 'bonus' | 'rupture' }
   critical?: 'low-life' | 'jump' | 'stomp' | 'low-ammo' | 'full-ammo'
   extraPierce?: number
 }
@@ -141,7 +150,7 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
-  ...expeditionTaps, mirroredTap, ...songbookTaps,
+  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps,
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -163,7 +172,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
   ...expeditionCharges,
-  aftertone, ...songbookCharges,
+  aftertone, ...songbookCharges, ...counterpointCharges,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -195,7 +204,7 @@ export const accessories: readonly Accessory[] = [
     ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
   { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
     ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
-  ...expeditionCharms, ...songbookCharms,
+  ...expeditionCharms, ...songbookCharms, ...counterpointCharms,
 ]
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
@@ -216,6 +225,12 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
   const charm = resolveModifiers('accessory', accessory.modifiers, loadout.affixes?.accessory)
   if (tap.infusion) quick.effects.push({ element: tap.infusion, kind: 'inflict', value: 1 })
   if (charge.infusion) held.effects.push({ element: charge.infusion, kind: 'inflict', value: 1 })
+  if (accessory.duet) {
+    const { coat, element, response } = accessory.duet
+    const [first, reply] = coat === 'tap' ? [quick, held] : [held, quick]
+    first.effects.push({ element, kind: 'inflict', value: 1 })
+    reply.effects.push({ element, kind: response, value: response === 'bonus' ? .35 : 1, requiresStatus: true })
+  }
   const sum = (field: keyof GearStats) => (quick.stats[field] ?? 0) + (held.stats[field] ?? 0) + (charm.stats[field] ?? 0)
   const scaleShot = (base: Shot, stats: GearStats): Shot => {
     const speed = 1 + (stats.speed ?? 0)
@@ -229,7 +244,7 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
     Math.ceil((CHARGE_STAGES[0].ms + index * (CHARGE_STAGES[1].ms - CHARGE_STAGES[0].ms)) / chargeSpeed))
   const protection = accessory.protectionScale * (1 + sum('protection'))
   return {
-    tap: { ...tap, shot: scaleShot(tap.shot, quick.stats) },
+    tap: { ...tap, shot: { ...scaleShot(tap.shot, quick.stats), ...(accessory.refrain === 'bank-note' ? { ricochet: true } as const : {}) } },
     charge: { ...charge, shot: scaleShot(charge.shot, held.stats) }, accessory,
     maxAmmo: 6 + accessory.ammo + sum('ammo'), ammoRegenTicks: Math.round(28 * accessory.reloadScale / (1 + sum('reload'))),
     flightScale: accessory.flightScale, invulnerableTicks: Math.round(feel.invulnerableTicks * protection),
@@ -439,6 +454,7 @@ function validateShot(pattern: Shot, id: string) {
       (pattern.splash !== undefined && (!Number.isFinite(pattern.splash.radius) || pattern.splash.radius <= 0 ||
         !Number.isFinite(pattern.splash.scale) || pattern.splash.scale <= 0 || pattern.splash.scale > 1)) ||
       (pattern.phrase && (!Number.isInteger(pattern.phrase.after) || pattern.phrase.after < 1 || pattern.phrase.after >= (pattern.life ?? 165))) ||
+      (pattern.passes !== undefined && (!Number.isInteger(pattern.passes) || pattern.passes < 1 || pattern.passes > 4)) ||
       (pattern.gravity !== undefined && !Number.isFinite(pattern.gravity)) ||
       (pattern.life !== undefined && (!Number.isInteger(pattern.life) || pattern.life < 1 || pattern.life > 240))) {
     throw new Error('Invalid shot pattern in ' + id)
@@ -453,9 +469,13 @@ export function validateContent() {
       ids.add(id)
     }
   }
-  for (const { id, shot, cooldown } of [...tapAttacks, ...chargeAttacks]) {
+  for (const { id, shot, cooldown, accent } of [...tapAttacks, ...chargeAttacks]) {
     validateShot(shot, id)
     if (!Number.isInteger(cooldown) || cooldown < 1) throw new Error('Invalid cooldown in ' + id)
+    if (accent && (!Number.isInteger(accent.every) || accent.every < 2 || !Number.isInteger(accent.count) ||
+        accent.count < 1 || accent.count > 24 || accent.spread < 0 || accent.spread > 360 || accent.damageScale <= 0)) {
+      throw new Error('Invalid accent in ' + id)
+    }
   }
   for (const tap of tapAttacks) {
     if (!Number.isInteger(tap.ammoCost) || tap.ammoCost < 1 || tap.ammoCost > 5) {

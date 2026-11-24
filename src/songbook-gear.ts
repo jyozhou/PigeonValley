@@ -1,17 +1,5 @@
-import type { Accessory, ChargeAttack, Shot, TapAttack } from './content.ts'
-import type { ShotVoice } from './sound-cues.ts'
-
-const families: Record<ShotVoice, string> = {
-  harp: '弦乐', zither: '弦乐', reed: '管乐', horn: '管乐', drum: '击乐', chime: '击乐',
-}
-
-function instrument(id: string, name: string, voice: ShotVoice, color: string, notes: string) {
-  return { id, name, voice, family: families[voice], color, notes }
-}
-
-function note(speed: number, damage: number, life: number, details: Partial<Shot> = {}): Shot {
-  return { count: 1, spread: 0, gap: 0, pierce: 0, speed, damage, life, ...details }
-}
+import type { Accessory, ChargeAttack, TapAttack } from './content.ts'
+import { charm, instrument, note } from './gear-definitions.ts'
 
 export const songbookTaps: readonly TapAttack[] = [
   { ...instrument('bud-castanet', '花苞响板', 'drum', '#f0afa7', '一颗花苞飞过短距离后绽成六瓣。把花心送到敌群中心。'),
@@ -59,9 +47,6 @@ export const songbookCharges: readonly ChargeAttack[] = [
     shot: note(645, 5, 86, { pierce: 4 }), modifiers: { chargeLevels: 3, haste: -.12 }, cooldown: 36 },
 ]
 
-const charm = (id: string, name: string, color: string, notes: string, values: Partial<Accessory>): Accessory =>
-  ({ id, name, family: '饰品', color, notes, ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, ...values })
-
 export const songbookCharms: readonly Accessory[] = [
   charm('hollow-heel', '空心踵铃', '#eac493', '踩中敌人立即补两枚音弹，弹量上限减一。', { refrain: 'stomp-ammo', ammo: -1 }),
   charm('shell-purse', '贝壳弹匣', '#a1ddd6', '自带一层蓄力护盾，格挡成功时补满三枚音弹。', { refrain: 'guard-ammo', modifiers: { shield: 1 } }),
@@ -84,4 +69,7 @@ export const songbookGearIds = new Set([...songbookTaps, ...songbookCharges, ...
 export const refrainNames: Record<NonNullable<Accessory['refrain']>, string> = {
   'stomp-ammo': '踩踏补两弹', 'guard-ammo': '格挡补三弹', 'kill-ammo': '击败补弹',
   'full-charge-ammo': '满蓄补满弹药', 'first-hit': '满血目标增伤 2', finisher: '残敌增伤 50%', 'landing-reload': '落地补弹',
+  'duet-ammo': '点蓄交替补弹', 'stomp-heal': '每房首次带伤踩踏回复生命', 'high-note': '居高命中增伤 2',
+  'new-target': '换目标增伤 2', 'long-rest': '休止后整轮增伤 1', 'empty-reply': '空匣回弹后必暴击',
+  'frost-coat': '受伤冻结近敌', 'guard-counter': '格挡三声反击', 'bank-note': '点射可反弹 · 反弹后增伤 2',
 }

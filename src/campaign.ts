@@ -95,7 +95,7 @@ const migrationStages: ShowcaseStage[] = chapters.flatMap(({ sites, secret }): S
     { from: { [left]: [[shelter], [reward]], [right]: [[shelter], [secret?.id ?? reward]] } }, { room: boss }]
 })
 const migrationShowcase = [...tideApproachShowcase, ...migrationStages]
-const showcaseFor = (layout?: number) => layout === MIGRATION_LAYOUT ? migrationShowcase : layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
+const showcaseFor = (layout?: number) => layout !== undefined && layout >= MIGRATION_LAYOUT ? migrationShowcase : layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
   layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN

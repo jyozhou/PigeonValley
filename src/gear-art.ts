@@ -3,6 +3,14 @@ import type { Offer } from './save.ts'
 
 // Twelve-pixel silhouettes leave the surrounding card or drop marker free for affix labels.
 const glyphs = {
+  lens: ['..xxxxx','..xHAAdx','.xHhhAdx','.xHhhAdx','..xHAAx','...xxAdx','.....xAdx','......xAdx','.......xx'],
+  stamp: ['....xxxx','...xHAAAx','...xAAAdx','....xAdx','....xAdx','..xxHAdxx','.xHHAAAAAx','.xAAAAAAdx','.xdddddddx','..xxxxxxx'],
+  lantern: ['....xxxx','...xH..Hx','..xxHHHHxx','..xhdAAdhx','..xHAHHAAx','..xHAHAAdx','..xHAAAAhx','..xxhhhhxx','....xAdx','.....xx'],
+  patch: ['....xx','..xxHHxxx','.xHHAAHAAx','xHAAhAAHAdx','xAAHAhAAAdx','.xAHAHHAdx','..xAhAAdx','...xHAdx','....xxx'],
+  eye: ['....xxxx','..xxHAAHxx','.xHAhhhAAdx','xHAAhxxhAAdx','.xHAhxxhAdx','..xAAhhAdx','...xHAAHx','....xAdx','.....xx'],
+  braid: ['..xx..xx','.xHAxxAdx','..xHAAdx','...xAHx','..xHAAdx','..xAHAdx','...xAHx','..xHAdx','.xHAdx','..xxx'],
+  spring: ['....xxx','...xHAAdx','..xx..xAx','...xxHAx','..xHAAdx','..xx..xAx','...xxHAdx','..xHAAdx','...xxHxx','....xx'],
+  thimble: ['....xxxx','...xHAAdx','..xHAAAdx','..xAhAhAdx','.xHAAAAAdx','.xAhAhAAdx','.xHAAAAAdx','xHHHHHHHAdx','.xxxxxxxxx'],
   bell: [
     '.....xx',
     '....xHAx',
@@ -118,6 +126,9 @@ const shapes = {
   'wax-seal': 'clasp', 'coda-pin': 'rattle', 'perch-satchel': 'pouch', 'glass-anklet': 'anklet',
   'thistle-coat': 'rattle', 'warbler-jet': 'feather', 'hush-ribbon': 'sash', 'lead-lining': 'clasp',
   'amber-tithe': 'tollCord', 'needle-case': 'pouch',
+  'hocket-loop':'braid','perch-patch':'patch','loft-lens':'lens','branch-stamp':'stamp','late-lantern':'lantern',
+  'empty-bead':'anklet','rime-mantle':'sash','return-spring':'spring','silver-thimble':'thimble','ember-eye':'eye',
+  'melt-cuff':'anklet','wasp-veil':'patch','storm-braid':'braid','flight-purse':'pouch',
 } satisfies Record<string, Glyph>
 
 const byId: ReadonlyMap<string, Glyph> = new Map(Object.entries(shapes))
