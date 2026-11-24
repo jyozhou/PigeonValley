@@ -12,6 +12,7 @@ import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pe
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
 import { aimLob } from './arcing-notes.ts'
+import { rememberFlight, retraceStep, touchesString, traceHeading, type FlightTrace, type PinnedString, type StringNeedle } from './flight-strings.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67 }
@@ -94,6 +95,10 @@ interface Bullet extends Point {
   posted?: true
   passes?: number
   nestReady?: number
+  needle?: { at: number; spec: StringNeedle }
+  trace?: FlightTrace
+  firedFrom?: Point
+  brushed?: true
 }
 
 function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: readonly Rect[], field: Rect) {
@@ -216,6 +221,9 @@ export class Battle {
   private ammoProgress = 0
   readonly echoes: Partial<Record<'tap' | 'charge', Point>> = {}
   readonly accentCount = { tap: 0, charge: 0 }
+  readonly strings: Partial<Record<'tap'|'charge',PinnedString>> = {}
+  readonly flightTrail: Point[] = []
+  private brushReadyAt = 0
   private lastAttack?: 'tap' | 'charge'
   private lastAttackTick = 0
   private previousMark?: number
@@ -376,6 +384,8 @@ export class Battle {
     for (const slot of ['tap','charge'] as const) if (this.loadout[slot] !== loadout[slot]) {
       this.accentCount[slot] = 0
       delete this.echoes[slot]
+      delete this.strings[slot]
+      if (stats[slot].retrace || this.stats[slot].retrace) this.flightTrail.length = 0
     }
     if (this.loadout.accessory !== loadout.accessory) {
       this.criticalNotes = 0
@@ -406,6 +416,7 @@ export class Battle {
     this.previousPlayer.x = this.player.x
     this.previousPlayer.y = this.player.y
     const diving = this.move()
+    if (this.stats.tap.retrace || this.stats.charge.retrace) rememberFlight(this.flightTrail,this.reachableBodyCenter)
     this.updateEnemies()
     if (diving) this.stomp()
     while (this.volley.length && this.volley[0].tick <= this.tick) {
@@ -415,6 +426,7 @@ export class Battle {
     this.playerPose = this.animation.sample(this)
     if (!freeRoam) this.updateIceChime()
     this.updateBullets()
+    if (this.strings.tap || this.strings.charge) this.updateStrings()
     while (this.effects.length && this.effects[0].expires <= this.tick) this.effects.shift()
     if (this.result) return
     if (this.player.hp <= 0) {
@@ -441,6 +453,9 @@ export class Battle {
     this.bullets.length = 0
     this.volley.length = 0
     this.targets.length = 0
+    delete this.strings.tap
+    delete this.strings.charge
+    this.flightTrail.length = 0
   }
 
   private apply(command: Command) {
@@ -715,6 +730,14 @@ export class Battle {
     const origin = this.reachableBodyCenter
     this.show('fire', origin, { direction: angle, charged, color, form })
     if (strong) this.show('gear', origin, { color, level: 2, direction: angle })
+    if (weapon.retrace && this.flightTrail.length > 1) {
+      const path = this.flightTrail.slice(-weapon.retrace.samples).reverse()
+      this.flightTrail.length = 0
+      const returning = {count:1,spread:0,gap:0,speed:515,damage:Math.max(1,shot.damage*weapon.retrace.scale),pierce:2,life:130}
+      const ghost = this.spawnBullet(origin,traceHeading(path,origin,angle),returning,false,charged,color)
+      ghost.trace = {points:path,index:0,speed:returning.speed}
+      ghost.payload = payload
+    }
     if (charged && this.stats.charge.hush) this.hushIncoming(origin, angle, color)
     if (weapon.echoOrigin) {
       const prior = this.echoes[slot]
@@ -754,12 +777,18 @@ export class Battle {
   private hushIncoming(origin: Point, angle: number, color: string) {
     const hush = this.stats.charge.hush!
     const cone = Math.cos(hush.angle * Math.PI / 360)
-    const incoming = this.bullets.filter(bullet => bullet.hostile && distance(origin, bullet) <= hush.radius &&
+    const incoming = this.bullets.filter(bullet => bullet.hostile && bullet.expires > this.tick && distance(origin, bullet) <= hush.radius &&
       Math.cos(angleTo(origin, bullet) - angle) >= cone && this.clearPath(origin, bullet))
     incoming.sort((a,b) => distance(origin,a) - distance(origin,b))
     for (const bullet of incoming.slice(0,hush.count)) {
       bullet.expires = this.tick
       this.show('ricochet', bullet, { color, form:'chime', direction: angleTo(origin,bullet) })
+      if (hush.reflect) {
+        const speed = clamp(Math.hypot(bullet.vx,bullet.vy)*1.3,340,595)
+        const damage = Math.max(2,this.stats.charge.shot.damage)
+        const reply = this.spawnBullet(bullet,angle,{count:1,spread:0,gap:0,speed,damage,pierce:0,life:55},false,true,color)
+        reply.payload = {elements:this.stats.chargeElements,critical:false,form:'chime'}
+      }
     }
     if (incoming.length) this.sounds.push('guard')
   }
@@ -812,6 +841,8 @@ export class Battle {
       ricochet: hostile ? undefined : shot.ricochet,
       gravity: shot.gravity, phrase: shot.phrase && { kind: shot.phrase.kind, at: this.tick + shot.phrase.after },
       passes: shot.passes,
+      needle: !hostile && shot.tie ? {at:this.tick+shot.tie.after,spec:shot.tie} : undefined,
+      firedFrom: !hostile && this.stats.accessory.refrain === 'long-carry' ? {x:origin.x,y:origin.y} : undefined,
     }
     this.bullets.push(bullet)
     return bullet
@@ -1228,6 +1259,10 @@ export class Battle {
     const fragments: Bullet[] = []
     for (const bullet of this.bullets) {
       if (bullet.expires <= this.tick) continue
+      if (bullet.needle && this.tick >= bullet.needle.at) {
+        this.pinString(bullet,bullet)
+        continue
+      }
       if (bullet.phrase && bullet.phrase.at <= this.tick && this.changePhrase(bullet, fragments)) continue
       if (bullet.nestReady !== undefined) {
         if (!this.soundNest(bullet)) this.bullets[remaining++] = bullet
@@ -1236,6 +1271,13 @@ export class Battle {
       if (bullet.gravity) bullet.vy += bullet.gravity * DT
       turnNote(bullet, bullet.curve)
       let next = { x: bullet.x + bullet.vx * DT, y: bullet.y + bullet.vy * DT }
+      if (bullet.trace) {
+        const waypoint = retraceStep(bullet.trace,bullet,DT)
+        if (!waypoint) continue
+        bullet.vx = (waypoint.x-bullet.x)/DT
+        bullet.vy = (waypoint.y-bullet.y)/DT
+        next = waypoint
+      }
       if (bullet.orbit) {
         const angle = bullet.orbit.angle += .077
         next = orbitPosition(this.bodyCenter, angle)
@@ -1253,6 +1295,13 @@ export class Battle {
             this.playerPose = this.animation.sample(this)
           }
           continue
+        }
+        if (this.stats.accessory.refrain === 'brush-note' && !bullet.brushed && !player.invulnerable &&
+            this.tick >= this.brushReadyAt && this.ammo < this.maxAmmo &&
+            this.bodyHit({...bullet,radius:bullet.radius+9},next,pose) < blockedAt) {
+          bullet.brushed = true
+          this.brushReadyAt = this.tick + 62
+          this.restoreAmmo(1)
         }
       } else {
         const hits: { target: Target; at: number }[] = []
@@ -1324,6 +1373,10 @@ export class Battle {
         continue
       }
       if (blockedAt !== Infinity) {
+        if (bullet.needle) {
+          this.pinString(bullet,pointAt(bullet,next,Math.max(0,blockedAt-.002)))
+          continue
+        }
         if (blockedAt === wallAt && bullet.phrase?.kind === 'nest') {
           const edge = pointAt(bullet,next,Math.max(0,blockedAt-.002))
           bullet.x = edge.x
@@ -1352,6 +1405,38 @@ export class Battle {
     }
     this.bullets.length = remaining
     for (const child of fragments) this.bullets.push(child)
+  }
+
+  private pinString(bullet: Bullet, point: Point) {
+    const slot = bullet.charged ? 'charge' : 'tap'
+    const spec = bullet.needle!.spec
+    if (spec !== this.stats[slot].shot.tie) return
+    const last = this.strings[slot]
+    const span = last ? distance(last.end,point) : 0
+    const start = last && last.expires > this.tick && span >= 18 && span <= spec.span && this.clearPath(last.end,point)
+      ? last.end : undefined
+    this.strings[slot] = {start,end:{x:point.x,y:point.y},expires:this.tick+spec.duration,
+      damage:Math.max(1,bullet.damage*.85),touched:new Set(bullet.hitIds)}
+    this.show('gear',point,{color:bullet.color,level:1})
+  }
+
+  private updateStrings() {
+    for (const slot of ['tap','charge'] as const) {
+      const wire = this.strings[slot]
+      if (!wire) continue
+      if (this.tick >= wire.expires) { delete this.strings[slot]; continue }
+      if (!wire.start || this.room.kind === 'training') continue
+      for (const target of this.targets) {
+        if (target.hp <= 0 || wire.touched.has(target.id) ||
+            !touchesString(wire.start,wire.end,target.previous,target,target.data.radius+1.5)) continue
+        this.damageTarget(target,wire.damage,this.stats[slot].color,slot==='charge')
+        if (!wire.rewarded && this.stats.accessory.refrain === 'line-reload') {
+          this.restoreAmmo(2)
+          wire.rewarded = true
+        }
+        wire.touched.add(target.id)
+      }
+    }
   }
 
   private updateIceChime() {
@@ -1457,6 +1542,8 @@ export class Battle {
   }
 
   private hitWithNote(target: Target, bullet: Bullet) {
+    const interrupts = this.stats.accessory.refrain === 'warning-note' && (target.telegraph ||
+      target.move && this.tick < target.move.release || target.call && this.tick < target.call.release)
     if(target.call?.kind==='spring' && this.tick<target.call.release) {
       if(bullet.charged) {
         this.finishFieldCall(target)
@@ -1475,6 +1562,8 @@ export class Battle {
     }
     const modifiers = bullet.payload?.elements ?? []
     let damage = bullet.damage
+    if (this.stats.accessory.refrain === 'long-carry' && bullet.firedFrom && distance(bullet.firedFrom,target) >= 145) damage += 2
+    if (interrupts) damage += 2
     if(this.tick<(target.exposedUntil??0))damage*=1.4
     if(bullet.posted && target.move?.kind==='undertow' && this.tick<target.move.end && this.tick>=(target.exposedUntil??0))this.expose(target,51)
     if (this.stats.accessory.refrain === 'first-hit' && target.hp === target.data.hp) damage += 2

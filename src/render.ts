@@ -1092,6 +1092,21 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean, tick: 
     return
   }
   const color = bullet.payload?.critical ? gold : bullet.color
+  if (bullet.trace || bullet.needle) {
+    ctx.save()
+    ctx.translate(x,y)
+    ctx.rotate(Math.atan2(bullet.vy,bullet.vx))
+    if (bullet.trace) {
+      path(ctx,[-10,-1.5,-4,-5,2,-4,5,0,0,2,-6,2],bullet.color+'ce')
+      line(ctx,-7,1,4,-1,'#f8e7ed',1.3)
+    } else {
+      line(ctx,-7,0,5,0,bullet.color,2.4)
+      diamond(ctx,4,0,2.8,1.7,'#fff1d4')
+      line(ctx,-8,-2,-5,0,bullet.color,1.3)
+    }
+    ctx.restore()
+    return
+  }
   if (bullet.nestReady !== undefined) {
     const ready = tick >= bullet.nestReady
     path(ctx, [x-8,y, x-5,y+5, x+4,y+5, x+9,y-1, x+2,y+2, x-2,y+2], '#74634d',color)
@@ -1542,6 +1557,16 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     }
   }
   for (const slot of ['tap','charge'] as const) {
+    const thread = battle.strings[slot]
+    if (thread) {
+      const ink = battle.stats[slot].color
+      if (thread.start) {
+        line(ctx,thread.start.x,thread.start.y,thread.end.x,thread.end.y,ink+'a5',1.65)
+        diamond(ctx,thread.start.x,thread.start.y,2.7,3.8,ink)
+      }
+      diamond(ctx,thread.end.x,thread.end.y,3.6,5,ink)
+      line(ctx,thread.end.x-1,thread.end.y,thread.end.x+1,thread.end.y-2,'#fff1d6',1)
+    }
     const echo = battle.echoes[slot]
     if (!echo || !inside(echo,nearView)) continue
     const color = battle.stats[slot].color

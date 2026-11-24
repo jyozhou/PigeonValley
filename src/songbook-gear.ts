@@ -72,4 +72,6 @@ export const refrainNames: Record<NonNullable<Accessory['refrain']>, string> = {
   'duet-ammo': '点蓄交替补弹', 'stomp-heal': '每房首次带伤踩踏回复生命', 'high-note': '居高命中增伤 2',
   'new-target': '换目标增伤 2', 'long-rest': '休止后整轮增伤 1', 'empty-reply': '空匣回弹后必暴击',
   'frost-coat': '受伤冻结近敌', 'guard-counter': '格挡三声反击', 'bank-note': '点射可反弹 · 反弹后增伤 2',
+  'warning-note':'预警中命中增伤 2','long-carry':'越过 145 像素的音弹增伤 2',
+  'brush-note':'擦过敌弹补一枚弹药','line-reload':'每根弦第一次绊敌补两弹',
 }

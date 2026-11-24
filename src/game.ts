@@ -335,7 +335,7 @@ export class Game {
       const clockApproach = id === 'missing-hour' || id === 'orphan-minute'
       const landmarkLabel = hidden ? '可选首领' : tideApproach ? '可赴潮镜庭' : clockApproach ? '可寻黑刻' :
         room.kind === 'boss' ? '章节首领' : undefined
-      const chest = room.chestGear && gearById(room.chestGear.slot, room.chestGear.id)?.name
+      const chest = generated.chestGear && gearById(generated.chestGear.slot, generated.chestGear.id)?.name
       const chestBenefit = chest ? `宝箱含 ${chest}` : ''
       return { id, name: room.name, detail: hidden ? (tidal ? '可选首领 · 听潮鸮' : '可选首领 · 黑刻双影') :
           `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,

@@ -11,6 +11,7 @@ export const MIGRATION_LAYOUT = 12
 export const COUNTERPOINT_LAYOUT = 13
 export const FLYWAY_LAYOUT = 14
 export const FLOCK_LAYOUT = 15
+export const WAYFARER_LAYOUT = 16
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`

@@ -129,6 +129,8 @@ const shapes = {
   'hocket-loop':'braid','perch-patch':'patch','loft-lens':'lens','branch-stamp':'stamp','late-lantern':'lantern',
   'empty-bead':'anklet','rime-mantle':'sash','return-spring':'spring','silver-thimble':'thimble','ember-eye':'eye',
   'melt-cuff':'anklet','wasp-veil':'patch','storm-braid':'braid','flight-purse':'pouch',
+  'listening-loupe':'lens','mile-feather':'feather','swifts-whisker':'braid','needle-apron':'patch',
+  'hatchway-lock':'clasp','molt-tassel':'sash','estuary-pin':'thimble','smoke-paper':'stamp',
 } satisfies Record<string, Glyph>
 
 const byId: ReadonlyMap<string, Glyph> = new Map(Object.entries(shapes))

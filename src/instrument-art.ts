@@ -16,6 +16,45 @@ function model(playing: Playing, grip: Point, rows: string[], mouth?: Point) {
 // Both the hand and the equipment card draw the same native pixels. A is the
 // equipment's accent. Grip and mouthpiece are actual pixels on each instrument.
 const models = {
+  'tailor-spool': model('pluck',[5,6],[
+    '...gYYYYg','....gAAw','...gffffw','...wAAAAw','...wffffw','....wAAw','..gYYYYYYg','.....ww',
+  ]),
+  'awning-fife': model('blow',[5,4],[
+    '...........YY','.........YfAAw','.......YffAAAAg','.....YAAtAwAAAg','YggwwAAAtAAwAAw','.wwgAAtAAAgwwg','....wwAAgw','......gg',
+  ],[0,4]),
+  'feather-rebec': model('pluck',[5,5],[
+    '.........gYg','.........gw','........gAw','......ggAw','...wYAAAAw','..wAfffAg','.wAfwAAg','.wAAAfg','..wwwg',
+  ]),
+  'dunlin-rattle': model('shake',[3,1],[
+    '...gYYYg','..gg...gg','..w.....g','..Y.....Y','.gAgg..gAgg','gAffAg.AffAg','gAAAAg.AAAg','..gYg...gYg','...f.....f',
+  ]),
+  'lotus-frame': model('strike',[5,7],[
+    '....mttm','..mAAAAAAt','.tAfAAfAAAt','tAAAfgAAfAAt','.tAAgAAAAgw','..tAAAAAgw','...wwwwwg','.....gw','.....bg',
+  ]),
+  'notch-cithern': model('pluck',[5,5],[
+    '........ggY','......ggYgw','....gAfsww','..gYAfAsw','.gAAfAfAw','gAfsAAww','gAAAww','.www',
+  ]),
+  'yester-lyre': model('pluck',[5,7],[
+    '..lffl..Y','..lAAl..gY','...lAs.lAg','..slAslsAg','.sdAsslAAAg','.slAssAAfAg','..sAAAfAg','...sAAAg','....sgg',
+  ]),
+  'swallow-bellows': model('blow',[5,5],[
+    '.......mttm','.....ttffAAt','...gtmAwwAtt','..ggtAwwAAtt','YgwwAAwAAftt','.ggwAYAAftt','....tAAdtt','.....ttt',
+  ],[0,4]),
+  'glass-murex': model('blow',[6,4],[
+    '.........l...f','.......lfAflfA','.....lfAAAdAAs','...glAAfAldAfl','YggwAAflAflfls','.wwAAAflAdAls','....sAAAAlls','.....sssls',
+  ],[0,4]),
+  'canopy-tambour': model('strike',[5,7],[
+    '....gYYYg','..gYffAAAYg','.gAfAAAAAAg','gYAAAAfAAAYg','.gAAAAAAAg','..YgAAAgY','...wwgww','.....gw',
+  ]),
+  'quill-loom': model('blow',[5,5],[
+    '...........f','........f.mA','......f.A.mA','....f.A.A.mA','YgggAgAgAgAA','.wwAtAtAtAtA','....tAtAtAt','.....t.t.t',
+  ],[0,4]),
+  'harbor-bow': model('pluck',[6,6],[
+    '....lfffll','...lfA..lfAl','..lfAs...sAAl','.lfAss..ssAAl','.lAss.sssAAl','.sAs.ssAAAl','..sAAAAAl','...sAAs','....gw',
+  ]),
+  'copper-gondola': model('pluck',[6,5],[
+    '...........gY','g........gYYg','YA..ffffYAAw','gAggffYAfAw','.gAAfAAfAw','..gAAAAAw','...gwwww','.....ww',
+  ]),
   'egg-shaker': model('shake', [5,8], [
     '....YY', '...YfAAb', '..YAAgAAw', '.gAAggAAAw', '.gAAAggAAw', '..gAAAAAw', '...gYAYg', '....ggg', '.....ww', '.....bg',
   ]),

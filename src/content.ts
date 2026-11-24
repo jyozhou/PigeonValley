@@ -1,8 +1,10 @@
 import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
 import { songbookCharms, songbookCharges, songbookTaps } from './songbook-gear.ts'
 import { counterpointCharms, counterpointCharges, counterpointTaps } from './counterpoint-gear.ts'
+import { wayfarerCharms, wayfarerCharges, wayfarerTaps } from './wayfarer-gear.ts'
 import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationRegion } from './migration-chapters.ts'
 import type { Element } from './gear-effects.ts'
+import type { StringNeedle } from './flight-strings.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { affixes, defense, resolveModifiers, validAffixes, type GearSlot, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
@@ -28,6 +30,7 @@ export interface Shot {
   gravity?: number
   phrase?: { after: number; kind: 'return' | 'fork' | 'bloom' | 'seek' | 'nest' }
   passes?: number
+  tie?: StringNeedle
   splash?: { radius: number; scale: number }
 }
 
@@ -94,12 +97,13 @@ export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<Gear
 type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true; infusion?: Element }
 interface PlayedGear extends Gear {
   echoOrigin?: true
+  retrace?: { samples: number; scale: number }
   accent?: { every: number; count: number; spread: number; damageScale: number }
 }
 export interface TapAttack extends PlayedGear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
 export interface ChargeAttack extends PlayedGear {
   shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
-  hush?: { radius: number; angle: number; count: number }
+  hush?: { radius: number; angle: number; count: number; reflect?: true }
 }
 
 export function shotOutput(shot: Shot, level: number, notesPerTier = 0) {
@@ -114,7 +118,8 @@ export interface Accessory extends Gear {
   protectionScale: number
   trait?: 'near-note' | 'turn-chime'
   refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload' |
-    'duet-ammo' | 'stomp-heal' | 'high-note' | 'new-target' | 'long-rest' | 'empty-reply' | 'frost-coat' | 'guard-counter' | 'bank-note'
+    'duet-ammo' | 'stomp-heal' | 'high-note' | 'new-target' | 'long-rest' | 'empty-reply' | 'frost-coat' | 'guard-counter' | 'bank-note' |
+    'warning-note' | 'long-carry' | 'brush-note' | 'line-reload'
   duet?: { coat: 'tap' | 'charge'; element: Element; response: 'bonus' | 'rupture' }
   critical?: 'low-life' | 'jump' | 'stomp' | 'low-ammo' | 'full-ammo'
   extraPierce?: number
@@ -150,7 +155,7 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
-  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps,
+  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -172,7 +177,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
   ...expeditionCharges,
-  aftertone, ...songbookCharges, ...counterpointCharges,
+  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -204,7 +209,7 @@ export const accessories: readonly Accessory[] = [
     ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
   { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
     ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
-  ...expeditionCharms, ...songbookCharms, ...counterpointCharms,
+  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,
 ]
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
@@ -455,6 +460,8 @@ function validateShot(pattern: Shot, id: string) {
         !Number.isFinite(pattern.splash.scale) || pattern.splash.scale <= 0 || pattern.splash.scale > 1)) ||
       (pattern.phrase && (!Number.isInteger(pattern.phrase.after) || pattern.phrase.after < 1 || pattern.phrase.after >= (pattern.life ?? 165))) ||
       (pattern.passes !== undefined && (!Number.isInteger(pattern.passes) || pattern.passes < 1 || pattern.passes > 4)) ||
+      (pattern.tie && (!Number.isInteger(pattern.tie.after) || pattern.tie.after < 1 || pattern.tie.after >= (pattern.life ?? 165) ||
+        !Number.isFinite(pattern.tie.span) || pattern.tie.span < 18 || !Number.isInteger(pattern.tie.duration) || pattern.tie.duration < 1)) ||
       (pattern.gravity !== undefined && !Number.isFinite(pattern.gravity)) ||
       (pattern.life !== undefined && (!Number.isInteger(pattern.life) || pattern.life < 1 || pattern.life > 240))) {
     throw new Error('Invalid shot pattern in ' + id)
@@ -469,8 +476,10 @@ export function validateContent() {
       ids.add(id)
     }
   }
-  for (const { id, shot, cooldown, accent } of [...tapAttacks, ...chargeAttacks]) {
+  for (const { id, shot, cooldown, accent, retrace } of [...tapAttacks, ...chargeAttacks]) {
     validateShot(shot, id)
+    if (retrace && (!Number.isInteger(retrace.samples) || retrace.samples < 2 || retrace.samples > 32 ||
+        !Number.isFinite(retrace.scale) || retrace.scale <= 0)) throw new Error('Invalid flight trace in ' + id)
     if (!Number.isInteger(cooldown) || cooldown < 1) throw new Error('Invalid cooldown in ' + id)
     if (accent && (!Number.isInteger(accent.every) || accent.every < 2 || !Number.isInteger(accent.count) ||
         accent.count < 1 || accent.count > 24 || accent.spread < 0 || accent.spread > 360 || accent.damageScale <= 0)) {
@@ -478,6 +487,10 @@ export function validateContent() {
     }
   }
   for (const tap of tapAttacks) {
+    const paired = chargeById(tap.id)
+    if (paired && (paired.name !== tap.name || paired.voice !== tap.voice || paired.color !== tap.color)) {
+      throw new Error('A shared instrument ID must have the same name, voice and artwork: ' + tap.id)
+    }
     if (!Number.isInteger(tap.ammoCost) || tap.ammoCost < 1 || tap.ammoCost > 5) {
       throw new Error('Invalid ammo cost in ' + tap.id)
     }
