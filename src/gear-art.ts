@@ -1,4 +1,5 @@
 import { heldInstrumentArt, paintInstrument } from './instrument-art.ts'
+import { charmSilhouettes } from './charm-silhouettes.ts'
 import type { Offer } from './save.ts'
 
 // Twelve-pixel silhouettes leave the surrounding card or drop marker free for affix labels.
@@ -114,26 +115,16 @@ const glyphs = {
 } as const
 
 type Glyph = keyof typeof glyphs
-type Paint = 'x' | 'd' | 'A' | 'h' | 'H'
+type Paint = 'x' | 'd' | 'A' | 'h' | 'H' | 'b' | 'g' | 'G' | 'c' | 's'
 type Span = readonly [column: number, row: number, length: number, paint: Paint]
 
 const shapes = {
-  plain: 'clasp', 'wing-guard': 'clasp', 'spare-reed': 'pouch', 'quick-spool': 'rattle', tailwind: 'feather',
-  'near-note': 'clasp', 'turn-chime': 'bell', 'last-feather': 'feather', 'sky-knot': 'clasp', 'heel-bell': 'bell',
-  'empty-roost': 'clasp', 'full-roost': 'pouch', throughwind: 'feather',
+  plain: 'clasp', 'spare-reed': 'pouch', tailwind: 'feather', 'turn-chime': 'bell',
   'dawn-sash': 'sash', 'ground-star': 'anklet', 'toll-cord': 'tollCord',
-  'hollow-heel': 'anklet', 'shell-purse': 'pouch', 'gleaner-pin': 'feather', 'long-breath': 'sash',
-  'wax-seal': 'clasp', 'coda-pin': 'rattle', 'perch-satchel': 'pouch', 'glass-anklet': 'anklet',
-  'thistle-coat': 'rattle', 'warbler-jet': 'feather', 'hush-ribbon': 'sash', 'lead-lining': 'clasp',
-  'amber-tithe': 'tollCord', 'needle-case': 'pouch',
+  'thistle-coat': 'rattle',
   'hocket-loop':'braid','perch-patch':'patch','loft-lens':'lens','branch-stamp':'stamp','late-lantern':'lantern',
-  'empty-bead':'anklet','rime-mantle':'sash','return-spring':'spring','silver-thimble':'thimble','ember-eye':'eye',
-  'melt-cuff':'anklet','wasp-veil':'patch','storm-braid':'braid','flight-purse':'pouch',
-  'listening-loupe':'lens','mile-feather':'feather','swifts-whisker':'braid','needle-apron':'patch',
-  'hatchway-lock':'clasp','molt-tassel':'sash','estuary-pin':'thimble','smoke-paper':'stamp',
+  'return-spring':'spring','silver-thimble':'thimble','ember-eye':'eye',
 } satisfies Record<string, Glyph>
-
-const byId: ReadonlyMap<string, Glyph> = new Map(Object.entries(shapes))
 
 function compile(rows: readonly string[]) {
   const spans: Span[] = []
@@ -149,7 +140,10 @@ function compile(rows: readonly string[]) {
   return spans
 }
 
-const pixels = new Map(Object.entries(glyphs).map(([shape, rows]) => [shape, compile(rows)]))
+const pixels = new Map([
+  ...Object.entries(shapes).map(([id,glyph])=>[id,compile(glyphs[glyph])] as const),
+  ...Object.entries(charmSilhouettes).map(([id,rows])=>[id,compile(rows)] as const),
+])
 
 export function drawGearGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, slot: Offer['slot'], id: string, color: string, size: number) {
   if (slot !== 'accessory') {
@@ -160,13 +154,13 @@ export function drawGearGlyph(ctx: CanvasRenderingContext2D, x: number, y: numbe
     ctx.fillStyle = previous
     return
   }
-  const glyph = byId.get(id) ?? 'clasp'
-  const ink: Record<Paint, string> = { x: '#152234', d: '#64798b', A: color, h: '#a9bbb8', H: '#fff1d4' }
+  const ink: Record<Paint, string> = { x: '#29353b', d: '#64798b', A: color, h: '#a9bbb8', H: '#fff1d4',
+    b:'#967152',g:'#b58b57',G:'#f2cb82',c:'#75b9c7',s:'#806d81' }
   const step = size / 12
   const left = x - size / 2
   const top = y - size / 2
   const previous = ctx.fillStyle
-  for (const [column, row, length, paint] of pixels.get(glyph)!) {
+  for (const [column, row, length, paint] of pixels.get(id) ?? pixels.get('plain')!) {
     ctx.fillStyle = ink[paint]
     ctx.fillRect(left + column * step, top + row * step, length * step, step)
   }
