@@ -1162,7 +1162,7 @@ export class Game {
     this.shopOpenedAt = this.presentationNow ?? 0
     this.saleAt = -Infinity
     if ((run.layout ?? 0) >= MARKET_LAYOUT) {
-      this.shopWares = merchantWares(battle.room,run.seed,run.depth)
+      this.shopWares = merchantWares(battle.room,run.seed,run.depth,run.layout)
     } else {
       const offers = buildOffers({ ...run, seed: (run.seed ^ 0x23ab9ef1) >>> 0 }, battle.room, 1, world.offers)
       this.shopWares = offers.length ? [offers[run.seed % offers.length]] : []

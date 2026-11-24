@@ -1,6 +1,29 @@
 // Each line is a row of the miniature worn on the card and dropped into the room.
 const tile=(drawing:string)=>drawing.trim().split(/\s+/)
 export const charmSilhouettes={
+  'nodding-finch':tile(`
+    .......xxx
+    ......xHAHx
+    ..x..xHhAHgx
+    .xHx.xHAxx
+    .xHAxxHAx
+    ..xHhhAx
+    ...xAAx
+    ..xgxxgxxxx
+    .xGggggggGx
+    ..xxxxxxxx`),
+  'coda-pick':tile(`
+    .....xxxxx
+    ....xHgggGx
+    ....xgxxxgx
+    ..xxxg..xx
+    .xHAAHx
+    xHHAAAdx
+    xHHhAAdx
+    .xHhAAdx
+    ..xHAAdx
+    ...xAdx
+    ....xx`),
   'wing-guard':tile(`
     x.........x
     xHx.....xHx

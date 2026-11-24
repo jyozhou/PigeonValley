@@ -13,6 +13,7 @@ import { canVisitMarket,rehearsalSelection } from './rehearsal.ts'
 import { echoStudies } from '../src/echo-score.ts'
 import {recitalById,recitalRooms} from './recital-rooms.ts'
 import {bindEnsembles} from './ensemble-book.ts'
+import {bindBeatPreview} from './beat-preview.ts'
 
 const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
 const selection = rehearsalSelection(new URLSearchParams(location.search))
@@ -26,6 +27,7 @@ try {
 } catch { /* The shelf also works with session-only picks. */ }
 
 const node = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const beatPreview=bindBeatPreview(node<HTMLButtonElement>('hear-beat'),node('beat-lights'))
 const arena = node<HTMLSelectElement>('arena')
 const seed = node<HTMLInputElement>('seed')
 const search = node<HTMLInputElement>('search')
@@ -100,6 +102,7 @@ function paintDetail() {
   node('family').textContent = slotLabels[slot] + (card.family === '饰品' ? '' : ' · ' + card.family)
   node('gear-name').textContent = card.name
   node('description').textContent = card.detail
+  beatPreview(slot,loadout)
   const attributes = node('attributes')
   attributes.replaceChildren()
   for (const line of card.attributes) {

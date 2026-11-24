@@ -16,6 +16,30 @@ function model(playing: Playing, grip: Point, rows: string[], mouth?: Point) {
 // Both the hand and the equipment card draw the same native pixels. A is the
 // equipment's accent. Grip and mouthpiece are actual pixels on each instrument.
 const models = {
+  'rain-clappers': model('strike',[5,6],[
+    '.......Yw','..gY..YAAg','.gAfg.YAAg','.wAfg.YAAg','.wAAg.YAAg',
+    '..gAfgYAw','..wAgYgAw','...wgYYw','....gYg','.....ww',
+  ]),
+  'rest-ocarina': model('blow',[5,4],[
+    '........m..m','.......mAffAm','......mAAAAAAt','YggggtAAktAkAt',
+    '.wwgtAAfAAtAAt','....wAAAAAAAt','.....ttAAtAt','.......tAt','........t',
+  ],[0,3]),
+  'heel-bells': model('shake',[4,1],[
+    '..gYYYYYg','..gYgggYg','..g.g..g','..g.A..Ag','.gAAg.gAAg','gYfAAgYAfg',
+    '.gAAYgYAAAg','..gYg..gYYg','...f....fg',
+  ]),
+  'brass-offbeat': model('blow',[5,3],[
+    '.......gY...gY','......gAf..gAf','.....gAf..gAf','YggggAAgggAAw',
+    '.wwkAgAgAgAw','...wwgggggw','.....wAAAAw','......gggw',
+  ],[0,3]),
+  'conch-duple': model('blow',[6,4],[
+    '.........mt....m','........mAft..mA','......gmAAlt.mAt','....gYAttAAtgAt',
+    'YgggAAtAAAtAAt','.wwgAAAfAAtAt','....wAAtmAtt','.....ttt.At','.........t',
+  ],[0,4]),
+  'falling-pears': model('shake',[4,2],[
+    '.....Ygg','....gY..g','...gYgw..g','..gY..gw.A','..gA...gAff','..gA....AAw',
+    '.gAAw...gY','.gAAg.Y','..gY.gAAw','.....YAfg','......gY',
+  ]),
   'tailor-spool': model('pluck',[5,6],[
     '...gYYYYg','....gAAw','...gffffw','...wAAAAw','...wffffw','....wAAw','..gYYYYYYg','.....ww',
   ]),

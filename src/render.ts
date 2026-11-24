@@ -1701,6 +1701,14 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     ctx.globalAlpha = 1
     const slot = battle.isAiming ? 'charge' : 'tap'
     const accent = battle.stats[slot].accent
+    const beat=battle.beatLight
+    if(beat?.visible){
+      const x=bodyCenter.x+(Math.cos(battle.playerPose.facing)<0?-16:16),y=bodyCenter.y+9
+      const tip=x-3+6*beat.position
+      line(ctx,x-4,y,x+4,y,'#c5c5ba91')
+      line(ctx,tip,y,tip,y-4,beat.open?'#fff2be':beat.color)
+      diamond(ctx,tip-1,y+1,beat.answered?3.1:1.9,beat.open?2.7:1.5,beat.open?'#ffedb2':beat.color)
+    }
     if (accent && battle.accentCount[slot] === accent.every - 1) {
       sparkle(ctx, bodyCenter.x + (Math.cos(battle.playerPose.facing) < 0 ? -13 : 13), bodyCenter.y + 2, 3.5, battle.stats[slot].color)
     }

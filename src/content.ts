@@ -2,6 +2,8 @@ import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from
 import { songbookCharms, songbookCharges, songbookTaps } from './songbook-gear.ts'
 import { counterpointCharms, counterpointCharges, counterpointTaps } from './counterpoint-gear.ts'
 import { wayfarerCharms, wayfarerCharges, wayfarerTaps } from './wayfarer-gear.ts'
+import {tempoCharms,tempoCharges,tempoTaps} from './tempo-gear.ts'
+import type {TimedPhrase} from './playing-beat.ts'
 import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationRegion } from './migration-chapters.ts'
 import type { Element } from './gear-effects.ts'
 import type { StringNeedle } from './flight-strings.ts'
@@ -98,6 +100,7 @@ export const instrumentById = (id: string) => instruments.find(instrument => ins
 export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<GearSlot, readonly string[]>> }
 type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true; infusion?: Element }
 interface PlayedGear extends Gear {
+  rhythm?:TimedPhrase
   echoOrigin?: true
   retrace?: { samples: number; scale: number }
   accent?: { every: number; count: number; spread: number; damageScale: number }
@@ -121,7 +124,7 @@ export interface Accessory extends Gear {
   trait?: 'near-note' | 'turn-chime'
   refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload' |
     'duet-ammo' | 'stomp-heal' | 'high-note' | 'new-target' | 'long-rest' | 'empty-reply' | 'frost-coat' | 'guard-counter' | 'bank-note' |
-    'warning-note' | 'long-carry' | 'brush-note' | 'line-reload'
+    'warning-note' | 'long-carry' | 'brush-note' | 'line-reload' | 'beat-ammo' | 'beat-pierce'
   duet?: { coat: 'tap' | 'charge'; element: Element; response: 'bonus' | 'rupture' }
   critical?: 'low-life' | 'jump' | 'stomp' | 'low-ammo' | 'full-ammo'
   extraPierce?: number
@@ -157,7 +160,7 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
-  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,
+  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,...tempoTaps,
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -179,7 +182,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
   ...expeditionCharges,
-  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,
+  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,...tempoCharges,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -211,7 +214,7 @@ export const accessories: readonly Accessory[] = [
     ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
   { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
     ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
-  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,
+  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,...tempoCharms,
 ]
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
@@ -481,8 +484,14 @@ export function validateContent() {
       ids.add(id)
     }
   }
-  for (const { id, shot, cooldown, accent, retrace } of [...tapAttacks, ...chargeAttacks]) {
+  for (const { id, shot, cooldown, accent, retrace,rhythm } of [...tapAttacks, ...chargeAttacks]) {
     validateShot(shot, id)
+    if(rhythm){
+      if(!rhythm.gaps.length || rhythm.gaps.some(g=>!Number.isInteger(g)||g<cooldown) ||
+        !Number.isInteger(rhythm.leeway)||rhythm.leeway<1||rhythm.leeway>=Math.min(...rhythm.gaps) ||
+        !Number.isFinite(rhythm.gain)||rhythm.gain<=0)throw new Error('Invalid playing beat in '+id)
+      validateShot({...shot,...rhythm.reply},id)
+    }
     if (retrace && (!Number.isInteger(retrace.samples) || retrace.samples < 2 || retrace.samples > 32 ||
         !Number.isFinite(retrace.scale) || retrace.scale <= 0)) throw new Error('Invalid flight trace in ' + id)
     if (!Number.isInteger(cooldown) || cooldown < 1) throw new Error('Invalid cooldown in ' + id)

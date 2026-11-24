@@ -11,6 +11,7 @@ import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
+import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
 import { aimLob } from './arcing-notes.ts'
 import type {Danger,LastBlow} from './field-notes.ts'
@@ -227,6 +228,18 @@ export class Battle {
   private ammoProgress = 0
   readonly echoes: Partial<Record<'tap' | 'charge', Point>> = {}
   readonly accentCount = { tap: 0, charge: 0 }
+  private readonly beats:Partial<Record<'tap'|'charge',BeatNotice>>={}
+  private codaPrimed=false
+  private beatPhrase(slot:'tap'|'charge'){
+    const charm=this.stats.accessory.refrain
+    return this.stats[slot].rhythm ?? (slot==='tap' && (charm==='beat-ammo'||charm==='beat-pierce')?evenSteps:undefined)
+  }
+  get beatLight(){
+    const slot=this.isAiming && this.beats.charge?'charge':this.lastAttack
+    if(!slot)return
+    const phrase=this.beatPhrase(slot), mark=this.beats[slot]
+    if(phrase && mark)return {...beatWindow(phrase,mark,this.tick),color:this.stats[slot].color}
+  }
   readonly strings: Partial<Record<'tap'|'charge',PinnedString>> = {}
   readonly flightTrail: Point[] = []
   private brushReadyAt = 0
@@ -389,11 +402,14 @@ export class Battle {
     const stats = resolveLoadout(loadout)
     for (const slot of ['tap','charge'] as const) if (this.loadout[slot] !== loadout[slot]) {
       this.accentCount[slot] = 0
+      delete this.beats[slot]
       delete this.echoes[slot]
       delete this.strings[slot]
       if (stats[slot].retrace || this.stats[slot].retrace) this.flightTrail.length = 0
     }
     if (this.loadout.accessory !== loadout.accessory) {
+      this.codaPrimed=false
+      delete this.beats.tap
       this.criticalNotes = 0
       this.traitUntil = 0
       this.previousMark = undefined
@@ -726,16 +742,28 @@ export class Battle {
     const accent = weapon.accent
     if (accent) this.accentCount[slot] = (this.accentCount[slot] + 1) % accent.every
     const strong = accent && this.accentCount[slot] === 0
-    const pattern = strong ? { ...base, count: accent.count, spread: accent.spread } : base
+    const phrase=this.beatPhrase(slot)
+    const beat=phrase?playBeat(phrase,this.beats[slot],this.tick):undefined
+    if(beat)this.beats[slot]=beat
+    const answered=!!beat?.answered
+    if(answered && !charged){
+      if(this.stats.accessory.refrain==='beat-ammo')this.restoreAmmo(2)
+      if(this.stats.accessory.refrain==='beat-pierce')this.codaPrimed=true
+    }
+    const pattern = answered && phrase ? {...base,...phrase.reply} :
+      strong ? { ...base, count: accent.count, spread: accent.spread } : base
     const { count, damage } = shotOutput(pattern, level, this.stats.charge.notesPerTier)
     const shot = { ...pattern, count, damage: (damage + Number(rested)) * (strong ? accent.damageScale : 1) *
-      (critical ? this.stats.critPower : 1) }
+      (answered && phrase ? phrase.gain : 1) * (critical ? this.stats.critPower : 1),
+      pierce:pattern.pierce+(charged && this.codaPrimed?2:0) }
+    if(charged)this.codaPrimed=false
     const wind = family === '管乐'
     const form = wind ? 'pipe' : family === '击乐' ? 'chime' : 'pluck'
     const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical, form } as const
     const reply = !charged && this.tapLead?.voice === voice && this.tick - this.tapLead.tick <= tapReplyTicks
     if (!charged) this.tapLead = reply ? undefined : { voice, tick: this.tick }
-    this.sounds.push(shotCue(voice, strong ? Math.max(1,level) : level, reply))
+    this.sounds.push(shotCue(voice, strong || answered ? Math.max(1,level) : level, reply))
+    if(answered)this.show('gear',this.bodyCenter,{color,level:2})
     const origin = this.reachableBodyCenter
     this.show('fire', origin, { direction: angle, charged, color, form })
     if (strong) this.show('gear', origin, { color, level: 2, direction: angle })

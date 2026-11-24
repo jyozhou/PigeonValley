@@ -75,6 +75,9 @@
     .book-row button { padding:5px 10px }
     #ensemble-status:empty { display:none }
     #ensemble-status { display:block;color:var(--gold);margin-top:7px }
+    #hear-beat {padding:3px 9px;margin:5px 8px 7px 0;font-size:13px}
+    #beat-lights i {display:inline-block;width:7px;height:7px;border:1px solid #b7be9b;transform:rotate(45deg)}
+    #beat-lights i[data-sounding] {background:#f4d398;border-color:#ffe8ac}
     @media(max-width:730px) {
       main { width:min(96%,520px); padding:14px 0 28px }
       header { padding:0 6px 12px } header h1 { margin-top:15px }
@@ -99,7 +102,8 @@
         <div class="portrait"><canvas id="portrait" width="120" height="120" aria-hidden="true"></canvas></div>
         <div class="detail"><div id="family"></div><div class="title"><h2 id="gear-name"></h2>
           <button type="button" id="favorite">留选</button></div>
-          <p id="description"></p><div id="attributes"></div></div>
+          <p id="description"></p><button type="button" id="hear-beat" hidden>听一遍节拍</button><span id="beat-lights" hidden aria-hidden="true"></span>
+          <div id="attributes"></div></div>
         <div class="route"><div class="fields">
           <label>场地<select id="arena"></select></label>
           <label>地图种子<input id="seed" inputmode="numeric" type="text" maxlength="10" value="350"></label>
