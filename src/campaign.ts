@@ -88,7 +88,7 @@ const tideApproachShowcase: readonly ShowcaseStage[] = [
 ]
 
 const expandedIds = new Set(expeditionRooms.map(room => room.id))
-const showcaseFor = (layout?: number) => layout === TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
+const showcaseFor = (layout?: number) => layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
   layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN

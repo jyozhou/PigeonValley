@@ -114,6 +114,10 @@ const shapes = {
   'near-note': 'clasp', 'turn-chime': 'bell', 'last-feather': 'feather', 'sky-knot': 'clasp', 'heel-bell': 'bell',
   'empty-roost': 'clasp', 'full-roost': 'pouch', throughwind: 'feather',
   'dawn-sash': 'sash', 'ground-star': 'anklet', 'toll-cord': 'tollCord',
+  'hollow-heel': 'anklet', 'shell-purse': 'pouch', 'gleaner-pin': 'feather', 'long-breath': 'sash',
+  'wax-seal': 'clasp', 'coda-pin': 'rattle', 'perch-satchel': 'pouch', 'glass-anklet': 'anklet',
+  'thistle-coat': 'rattle', 'warbler-jet': 'feather', 'hush-ribbon': 'sash', 'lead-lining': 'clasp',
+  'amber-tithe': 'tollCord', 'needle-case': 'pouch',
 } satisfies Record<string, Glyph>
 
 const byId: ReadonlyMap<string, Glyph> = new Map(Object.entries(shapes))

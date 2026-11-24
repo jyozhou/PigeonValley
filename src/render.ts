@@ -1677,7 +1677,28 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
     ctx.beginPath()
     ctx.rect(px + 1, y + 26, 34, 22)
     ctx.clip()
-    if (pattern.ricochet) {
+    if (pattern.phrase || pattern.falling) {
+      const cy = y + 37, elbow = px + 18
+      line(ctx, origin, cy, elbow, cy, gear.color + '90')
+      if (pattern.phrase === 'bloom' || pattern.phrase === 'fork') {
+        const angles = pattern.phrase === 'bloom' ? [0, 1, 2, 3, 4, 5].map(i => i * Math.PI / 3) : [-.48, .48]
+        for (const angle of angles) {
+          const end = { x: elbow + 10 * Math.cos(angle), y: cy + 9 * Math.sin(angle) }
+          line(ctx, elbow, cy, end.x, end.y, gear.color)
+          diamond(ctx, end.x, end.y, 1.4, 1.4, gear.color)
+        }
+      } else {
+        ctx.beginPath()
+        ctx.moveTo(elbow, cy)
+        const endX = pattern.phrase === 'return' ? origin + 3 : px + 33
+        const endY = cy + (pattern.phrase === 'seek' ? -7 : 7)
+        ctx.quadraticCurveTo(px + 33, cy - 1, endX, endY)
+        ctx.strokeStyle = gear.color
+        ctx.lineWidth = 1.3
+        ctx.stroke()
+        diamond(ctx, endX, endY, 1.7, 2, gear.color)
+      }
+    } else if (pattern.ricochet) {
       const mirrorX = px + 29
       line(ctx, mirrorX + 1, y + 29, mirrorX + 1, y + 46, '#769aa8')
       line(ctx, origin, y + 42, mirrorX, y + 37, gear.color)

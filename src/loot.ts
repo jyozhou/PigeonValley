@@ -1,10 +1,11 @@
 import { expeditionGearIds } from './armory-additions.ts'
+import { refrainNames, songbookGearIds } from './songbook-gear.ts'
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { feel, TICK_MS } from './config.ts'
 import { accessories, chargeAttacks, chargeById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
 import { affixById, affixes, elementArt } from './gear-effects.ts'
 import { randomSource } from './math.ts'
-import { EXPEDITION_LAYOUT } from './room-cards.ts'
+import { EXPEDITION_LAYOUT, SONGBOOK_LAYOUT } from './room-cards.ts'
 import { equipment, gearSlots, type Offer, type Run } from './save.ts'
 
 export const slotLabels = { tap: '点射', charge: '蓄射', accessory: '饰品', pair: '整套乐器' }
@@ -49,6 +50,7 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   } else if (guard) attributes.push(defense, times)
   const headings = shot && shotHeadings(0, shot)
   const pattern = shot && headings ? { headings, sequential: shot.gap > 0, radial: shot.spread === 360,
+    phrase: shot.phrase?.kind, falling: !!shot.gravity,
     curve: shot.curve ?? 0, curves: shot.mirrorCurve ? headings.map((_, index) => shotCurve(shot, index)) : undefined,
     splash: !!shot.splash, ricochet: !!shot.ricochet, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
   const labels = slot === 'pair' ? [] : (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
@@ -70,6 +72,12 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
   const critical = { 'low-life': '残血必暴击', jump: '起跳必暴击', stomp: '踩踏后必暴击', 'low-ammo': '少弹必暴击', 'full-ammo': '满弹必暴击' }
   const effects = [
     stats.accessory.critical && critical[stats.accessory.critical],
+    stats.accessory.refrain && refrainNames[stats.accessory.refrain],
+    ...([['点射', stats.tap.shot], ['蓄射', stats.charge.shot]] as const).flatMap(([slot, shot]) => {
+      const words = { return: '折返', fork: '分叉', bloom: '绽放', seek: '转向追敌' }
+      return [shot.phrase && slot + words[shot.phrase.kind], shot.gravity && slot + '抛射']
+    }),
+    stats.tap.shot.ricochet && '点射反弹 1 次',
     stats.accessory.trait === 'near-note' && '近敌点射增伤', stats.accessory.trait === 'turn-chime' && '转向后蓄射贯穿',
     stats.charge.mode === 'ring' && '蓄射环射', stats.charge.mode === 'orbit' && '蓄射环绕',
     stats.charge.notesPerTier && `满蓄最多 ${shotOutput(stats.charge.shot, stats.chargeTimes.length, stats.charge.notesPerTier).count} 枚音弹`,
@@ -116,7 +124,8 @@ export function buildOffers(run: Run, room: Room, bonus: number, previous: reado
 
   const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
   const allowed = (gear: { id: string; chestOnly?: true }) => !gear.chestOnly &&
-    ((run.layout ?? 0) >= EXPEDITION_LAYOUT || !expeditionGearIds.has(gear.id))
+    ((run.layout ?? 0) >= EXPEDITION_LAYOUT || !expeditionGearIds.has(gear.id)) &&
+    ((run.layout ?? 0) >= SONGBOOK_LAYOUT || !songbookGearIds.has(gear.id))
   const common = gearSlots.flatMap(slot => catalog[slot].filter(item => (run.depth >= 2 || item.id !== run.loadout[slot]) &&
     allowed(item) && (slot === 'accessory' ? item.id !== 'plain' : room.rewardIds.includes(item.id)))
     .map(item => ({ slot, id: item.id })))

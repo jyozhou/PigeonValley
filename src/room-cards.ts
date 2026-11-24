@@ -4,6 +4,7 @@ export const CARD_LAYOUT = 7
 export const EXPEDITION_LAYOUT = 8
 export const TIDE_LAYOUT = 9
 export const TIDE_APPROACH_LAYOUT = 10
+export const SONGBOOK_LAYOUT = 11
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key'

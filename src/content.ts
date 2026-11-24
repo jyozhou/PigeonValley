@@ -1,4 +1,6 @@
 import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
+import { songbookCharms, songbookCharges, songbookTaps } from './songbook-gear.ts'
+import type { Element } from './gear-effects.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { affixes, defense, resolveModifiers, validAffixes, type GearSlot, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
@@ -21,6 +23,8 @@ export interface Shot {
   curve?: number
   mirrorCurve?: true
   ricochet?: true
+  gravity?: number
+  phrase?: { after: number; kind: 'return' | 'fork' | 'bloom' | 'seek' }
   splash?: { radius: number; scale: number }
 }
 
@@ -84,7 +88,7 @@ export const STARTER = instruments[0]
 export const instrumentById = (id: string) => instruments.find(instrument => instrument.id === id)
 
 export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<GearSlot, readonly string[]>> }
-type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true }
+type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true; infusion?: Element }
 export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
 export interface ChargeAttack extends Gear {
   shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
@@ -101,6 +105,7 @@ export interface Accessory extends Gear {
   flightScale: number
   protectionScale: number
   trait?: 'near-note' | 'turn-chime'
+  refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload'
   critical?: 'low-life' | 'jump' | 'stomp' | 'low-ammo' | 'full-ammo'
   extraPierce?: number
 }
@@ -135,7 +140,7 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
-  ...expeditionTaps, mirroredTap,
+  ...expeditionTaps, mirroredTap, ...songbookTaps,
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -157,7 +162,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
   ...expeditionCharges,
-  aftertone,
+  aftertone, ...songbookCharges,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -189,7 +194,7 @@ export const accessories: readonly Accessory[] = [
     ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
   { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
     ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
-  ...expeditionCharms,
+  ...expeditionCharms, ...songbookCharms,
 ]
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
@@ -208,6 +213,8 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
   const quick = resolveModifiers('tap', tap.modifiers, loadout.affixes?.tap)
   const held = resolveModifiers('charge', charge.modifiers, loadout.affixes?.charge)
   const charm = resolveModifiers('accessory', accessory.modifiers, loadout.affixes?.accessory)
+  if (tap.infusion) quick.effects.push({ element: tap.infusion, kind: 'inflict', value: 1 })
+  if (charge.infusion) held.effects.push({ element: charge.infusion, kind: 'inflict', value: 1 })
   const sum = (field: keyof GearStats) => (quick.stats[field] ?? 0) + (held.stats[field] ?? 0) + (charm.stats[field] ?? 0)
   const scaleShot = (base: Shot, stats: GearStats): Shot => {
     const speed = 1 + (stats.speed ?? 0)
@@ -426,6 +433,8 @@ function validateShot(pattern: Shot, id: string) {
       (pattern.mirrorCurve && (!(pattern.curve && pattern.curve > 0) || pattern.count !== 2 || pattern.spread <= 0 || pattern.spread >= 180)) ||
       (pattern.splash !== undefined && (!Number.isFinite(pattern.splash.radius) || pattern.splash.radius <= 0 ||
         !Number.isFinite(pattern.splash.scale) || pattern.splash.scale <= 0 || pattern.splash.scale > 1)) ||
+      (pattern.phrase && (!Number.isInteger(pattern.phrase.after) || pattern.phrase.after < 1 || pattern.phrase.after >= (pattern.life ?? 165))) ||
+      (pattern.gravity !== undefined && !Number.isFinite(pattern.gravity)) ||
       (pattern.life !== undefined && (!Number.isInteger(pattern.life) || pattern.life < 1 || pattern.life > 240))) {
     throw new Error('Invalid shot pattern in ' + id)
   }

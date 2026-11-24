@@ -76,6 +76,8 @@ interface Bullet extends Point {
   curve?: number
   ricochet?: true
   splash?: Shot['splash']
+  gravity?: number
+  phrase?: { at: number; kind: NonNullable<Shot['phrase']>['kind'] }
   payload?: Payload
   orbit?: { angle: number; speed: number; life: number }
 }
@@ -529,7 +531,10 @@ export class Battle {
     if (hitY) player.vy = 0
     const landed = falling && hitY && !this.grounded
     this.grounded = falling && hitY
-    if (landed) this.show('land', { x: player.x, y: player.y + player.radius })
+    if (landed) {
+      this.show('land', { x: player.x, y: player.y + player.radius })
+      if (this.stats.accessory.refrain === 'landing-reload') this.restoreAmmo(1)
+    }
     return diving && player.y > this.previousPlayer.y
   }
 
@@ -571,6 +576,7 @@ export class Battle {
     this.stompUntil = this.tick + this.stats.stompProtectionTicks
     player.invulnerable = Math.max(player.invulnerable, this.stats.stompProtectionTicks)
     if (this.stats.accessory.critical === 'stomp') this.criticalNotes = 3
+    if (this.stats.accessory.refrain === 'stomp-ammo') this.restoreAmmo(2)
     this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
     const sole = { x: impact.x + footX, y: impact.y + diveSole.y }
     if (this.stats.stompBurst) this.burst(sole, 61, this.stats.stompBurst, '#ffe39d', first)
@@ -587,6 +593,7 @@ export class Battle {
     this.show('hit', target, { color, charged, critical, hostile: true, subject: target.id, amount: Math.round((previousHp - target.hp) * 100) / 100 })
     if (target.hp !== 0) return
     this.show('death', target, { color, hostile: true })
+    if (previousHp > 0 && this.stats.accessory.refrain === 'kill-ammo') this.restoreAmmo(1)
     target.telegraph = undefined
     target.firePlan = undefined
   }
@@ -597,6 +604,13 @@ export class Battle {
       (rule === 'low-ammo' && ammo <= 2) || (rule === 'full-ammo' && ammo === this.maxAmmo)
   }
 
+  private restoreAmmo(count: number) {
+    if (this.ammo >= this.maxAmmo) return
+    this.ammo = Math.min(this.maxAmmo, this.ammo + count)
+    if (this.ammo === this.maxAmmo) this.ammoProgress = 0
+    this.show('gear', this.bodyCenter, { color: this.stats.accessory.color, level: 1 })
+  }
+
   private fire(angle: number, level: number, boosted = false, ammoBefore = this.ammo) {
     const charged = level > 0
     const { shot: base, cooldown, family, color, voice } = charged ? this.stats.charge : this.stats.tap
@@ -605,6 +619,7 @@ export class Battle {
       this.chargeReadyAt = this.readyAt
       this.chargeCooldownTicks = cooldown
       this.tapLead = undefined
+      if (level === this.maxCharge && this.stats.accessory.refrain === 'full-charge-ammo') this.restoreAmmo(this.maxAmmo)
     }
     this.player.face = angle
     const mode = charged ? this.stats.charge.mode : undefined
@@ -696,6 +711,7 @@ export class Battle {
       color, hostile, charged, radius: hostile ? 4 : charged ? 4 : 3, damage: shot.damage,
       pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve, splash: shot.splash,
       ricochet: hostile ? undefined : shot.ricochet,
+      gravity: shot.gravity, phrase: shot.phrase && { kind: shot.phrase.kind, at: this.tick + shot.phrase.after },
     }
     this.bullets.push(bullet)
     return bullet
@@ -881,12 +897,50 @@ export class Battle {
     return closest
   }
 
+  private changePhrase(bullet: Bullet, fragments: Bullet[]) {
+    const kind = bullet.phrase!.kind
+    bullet.phrase = undefined
+    const heading = Math.atan2(bullet.vy, bullet.vx)
+    const speed = Math.hypot(bullet.vx, bullet.vy)
+    if (kind === 'fork' || kind === 'bloom') {
+      const branches = kind === 'fork' ? [-.38, .38] : [0, 1, 2, 3, 4, 5].map(i => i * Math.PI / 3)
+      for (const offset of branches) {
+        const aim = direction(heading + offset)
+        fragments.push({ ...bullet, vx: aim.x * speed, vy: aim.y * speed, curve: undefined, hitIds: [...bullet.hitIds] })
+      }
+    } else {
+      let target: Point | undefined
+      if (kind === 'return') {
+        target = this.bodyCenter
+        bullet.hitIds = []
+      } else {
+        let nearest = 380
+        for (const enemy of this.targets) {
+          const range = distance(bullet, enemy)
+          if (enemy.hp > 0 && range < nearest && this.clearPath(bullet, enemy)) {
+            target = enemy
+            nearest = range
+          }
+        }
+      }
+      const aim = direction(target ? angleTo(bullet, target) : heading)
+      const nextSpeed = kind === 'seek' ? Math.max(395, speed) : speed
+      bullet.vx = aim.x * nextSpeed
+      bullet.vy = aim.y * nextSpeed
+    }
+    this.show('gear', bullet, { color: bullet.color, direction: heading })
+    return kind === 'fork' || kind === 'bloom'
+  }
+
   private updateBullets() {
     const player = this.player
     const pose = this.playerPose
     let remaining = 0
+    const fragments: Bullet[] = []
     for (const bullet of this.bullets) {
       if (bullet.expires <= this.tick) continue
+      if (bullet.phrase && bullet.phrase.at <= this.tick && this.changePhrase(bullet, fragments)) continue
+      if (bullet.gravity) bullet.vy += bullet.gravity * DT
       turnNote(bullet, bullet.curve)
       let next = { x: bullet.x + bullet.vx * DT, y: bullet.y + bullet.vy * DT }
       if (bullet.orbit) {
@@ -943,6 +997,7 @@ export class Battle {
       this.bullets[remaining++] = bullet
     }
     this.bullets.length = remaining
+    for (const child of fragments) this.bullets.push(child)
   }
 
   private bodyHit(bullet: Bullet, next: Point, pose: BirdPose) {
@@ -971,6 +1026,7 @@ export class Battle {
       player.invulnerable = this.stats.defenseTicks
       this.show('guard', this.bodyCenter, { color: '#d5a4ff' })
       this.sounds.push('guard')
+      if (this.stats.accessory.refrain === 'guard-ammo') this.restoreAmmo(3)
       return
     }
     if (this.shieldActive) {
@@ -979,6 +1035,7 @@ export class Battle {
       player.invulnerable = this.stats.defenseTicks
       this.show('guard', this.bodyCenter, { color: '#a9e6e8' })
       this.sounds.push('guard')
+      if (this.stats.accessory.refrain === 'guard-ammo') this.restoreAmmo(3)
       return
     }
     player.hp = Math.max(0, player.hp - bullet.damage)
@@ -1010,6 +1067,8 @@ export class Battle {
   private hitWithNote(target: Target, bullet: Bullet) {
     const modifiers = bullet.payload?.elements ?? []
     let damage = bullet.damage
+    if (this.stats.accessory.refrain === 'first-hit' && target.hp === target.data.hp) damage += 2
+    if (this.stats.accessory.refrain === 'finisher' && target.hp <= target.data.hp * .3) damage *= 1.5
     for (const effect of modifiers) {
       if (effect.kind === 'bonus' && this.affected(target, effect.element)) damage *= 1 + effect.value
     }

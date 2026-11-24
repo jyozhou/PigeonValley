@@ -86,6 +86,66 @@ const models = {
     '.sAflsssAAls', 'sAfls..sAAAs', '.sls..sAAls', '.....sAAls', '....sAAls',
     '.....ssl', '.......Y',
   ]),
+  'bud-castanet': model('strike', [4,7], [
+    '....f..Y', '..dAffAfY', '.dAAdgAAY', '.dAAg.AAY', '..dAAgAY', '...dAgY', '....wgg', '....wg', '.....Y',
+  ]),
+  'scissor-reed': model('blow', [4,4], [
+    '..........mAf', '........mAAm', '......tmmf', '....tmAg', 'YAtYAg', '.gmt.AAg', '.......tAAm', '.........tmAf',
+  ], [0,4]),
+  'rain-beads': model('shake', [4,1], [
+    '...gYgg', '..gYg.gYg', '..s..s..s', '.mAm.s..s', '.tAt.f..s', '..m.lAl.s', '....sAs.f', '.....s.lAl', '.......sAs', '........s',
+  ]),
+  'wax-finch': model('blow', [4,4], [
+    '.......gg....f', '.....YfAAg..gY', '....gAAkAAgYg', 'YggYAAffAAAg', '.wwgAAAAAAg', '....gAAAg', '.....ggw',
+  ], [0,3]),
+  'frost-quill': model('pluck', [3,7], [
+    '..........lf', '........lfAl', '......lffAl', '....lffAAls', '...lffAAl', '..sfAAls', '..sAAl', '.gsAl', 'gYs', 'gw',
+  ]),
+  'amber-pipe': model('blow', [4,3], [
+    '......gg..f', '....gYAAYYg', '...gAkAkkAAg', 'YYgAAfAkkAfYg', '.gwgAkkAAAg', '....gggggg', '.......bg',
+  ], [0,3]),
+  'bank-pick': model('pluck', [3,6], [
+    '......fl', '....lfAl', '..lffAAs', '.sffAlAs', 'sAAlAAls', 'sAlAAls', '.sAAls', '..sAs', '...s',
+  ]),
+  'ember-gourd': model('blow', [5,5], [
+    '........g', '.......YYg', '......gAAg', '..wg.gAAAg', 'YgggYgAAg', '..wbgAfAAg', '....gAAAAYg', '....gAAAAAg', '.....gAAAg', '......ggg',
+  ], [0,4]),
+  'storm-fork': model('strike', [3,8], [
+    '...f....f', '..lA...lA', '..lA...sA', '..sA...sA', '..sAl.sAs', '...sAAAAs', '....sAls', '....sg', '...gY', '...wg',
+  ]),
+  'night-tambour': model('strike', [2,5], [
+    '...lfffl', '.sllAAAlls', 'lfAAAAAAAfl', 'sfAAlAlAAfs', 'sAAAfffAAAs', '.sAlAAAlAs', '..gYgggYg', '...gl.lg', '....Y.Y',
+  ]),
+  'swallow-call': model('blow', [5,3], [
+    '..........mm..f', '.......mAfm.mAf', '....mAAffm.mAf', 'YfgAAAmtAAAm', '..wgtmmmAAm', '......tmm..mm', '............mf',
+  ], [0,3]),
+  'lantern-pod': model('shake', [5,1], [
+    '....ggg', '...gY.g', '....gYg', '...gAAAg', '..gAfAfAg', '..gAfAfAg', '...gAAAg', '....gYg', '....wgw', '...Y.g.Y',
+  ]),
+  'kite-spool': model('pluck', [5,6], [
+    '.......f', '.....lfAf', '...lfAAAl', '...sAAlAAs', '....lAfAls', '.gYg.sAls', 'gAAAggsl', '.gAg..l', '..g..l', '....Y',
+  ]),
+  'well-drum': model('strike', [3,5], [
+    '...sffffs', '.sffAAlAfs', 'sAAlsllAAAs', 'sAsAAAlAsAs', 'sAgAAAlAgAs', '.sAgAAgAAs', '..sAggAAs', '....ggg',
+  ]),
+  'snow-pipes': model('blow', [4,3], [
+    '..ff.ff.ff.ff', '..lA.lA.lA.lA', 'YgAAgAAgAAgAAg', '..AAsAAsAAsAA', '..sA.sA.sA.sA', '...s.sA.sA.sA', '......s.sA.sA', '.........s.sA', '............s',
+  ], [0,2]),
+  'rook-censer': model('blow', [5,4], [
+    '.......gdg', '....gwgAAYg', '...gAAddAAg', 'YggAfdAAdAAg', '.wwgAAAdAAAg', '....ggAAAYg', '.....gAAAgg', '.......gw',
+  ], [0,3]),
+  'kiln-plate': model('strike', [6,1], [
+    '.....gYg', '.....g.g', '...YffffY', '.gYAAAAdAAg', 'gAAAAAdAAAYg', '.gAAdAAAdAg', '..gAAAdAAg', '....gAAg', '.....gg',
+  ]),
+  'aurora-zither': model('pluck', [4,6], [
+    '..........lfl', '.......lfAffs', '....lfAAlAfls', '..lfAAlAflsAs', '.sAAlAflsAlss', 'sAlAflsAlsss', 'slAflsAlss', 'sslsAlss', '.sssss',
+  ]),
+  'lark-mirror': model('pluck', [5,6], [
+    '....lfff', '...lfAAAl', '..lAflAfls', '..sAfAlAfs', '..sAlAlAAs', '...sAllAs', '....sAAs', '....gYg', '.....w',
+  ]),
+  'low-tide-conch': model('blow', [5,4], [
+    '......lfffl', '....lfAAlAfl', '...lAlsfflAAs', 'YggAAslAAlsAs', '.wwgAAlffAlAs', '....lAAsAlAs', '.....sAAAls', '......ssss',
+  ], [0,3]),
 }
 
 const equipment = new Map([...tapAttacks, ...chargeAttacks].map(item => [item.id, item]))
