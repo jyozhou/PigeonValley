@@ -16,6 +16,37 @@ function model(playing: Playing, grip: Point, rows: string[], mouth?: Point) {
 // Both the hand and the equipment card draw the same native pixels. A is the
 // equipment's accent. Grip and mouthpiece are actual pixels on each instrument.
 const models = {
+  'lintel-bell':model('shake',[5,2],[
+    '...wwwwwww','..gYggggYg','..w..g..gw','.....g...w','....gYg..w','...gAfAg','.ggAAfAAg',
+    '.YAfAAfAY','gYYYYYYYYg','.....g','....gfg',
+  ]),
+  'bottle-reed':model('blow',[6,4],[
+    '..........Yg','.........gAg','.......gmfAt','YggggggAAfg','.wwwwwtAAAm','.....tAfAAAt','.....tAAmtAt',
+    '.....tttmmAt','.......tttt',
+  ],[0,3]),
+  'mortar-gong':model('strike',[5,5],[
+    '.........gY','........gAg','.......gYg','..gYYg.gw','gYfAAAYwgg','wffAAAAAAYw','.wAAfgAAAgw',
+    '..ggAAAAgw','...gggggw','....wwww',
+  ]),
+  'paper-glider':model('pluck',[5,5],[
+    '.............f','...........ffl','........fffAAl','....gYffAAAAAl','..gfAAfAYAAll','gffAAfAAAll',
+    '.wAAAAfls','...wAAfl','....wAls','.....ws',
+  ]),
+  'tilt-baton':model('blow',[5,3],[
+    '..........sf','........sff','.......sAlg','YggggAAlsg','.wwgAAksg','...wgksg','....gg','.....g',
+  ],[0,3]),
+  'home-viol':model('pluck',[5,6],[
+    '........dYg','........Yw','.......gfw','.....wwgw','...gAAgfw','...wffAg','..gAfAAg',
+    '.gAfffAw','gAAdAAAAg','gAfffAAg','.ggAAgw','...ggw',
+  ]),
+  'outpost-chime':model('strike',[5,4],[
+    '.....sfs','....sAAAs','..slfffAAls','slAAsssAAAls','.sllAAAls','....sgsg','...gYYAYg',
+    '..gAfffAAg','.gYYAAAYYYg','....gYg','.....f',
+  ]),
+  'cattail-shaker':model('shake',[4,6],[
+    '.......gg','.....gAfAg','.....gAAYg','....gAAgg','....gAAg','...gAAYg','...gYgg',
+    '..tAt','..tw','..wg','...g',
+  ]),
   'rain-clappers': model('strike',[5,6],[
     '.......Yw','..gY..YAAg','.gAfg.YAAg','.wAfg.YAAg','.wAAg.YAAg',
     '..gAfgYAw','..wAgYgAw','...wgYYw','....gYg','.....ww',

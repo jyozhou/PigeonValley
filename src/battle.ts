@@ -14,6 +14,7 @@ import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-inst
 import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
 import { coalsUnderfoot } from './rookery-calls.ts'
+import {bellAnswers,caughtByBell,emptyClasp,hangBell,ribbonConduct,turnInFlight,type BellSpec,type Conduct,type HangingBell} from './answering-bells.ts'
 import { aimLob } from './arcing-notes.ts'
 import type {Danger,LastBlow} from './field-notes.ts'
 import { rememberFlight, retraceStep, touchesString, traceHeading, type FlightTrace, type PinnedString, type StringNeedle } from './flight-strings.ts'
@@ -106,6 +107,7 @@ interface Bullet extends Point {
   trace?: FlightTrace
   firedFrom?: Point
   brushed?: true
+  conducted?:true
 }
 
 function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: readonly Rect[], field: Rect) {
@@ -242,6 +244,7 @@ export class Battle {
     if(phrase && mark)return {...beatWindow(phrase,mark,this.tick),color:this.stats[slot].color}
   }
   readonly strings: Partial<Record<'tap'|'charge',PinnedString>> = {}
+  bells:(HangingBell & {payload:Payload})[]=[]
   readonly flightTrail: Point[] = []
   private brushReadyAt = 0
   private lastAttack?: 'tap' | 'charge'
@@ -406,9 +409,11 @@ export class Battle {
       delete this.beats[slot]
       delete this.echoes[slot]
       delete this.strings[slot]
+      this.bells=this.bells.filter(b=>b.slot!==slot)
       if (stats[slot].retrace || this.stats[slot].retrace) this.flightTrail.length = 0
     }
     if (this.loadout.accessory !== loadout.accessory) {
+      this.bells=this.bells.filter(b=>!b.clasp)
       this.codaPrimed=false
       delete this.beats.tap
       this.criticalNotes = 0
@@ -481,6 +486,7 @@ export class Battle {
     this.targets.length = 0
     delete this.strings.tap
     delete this.strings.charge
+    this.bells.length=0
     this.flightTrail.length = 0
   }
 
@@ -553,7 +559,7 @@ export class Battle {
         }
         if (level && this.tick >= this.chargeReadyAt) {
           if (this.parryReady) this.parryUntil = this.tick + defense.parryWindow
-          this.fire(angle ?? this.automaticAim.angle, level, this.gearReady)
+          this.fire(angle ?? this.automaticAim.angle, level, this.gearReady,this.ammo,angle!==undefined)
         }
         break
       }
@@ -715,7 +721,7 @@ export class Battle {
     this.show('gear', this.bodyCenter, { color: this.stats.accessory.color, level: 1 })
   }
 
-  private fire(angle: number, level: number, boosted = false, ammoBefore = this.ammo) {
+  private fire(angle: number, level: number, boosted = false, ammoBefore = this.ammo,manual=false) {
     const charged = level > 0
     const slot = charged ? 'charge' : 'tap'
     const weapon = this.stats[slot]
@@ -733,6 +739,8 @@ export class Battle {
     }
     this.player.face = angle
     const mode = charged ? this.stats.charge.mode : undefined
+    const conduct=this.stats.charge.conduct ?? (this.stats.accessory.refrain==='conduct-notes'?ribbonConduct:undefined)
+    if(manual && conduct)this.directTapNotes(this.reachableBodyCenter,angle,conduct)
     if (mode === 'guard') {
       this.show('guard', this.bodyCenter, { color })
       this.sounds.push('guard')
@@ -766,6 +774,9 @@ export class Battle {
     this.sounds.push(shotCue(voice, strong || answered ? Math.max(1,level) : level, reply))
     if(answered)this.show('gear',this.bodyCenter,{color,level:2})
     const origin = this.reachableBodyCenter
+    if(weapon.bell)this.placeBell(origin,angle,slot,weapon.bell,shot.damage,color,payload,false)
+    if(!charged && ammoBefore===this.stats.tap.ammoCost && this.stats.accessory.refrain==='empty-bell')
+      this.placeBell(origin,angle,slot,emptyClasp,shot.damage,this.stats.accessory.color,payload,true)
     this.show('fire', origin, { direction: angle, charged, color, form })
     if (strong) this.show('gear', origin, { color, level: 2, direction: angle })
     if (weapon.retrace && this.flightTrail.length > 1) {
@@ -812,6 +823,26 @@ export class Battle {
     this.volley.sort((a, b) => a.tick - b.tick)
   }
 
+  private placeBell(from:Point,heading:number,slot:'tap'|'charge',spec:BellSpec,power:number,color:string,payload:Payload,clasp:boolean){
+    const end={x:from.x+Math.cos(heading)*spec.reach,y:from.y+Math.sin(heading)*spec.reach}
+    const point=hangBell(from,heading,spec,this.noteLimit(from,end))
+    if(!point)return
+    this.bells=this.bells.filter(b=>b.slot!==slot||b.clasp!==clasp)
+    this.bells.push({...point,spec,slot,heading,color,payload,damage:Math.max(1,power*spec.power),
+      expires:this.tick+spec.duration,armed:this.tick+5,clasp})
+  }
+
+  private directTapNotes(origin:Point,angle:number,spec:Conduct){
+    const live=this.bullets.filter(b=>!b.hostile&&!b.charged&&!b.conducted&&!b.orbit&&!b.trace&&!b.needle&&b.nestReady===undefined&&
+      b.expires>this.tick&&distance(b,origin)<=spec.range&&this.clearPath(b,origin))
+    live.sort((a,b)=>distance(a,origin)-distance(b,origin))
+    for(const b of live.slice(0,spec.count)){
+      turnInFlight(b,origin,angle,spec.way)
+      b.conducted=true
+      this.show('ricochet',b,{direction:Math.atan2(b.vy,b.vx),color:b.color,form:'pluck'})
+    }
+  }
+
   private hushIncoming(origin: Point, angle: number, color: string) {
     const hush = this.stats.charge.hush!
     const cone = Math.cos(hush.angle * Math.PI / 360)
@@ -828,7 +859,10 @@ export class Battle {
         reply.payload = {elements:this.stats.chargeElements,critical:false,form:'chime'}
       }
     }
-    if (incoming.length) this.sounds.push('guard')
+    if (incoming.length) {
+      this.sounds.push('guard')
+      if(this.stats.accessory.refrain==='caught-ammo')this.restoreAmmo(2)
+    }
   }
 
   private castOrbit(angle: number, shot: Shot, color: string, payload: Payload, boosted: boolean) {
@@ -1304,6 +1338,7 @@ export class Battle {
 
   private updateBullets() {
     const player = this.player
+    if(this.bells.length)this.bells=this.bells.filter(bell=>bell.expires>this.tick)
     const pose = this.playerPose
     let remaining = 0
     const fragments: Bullet[] = []
@@ -1344,6 +1379,21 @@ export class Battle {
       let breakable:{target:Target;at:number;weight:boolean}|undefined
       if (bullet.hostile) {
         const hit = this.bodyHit(bullet, next, pose)
+        const caught=this.bells.length?caughtByBell(this.bells,bullet,next,bullet.radius,this.tick,Math.min(blockedAt,hit)):undefined
+        if(caught && this.clearPath(pointAt(bullet,next,caught.at),caught.bell)){
+          const b=caught.bell
+          this.bells.splice(this.bells.indexOf(b),1)
+          const peal=b.spec.voice==='peal'
+          for(const heading of bellAnswers(b,this.reachableBodyCenter)){
+            const speed=peal?315:520
+            fragments.push({x:b.x,y:b.y,vx:Math.cos(heading)*speed,vy:Math.sin(heading)*speed,radius:3,hostile:false,charged:b.slot==='charge',
+              hitIds:[],expires:this.tick+(peal?24:57),damage:b.damage,pierce:peal?0:2,payload:b.payload,color:b.color,conducted:true})
+          }
+          this.show('ricochet',b,{color:b.color,form:'chime',direction:b.heading})
+          this.sounds.push('shot-chime-2')
+          if(this.stats.accessory.refrain==='caught-ammo')this.restoreAmmo(2)
+          continue
+        }
         if (hit < blockedAt) {
           if (!player.invulnerable && player.hp > 0) {
             this.receiveHit(bullet,bullet.style,bullet.owner)

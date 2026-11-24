@@ -3,6 +3,8 @@ import { songbookCharms, songbookCharges, songbookTaps } from './songbook-gear.t
 import { counterpointCharms, counterpointCharges, counterpointTaps } from './counterpoint-gear.ts'
 import { wayfarerCharms, wayfarerCharges, wayfarerTaps } from './wayfarer-gear.ts'
 import {tempoCharms,tempoCharges,tempoTaps} from './tempo-gear.ts'
+import {ensembleCharms,ensembleCharges,ensembleTaps} from './ensemble-gear.ts'
+import type {BellSpec,Conduct} from './answering-bells.ts'
 import type {TimedPhrase} from './playing-beat.ts'
 import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationRegion } from './migration-chapters.ts'
 import type { Element } from './gear-effects.ts'
@@ -100,6 +102,7 @@ export const instrumentById = (id: string) => instruments.find(instrument => ins
 export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<GearSlot, readonly string[]>> }
 type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true; infusion?: Element }
 interface PlayedGear extends Gear {
+  bell?:BellSpec
   rhythm?:TimedPhrase
   echoOrigin?: true
   retrace?: { samples: number; scale: number }
@@ -107,6 +110,7 @@ interface PlayedGear extends Gear {
 }
 export interface TapAttack extends PlayedGear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
 export interface ChargeAttack extends PlayedGear {
+  conduct?:Conduct
   shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
   hush?: { radius: number; angle: number; count: number; reflect?: true }
 }
@@ -124,7 +128,7 @@ export interface Accessory extends Gear {
   trait?: 'near-note' | 'turn-chime'
   refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload' |
     'duet-ammo' | 'stomp-heal' | 'high-note' | 'new-target' | 'long-rest' | 'empty-reply' | 'frost-coat' | 'guard-counter' | 'bank-note' |
-    'warning-note' | 'long-carry' | 'brush-note' | 'line-reload' | 'beat-ammo' | 'beat-pierce'
+    'warning-note' | 'long-carry' | 'brush-note' | 'line-reload' | 'beat-ammo' | 'beat-pierce' | 'empty-bell' | 'conduct-notes' | 'caught-ammo'
   duet?: { coat: 'tap' | 'charge'; element: Element; response: 'bonus' | 'rupture' }
   critical?: 'low-life' | 'jump' | 'stomp' | 'low-ammo' | 'full-ammo'
   extraPierce?: number
@@ -160,7 +164,7 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
-  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,...tempoTaps,
+  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,...tempoTaps,...ensembleTaps,
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -182,7 +186,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
   ...expeditionCharges,
-  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,...tempoCharges,
+  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,...tempoCharges,...ensembleCharges,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -214,7 +218,7 @@ export const accessories: readonly Accessory[] = [
     ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
   { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
     ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
-  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,...tempoCharms,
+  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,...tempoCharms,...ensembleCharms,
 ]
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
@@ -484,8 +488,9 @@ export function validateContent() {
       ids.add(id)
     }
   }
-  for (const { id, shot, cooldown, accent, retrace,rhythm } of [...tapAttacks, ...chargeAttacks]) {
+  for (const { id, shot, cooldown, accent, retrace,rhythm,bell } of [...tapAttacks, ...chargeAttacks]) {
     validateShot(shot, id)
+    if(bell && !(bell.reach>=16 && bell.reach<=320 && bell.power>0 && bell.duration>=15 && Number.isInteger(bell.duration)))throw new Error('Invalid hanging bell in '+id)
     if(rhythm){
       if(!rhythm.gaps.length || rhythm.gaps.some(g=>!Number.isInteger(g)||g<cooldown) ||
         !Number.isInteger(rhythm.leeway)||rhythm.leeway<1||rhythm.leeway>=Math.min(...rhythm.gaps) ||

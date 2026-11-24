@@ -34,6 +34,20 @@ export const recitalRooms:readonly Room[]=[
     platforms:[deck(39,452,131,14),deck(393,371,130,16),deck(214,507,110,17),deck(262,249,71,12)],
     spawns:[at('skimmer',265,385),at('sail-ray',353,410),at('practice',457,326)],rewardIds:[],
   },
+  {
+    id:'recital-pickets',name:'对岸风铃埠',kind:'combat',region:'rime',form:'flat',
+    hint:'左右两岸齐平。迎着来音布铃，退到不同的位置，看看铃声会飞向哪里。',
+    bounds:deck(15,168,585,400),start:{x:142,y:400},
+    platforms:[deck(18,416,186,14),deck(393,416,188,14),deck(239,278,92,12),deck(250,494,90,14)],
+    spawns:[at('needle',409,394),at('sentry',519,391)],rewardIds:[],
+  },
+  {
+    id:'recital-rafters',name:'雁字排练厅',kind:'combat',region:'wind',form:'wide',
+    hint:'两个风铃靶隔着一片空场。朝一侧送出纸翼，再从另一侧指挥它们折回。',
+    bounds:deck(15,132,568,446),start:{x:266,y:393},
+    platforms:[deck(52,454,114,13),deck(421,456,114,13),deck(220,507,98,12),deck(242,235,64,11)],
+    spawns:[at('practice',92,298),at('practice',499,296),at('sentry',477,414)],rewardIds:[],
+  },
 ]
 export const recitalById=(id:string)=>recitalRooms.find(r=>r.id===id)
 
@@ -45,4 +59,7 @@ export const writtenParts:readonly Recital[]=[
   {name:'沿自己的航迹倒奏',room:'recital-return',seed:350,loadout:{tap:'feather-rebec',charge:'yester-lyre',accessory:'molt-tassel'}},
   {name:'借墙把第二声送远',room:'recital-bow',seed:350,loadout:{tap:'mirror-crotharp',charge:'wake-chime',accessory:'silver-thimble'}},
   {name:'吹火再换弦收尾',room:'trial-bells',seed:350,loadout:{tap:'citrine-pipe',charge:'orange-fanfare',accessory:'ember-eye'}},
+  {name:'让瓶铃回信穿过敌群',room:'recital-pickets',seed:350,loadout:{tap:'bottle-reed',charge:'outpost-chime',accessory:'answer-counter'}},
+  {name:'让纸翼在空中转弯',room:'recital-rafters',seed:350,loadout:{tap:'paper-glider',charge:'tilt-baton',accessory:'pilgrims-case'}},
+  {name:'短一步，长一步',room:'recital-return',seed:350,loadout:{tap:'heel-bells',charge:'falling-pears',accessory:'coda-pick'}},
 ]

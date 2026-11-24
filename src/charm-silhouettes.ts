@@ -1,6 +1,50 @@
 // Each line is a row of the miniature worn on the card and dropped into the room.
 const tile=(drawing:string)=>drawing.trim().split(/\s+/)
 export const charmSilhouettes={
+  'last-arrow-clasp':tile(`
+    ......xx
+    ....xxHgx
+    ....xGxHx
+    ...xx..x
+    .xxHx.xHx
+    xHAx.xHAgx
+    xAx..xAAAx
+    xx..xAAhAAx
+    ....xxxxxxx
+    .......gx`),
+  'maestro-ribbon':tile(`
+    .xxx...xxx
+    xHAAx.xHAAx
+    xAhAAxAAhAx
+    .xxAxgAxxx
+    ...xGggx
+    ...xAxxAx
+    ..xHAx.xAx
+    ..xAx...xAx
+    .xAxx...xxAx
+    .xx.......xx`),
+  'answer-counter':tile(`
+    ...xxxxxxx
+    ..xgGgggGgx
+    ..xg...gxgx
+    .xAHx.xHAx
+    .xAAx.xAAx
+    ..xg..xgx
+    .xHAx.xg
+    .xAAx.xHAx
+    ..xg..xAAx
+    ...xxxxgx`),
+  'pilgrims-case':tile(`
+    .....xxxx
+    ....xHgggx
+    ...xxgxxgx
+    ..xHHAAAAAx
+    .xHAhhgAAAx
+    xHAhhgAAxAx
+    xAAgAAAxxAx
+    xGgAAxxhAx
+    .xxAAhAxx
+    ...xxxx`),
   'nodding-finch':tile(`
     .......xxx
     ......xHAHx

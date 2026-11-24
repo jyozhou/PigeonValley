@@ -18,6 +18,7 @@ export const SHORE_LAYOUT = 19
 export const ROAD_LAYOUT = 20
 export const TEMPO_LAYOUT = 21
 export const ROOKERY_LAYOUT = 22
+export const ENSEMBLE_LAYOUT = 23
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`

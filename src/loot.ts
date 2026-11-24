@@ -2,13 +2,15 @@ import { expeditionGearIds } from './armory-additions.ts'
 import { counterpointIds, regionalInstruments } from './counterpoint-gear.ts'
 import { localWayfarerGear, wayfarerIds } from './wayfarer-gear.ts'
 import {localTempoGear,tempoIds} from './tempo-gear.ts'
+import {ensembleIds,localEnsembles} from './ensemble-gear.ts'
+import {bellTerms} from './answering-bells.ts'
 import { refrainNames, songbookGearIds } from './songbook-gear.ts'
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { feel, TICK_MS } from './config.ts'
 import { accessories, chargeAttacks, chargeById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
 import { affixById, affixes, elementArt } from './gear-effects.ts'
 import { randomSource } from './math.ts'
-import { COUNTERPOINT_LAYOUT, EXPEDITION_LAYOUT, SONGBOOK_LAYOUT, TEMPO_LAYOUT, WAYFARER_LAYOUT } from './room-cards.ts'
+import { COUNTERPOINT_LAYOUT, ENSEMBLE_LAYOUT, EXPEDITION_LAYOUT, SONGBOOK_LAYOUT, TEMPO_LAYOUT, WAYFARER_LAYOUT } from './room-cards.ts'
 import { equipment, gearSlots, type Offer, type Run } from './save.ts'
 
 export const slotLabels = { tap: '点射', charge: '蓄射', accessory: '饰品', pair: '整套乐器' }
@@ -84,8 +86,10 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
     ...([['点射',stats.tap], ['蓄射',stats.charge]] as const).flatMap(([name, gear]) =>
       [gear.accent && name + '每 ' + gear.accent.every + ' 次重拍', gear.echoOrigin && name + '琴影应答',
         gear.rhythm && name+'合拍 '+gear.rhythm.gaps.map(g=>decimal(g/60)).join('、')+' 秒',
+        gear.bell && name+'悬铃 · '+bellTerms[gear.bell.voice],
         gear.retrace && name + '倒奏航迹',gear.shot.tie && name + '架弦 · 跨距 ' + gear.shot.tie.span]),
     stats.charge.hush && (stats.charge.hush.reflect ? '回吹敌弹 ' : '消去敌弹 ') + stats.charge.hush.count + ' 枚',
+    stats.charge.conduct && (stats.charge.conduct.way==='home'?'召回':'转向')+stats.charge.conduct.count+' 枚在途点射音',
     stats.tap.shot.ricochet && '点射反弹 1 次',
     stats.accessory.trait === 'near-note' && '近敌点射增伤', stats.accessory.trait === 'turn-chime' && '转向后蓄射贯穿',
     stats.charge.mode === 'ring' && '蓄射环射', stats.charge.mode === 'orbit' && '蓄射环绕',
@@ -137,7 +141,8 @@ export function buildOffers(run: Run, room: Room, bonus: number, previous: reado
     ((run.layout ?? 0) >= SONGBOOK_LAYOUT || !songbookGearIds.has(gear.id)) &&
     ((run.layout ?? 0) >= COUNTERPOINT_LAYOUT || !counterpointIds.has(gear.id)) &&
     ((run.layout ?? 0) >= WAYFARER_LAYOUT || !wayfarerIds.has(gear.id)) &&
-    ((run.layout ?? 0) >= TEMPO_LAYOUT || !tempoIds.has(gear.id))
+    ((run.layout ?? 0) >= TEMPO_LAYOUT || !tempoIds.has(gear.id)) &&
+    ((run.layout ?? 0) >= ENSEMBLE_LAYOUT || !ensembleIds.has(gear.id))
   const common = gearSlots.flatMap(slot => catalog[slot].filter(item => (run.depth >= 2 || item.id !== run.loadout[slot]) &&
     allowed(item) && (slot === 'accessory' ? item.id !== 'plain' : room.rewardIds.includes(item.id)))
     .map(item => ({ slot, id: item.id })))
@@ -152,7 +157,8 @@ export function buildOffers(run: Run, room: Room, bonus: number, previous: reado
   const region = room.region ?? 'wind'
   const local = regional && run.depth >= 2 ? [...(regionalInstruments[region] ?? []),
     ...((run.layout ?? 0) >= WAYFARER_LAYOUT ? localWayfarerGear[region] ?? [] : []),
-    ...((run.layout ?? 0) >= TEMPO_LAYOUT ? localTempoGear[region] ?? [] : [])] : undefined
+    ...((run.layout ?? 0) >= TEMPO_LAYOUT ? localTempoGear[region] ?? [] : []),
+    ...((run.layout ?? 0) >= ENSEMBLE_LAYOUT ? localEnsembles[region] ?? [] : [])] : undefined
   const favored = local && rng() < .46 ? pick([...firstPool,...reserve].filter(offer=>local.includes(offer.id))) : undefined
   const first = favored ?? pick(run.depth === 1 ? firstPool.filter(offer => offer.slot === 'accessory') :
     run.depth > 1 && rng() < .4 ? reserve : firstPool) ?? pick(firstPool) ?? pick(reserve)

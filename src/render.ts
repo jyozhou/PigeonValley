@@ -1611,6 +1611,26 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       }
     }
   }
+  for(const bell of battle.bells){
+    if(!inside(bell,nearView))continue
+    const {x,y,color}=bell,voice=bell.spec.voice
+    ctx.save()
+    ctx.globalAlpha=Math.min(1,(bell.expires-battle.tick)/18)
+    line(ctx,x,y-7,x+1,y-12,'#ddc8a6',1.2)
+    line(ctx,x+1,y-12,x+4,y-13,'#ddc8a6',1.2)
+    if(voice==='crossing'){
+      ctx.fillStyle='#638589';ctx.fillRect(x-4,y-4,8,9)
+      ctx.fillStyle=color;ctx.fillRect(x-3,y-3,6,6);ctx.fillRect(x-2,y-7,4,3)
+      line(ctx,x-1,y-1,x+1,y-2,'#fff1da',1.3)
+    }else{
+      ctx.fillStyle='#705554';ctx.fillRect(x-5,y,10,4)
+      ctx.fillStyle=color;ctx.fillRect(x-4,y-2,8,5);ctx.fillRect(x-2,y-5,4,5);ctx.fillRect(x-6,y+3,12,2)
+      if(voice==='peal'){ctx.fillStyle='#ff9b70';ctx.fillRect(x-3,y,6,2)}
+      else line(ctx,x+2,y-1,x+1,y-3,'#fff0c9')
+    }
+    diamond(ctx,x,y+7,1.8,2.3,color)
+    ctx.restore()
+  }
   for (const slot of ['tap','charge'] as const) {
     const thread = battle.strings[slot]
     if (thread) {

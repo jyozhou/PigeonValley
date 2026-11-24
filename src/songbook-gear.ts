@@ -75,4 +75,5 @@ export const refrainNames: Record<NonNullable<Accessory['refrain']>, string> = {
   'warning-note':'预警中命中增伤 2','long-carry':'越过 145 像素的音弹增伤 2',
   'brush-note':'擦过敌弹补一枚弹药','line-reload':'每根弦第一次绊敌补两弹',
   'beat-ammo':'点射合句回复两弹','beat-pierce':'点射合句使下次蓄射贯穿 +2',
+  'empty-bell':'用尽箭匣时挂瓶铃','conduct-notes':'手动蓄射可以指挥两枚在途点射音','caught-ammo':'悬铃或回吹拦弹时补两弹',
 }
