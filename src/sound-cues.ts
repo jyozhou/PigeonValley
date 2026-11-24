@@ -11,7 +11,7 @@ export const maneuverWarnings = {
 } as const satisfies Record<EncounterMotion,string>
 export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
   'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', ...Object.values(maneuverWarnings), 'warn-reply','cadence',
-  'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming'] as const
+  'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming','chick-sparrow','chick-tern','chick-starling','nest-home'] as const
 export const coreMusicCues = ['title', 'valley', 'hollow', 'tidal'] as const
 export const musicCues = [...coreMusicCues,...recordingIds]
 

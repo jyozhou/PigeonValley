@@ -3,7 +3,8 @@ import { hasRoomAt, isCampaign, isFinal, routeOptions, SHOWCASE_CAMPAIGN, type C
 import { gearById, instrumentById, loadoutFromInstrument, roomById, type GearSlot, type Loadout } from './content.ts'
 import { validAffixes } from './gear-effects.ts'
 import { inside, type Rect } from './math.ts'
-import { MARKET_LAYOUT } from './room-cards.ts'
+import { MARKET_LAYOUT,NEST_LAYOUT } from './room-cards.ts'
+import {nestFlights,nestGift} from './nest-flight.ts'
 import {validBlow,type LastBlow} from './field-notes.ts'
 import { isRoomLayout, seededRoom, type Expedition, type FieldState, type RoomLayout } from './room-world.ts'
 
@@ -95,11 +96,15 @@ function validOffer(offer: unknown, campaign: Campaign, tap: unknown): offer is 
   return slot !== undefined && !!gearById(slot, offer.id) && validAffixes(slot, offer.affixes)
 }
 
-function validField(value: unknown, bounds: Rect, contour: readonly Rect[] | undefined, layout?: RoomLayout) {
+function validField(value: unknown, bounds: Rect, contour: readonly Rect[] | undefined, room:string, layout?: RoomLayout) {
   const purchaseMask = (layout ?? 0) >= MARKET_LAYOUT ? 15 : 7
   if (!object(value) || typeof value.chestOpen !== 'boolean' || !count(value.purchases) || value.purchases > purchaseMask ||
       !Array.isArray(value.drops) || value.drops.length > maxFieldDrops) return false
   if (value.chestLoot !== undefined && !validOffer(value.chestLoot, SHOWCASE_CAMPAIGN, undefined)) return false
+  if(value.nest!==undefined && ((layout??0)<NEST_LAYOUT || !nestFlights[room] ||
+      value.nest!=='following' && value.nest!=='home'))return false
+  const parcel=value.drops.find(drop=>object(drop) && drop.id===nestGift)
+  if((value.nest==='home')!==!!parcel || parcel && parcel.kind!=='gear')return false
   const ids = new Set<string>()
   return value.drops.every(drop => {
     if (!object(drop) || typeof drop.id !== 'string' || drop.id.length > 32 || ids.has(drop.id) ||
@@ -141,7 +146,7 @@ function validRun(value: unknown): value is Run | null {
   const geometry = layout && field !== undefined ? seededRoom(roomById(room)!, seed, depth, layout) : undefined
   const bounds = geometry?.bounds ?? FIELD
   const shell = geometry?.contour && geometry.attachedPlatforms ? [...geometry.contour, ...geometry.attachedPlatforms] : geometry?.contour
-  if (phase === 'field') return !isFinal(position) && expedition !== undefined && validField(field, bounds, shell,layout)
+  if (phase === 'field') return !isFinal(position) && expedition !== undefined && validField(field, bounds, shell,room,layout)
   if (isFinal(position) || !Array.isArray(choices) || choices.length < 1 || choices.length > 2 ||
       new Set(choices).size !== choices.length || !choices.every(id =>
         typeof id === 'string' && hasRoomAt({ ...position, depth: depth + 1 }, id))) return false
@@ -150,7 +155,7 @@ function validRun(value: unknown): value is Run | null {
     offers.length >= (field === undefined ? 1 : 0) && offers.length <= (field === undefined ? 2 : maxFieldDrops) &&
     (field !== undefined || new Set(offers.map(offer => object(offer) && `${offer.slot}/${offer.id}`)).size === offers.length) &&
     offers.every(offer => validOffer(offer, campaign, loadout.tap)) &&
-    (field === undefined || expedition !== undefined && validField(field, bounds, shell,layout) && Array.isArray(value.lootIds) &&
+    (field === undefined || expedition !== undefined && validField(field, bounds, shell,room,layout) && Array.isArray(value.lootIds) &&
       value.lootIds.length === offers.length && new Set(value.lootIds).size === offers.length &&
       value.lootIds.every((id, index) => typeof id === 'string' && (field as FieldState).drops.some(drop =>
         drop.kind === 'gear' && drop.id === id && drop.offer.id === offers[index].id && drop.offer.slot === offers[index].slot &&

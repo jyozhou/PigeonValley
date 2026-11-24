@@ -212,6 +212,12 @@ export class Game {
     return this.battle && this.world?.nearby(this.battle.reachableBodyCenter, this.battle.result === 'clear')
   }
   get storyLines() {
+    const nest=this.world?.nest
+    if(nest){
+      const home=this.world?.state.nest==='home'
+      return [nest.species.name,nest.species.story,home?'风门下的小巢多了一道呼吸。':'在雏鸟身边原地蓄到一级，再松手。',
+        home?'巢边的回礼　'+equipment(nest.species.prize.slot,nest.species.prize.id)!.name:'听到它回应，就带它一起飞回风门。']
+    }
     const score=this.world?.score
     if(score){
       const prize=equipment(score.study.prize.slot,score.study.prize.id)!.name
@@ -359,7 +365,7 @@ export class Game {
       const hidden = bossChapters[id]?.hidden
       const clockApproach = id === 'missing-hour' || id === 'orphan-minute'
       const landmarkLabel = hidden ? '可选首领' : tideApproach ? '可赴潮镜庭' : clockApproach ? '可寻黑刻' :
-        room.kind === 'boss' ? '章节首领' : generated.echoStudy ? '回声藏谱' : undefined
+        room.kind === 'boss' ? '章节首领' : generated.echoStudy ? '回声藏谱' : generated.nestFlight ? '送雏归巢' : undefined
       const chest = generated.chestGear && gearById(generated.chestGear.slot, generated.chestGear.id)?.name
       const chestBenefit = chest ? `宝箱含 ${chest}` : ''
       return { id, name: room.name, detail: hidden ? (tidal ? '可选首领 · 听潮鸮' : '可选首领 · 黑刻双影') :
@@ -707,6 +713,16 @@ export class Game {
     if (this.world) {
       for (const target of this.battle.targets) this.world.addDefeat(target, this.battle.targets.length)
       this.collectResources(false)
+      if(this.world.nest && this.battle.player.hp>0){
+        const first=this.battle.firstChargeMs
+        const calling=commands.some(c=>c.kind==='release' && c.angle===undefined && c.heldMs>=first)
+        const changed=this.world.advanceNest(this.battle.reachableBodyCenter,calling)
+        if(changed){
+          this.notice=changed==='home'?'雏鸟归巢 · 风门旁有回礼':this.world.nest.species.name+'跟上来了'
+          this.playEffect(changed==='home'?'nest-home':this.world.nest.species.call)
+          if(field){this.rememberField();return}
+        }
+      }
     }
     if (field) {
       if(this.world?.score)this.playFieldScore(commands)

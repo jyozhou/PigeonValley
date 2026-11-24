@@ -2,6 +2,7 @@ import alingPortrait from '../art/aling-display.png'
 import alingCombat from '../art/aling-combat.png'
 import { guardianPortrait, guardianPortraits } from './guardian-portraits.ts'
 import { flightSheets, hasFlight, paintFlight, type FlightId } from './foe-sprites.ts'
+import {nestSheets,paintNest,type NestArtId} from './nest-art.ts'
 import { paintManeuver } from './encounter-art.ts'
 import { echoEnd, type EchoScore } from './echo-score.ts'
 import { moveColors,moveHints } from './encounter-motion.ts'
@@ -61,7 +62,7 @@ type Backdrop = keyof typeof environment | MigrationRegion
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void, failed: () => void) => void
 const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait, combat: alingCombat,
-  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, north:northernPost, coast:shoreMaterials, merchant:sparrowMerchant, ...guardianPortraits, ...flightSheets }
+  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, north:northernPost, coast:shoreMaterials, merchant:sparrowMerchant, ...guardianPortraits, ...flightSheets,...nestSheets }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 
@@ -1556,7 +1557,7 @@ function chargeDial(ctx: Context, battle: Battle, center: Point) {
 }
 
 function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect,
-    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: BirdPainter, getFlight:(id:FlightId)=>Artwork|undefined) {
+    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: BirdPainter, getFlight:(id:FlightId|NestArtId)=>Artwork|undefined) {
   const { player, bodyCenter } = battle
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
@@ -1573,6 +1574,8 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   if (world) {
     for (const prop of world.props) if (inside(prop, nearView)) roomProp(ctx, prop, game, now)
     if(world.score && battle.result==='clear')echoBells(ctx,world.score,battle,reduced)
+    if(world.nest)paintNest(ctx,world.nest,world.state.nest,bodyCenter,battle.tick,reduced,nearView,
+      getFlight(`nest-${world.nest.species.bird}`)?.image)
     for (const drop of world.state.drops) if (inside(drop, nearView)) lootArt(ctx, drop, now, reduced)
     const nearest = game.inBattle ? game.nearestProp : undefined
     if (nearest) {
@@ -1761,7 +1764,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const regionArrival = battle.room.id === 'gate' || battle.room.id === 'kiln' || chapters.some(chapter => chapter.sites[0].id === battle.room.id)
   const local = migrationRegion(battle.room.region)
   const stop=isRoadStop(battle.device)?battle.device:undefined
-  const arrivalCue = stop ? roadHints[stop.kind] : regionArrival && local && battle.device ? arrivalCues[local] : undefined
+  const arrivalCue = world?.nest ? '雏鸟在等你。蓄一声，带它回风门。' : stop ? roadHints[stop.kind] : regionArrival && local && battle.device ? arrivalCues[local] : undefined
   const arrivalDuration = arrivalCue ? 207 : 105
   const card = battle.room.card
   if ((regionArrival || card || stop) && game.scene === 'battle' && battle.tick < arrivalDuration) {
@@ -2378,7 +2381,7 @@ function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number
   diamond(ctx, start.x, start.y, 1.9, 2.2, gold)
 }
 
-type MapMarker = 'bird' | 'enemy' | 'portal' | 'shop' | 'echo'
+type MapMarker = 'bird' | 'chick' | 'enemy' | 'portal' | 'shop' | 'echo'
 
 function pausedMapMarker(ctx: Context, kind: MapMarker, { x, y }: Point, portalLocked: boolean) {
   if (kind === 'shop') {
@@ -2388,6 +2391,8 @@ function pausedMapMarker(ctx: Context, kind: MapMarker, { x, y }: Point, portalL
   } else if (kind === 'echo') {
     plate(ctx, x - 3.2, y - 4.8, 6.4, 9.6, '#9984b4', navy, 1.2)
     line(ctx, x - 1.6, y - 1, x + 1.6, y - 1, '#f5e7f7')
+  } else if(kind==='chick'){
+    rect(ctx,x-3,y-1,6,4,'#f4b9a6');rect(ctx,x+1,y-3,3,4,'#f4b9a6');rect(ctx,x+4,y-2,2,1,gold)
   } else if (kind === 'enemy') circle(ctx, x, y, 2.65, threat)
   else diamond(ctx, x, y, kind === 'portal' ? 3.4 : 3.8, 4.5, kind === 'bird' ? gold : portalLocked ? muted : mint, navy)
 }
@@ -2405,10 +2410,12 @@ function pausedRoomMap(ctx: Context, game: Game, battle: Battle) {
     pausedMapMarker(ctx, 'enemy', locate(target), false)
   }
   pausedMapMarker(ctx, 'bird', locate(battle.bodyCenter), false)
+  const chick=game.world?.state.nest!=='home' && game.world?.nest
+  if(chick)pausedMapMarker(ctx,'chick',locate(chick.bird),false)
   line(ctx, 69, 189, 291, 189, '#66839166')
   const legend = [['bird', '阿翎'], ['enemy', '敌人'], ['portal', '出口'],
-    ['shop', '商店'], ['echo', '记事碑']] as const
-  const shown = legend.filter(([kind]) => kind === 'bird' || kind === 'enemy' || props.some(prop => prop.kind === kind))
+    ['shop', '商店'], ['echo', '记事碑'],['chick','雏鸟']] as const
+  const shown = legend.filter(([kind]) => kind === 'bird' || kind === 'enemy' || kind==='chick'&&!!chick || props.some(prop => prop.kind === kind))
   shown.forEach(([kind, name], index) => {
     const space = 222 / shown.length
     const x = 69 + index * space + (space - (name.length * 10 + 11)) / 2
@@ -2581,7 +2588,7 @@ export class Renderer {
   private readonly requests = new Map<ArtKey, { retryAt: number; attempts: number }>()
   private scenery?: { room: Battle['room']; art: RoomArtwork }
   private readonly playerPainter: BirdPainter
-  private readonly flight = (id:FlightId) => this.image(id)
+  private readonly flight = (id:FlightId|NestArtId) => this.image(id)
 
   constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
       private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {

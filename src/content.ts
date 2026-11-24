@@ -351,6 +351,7 @@ export interface Room {
   card?: RoomCard
   enemyEnergy?: number
   echoStudy?: true
+  nestFlight?: true
   roadInstrument?: RoadInstrument
   guardianMotion?: EncounterMotion
   bounds?: Rect

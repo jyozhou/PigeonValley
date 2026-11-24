@@ -9,6 +9,7 @@ import {MusicMix} from './music-mix.ts'
 import { openWebStorage } from './web-storage.ts'
 import { canVisitMarket,rehearsalArena, rehearsalDepth, rehearsalSelection } from '../../web/rehearsal.ts'
 import { echoStudies } from '../echo-score.ts'
+import {nestFlights} from '../nest-flight.ts'
 import { SHOWCASE_CAMPAIGN } from '../campaign.ts'
 import { MAX_HP } from '../config.ts'
 import { ROOM_LAYOUT } from '../room-world.ts'
@@ -35,7 +36,8 @@ const musicMix=new MusicMix<HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const audition = params.get('audition') === '1' ? rehearsalSelection(params) : undefined
 const quietStudy = !!audition && params.get('study')==='1' && !!echoStudies[audition.room.id]
-const shopVisit = !quietStudy && !!audition && params.get('market')==='1' && canVisitMarket(audition.room,audition.seed)
+const nestVisit = !quietStudy && !!audition && params.get('nest')==='1' && !!nestFlights[audition.room.id]
+const shopVisit = !quietStudy && !nestVisit && !!audition && params.get('market')==='1' && canVisitMarket(audition.room,audition.seed)
 const extras = document.querySelector<HTMLElement>('#extras')
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
@@ -164,7 +166,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
-  if (extras) extras.hidden = quietStudy || shopVisit ? !['paused','title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
+  if (extras) extras.hidden = quietStudy || shopVisit || nestVisit ? !['paused','title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
   if (previewReloadPending && !game.saving && !game.error) {
     previewReloadPending = false
     location.reload()
@@ -202,8 +204,9 @@ async function mount() {
     selection.delete('audition')
     selection.delete('study')
     selection.delete('market')
+    selection.delete('nest')
     const back='./workshop.html?' + selection
-    if(quietStudy || shopVisit) {
+    if(quietStudy || shopVisit || nestVisit) {
       const {room,seed,loadout}=audition
       game.journal.commit({profile:game.journal.data.profile,run:{
         campaign:SHOWCASE_CAMPAIGN,layout:ROOM_LAYOUT,depth:rehearsalDepth(room,seed),room:room.id,seed,loadout,
@@ -212,11 +215,11 @@ async function mount() {
       }})
       game.resume()
       const target=shopVisit?'shop':'echo'
-      const stop=game.world?.props.find(p=>p.kind===target)
+      const stop=nestVisit?game.world?.nest?.perch:game.world?.props.find(p=>p.kind===target)
       if(stop && game.battle){
         game.battle.player.x=stop.x
         game.battle.player.y=stop.y
-        game.buttons().find(b=>b.target===target)?.act()
+        if(!nestVisit)game.buttons().find(b=>b.target===target)?.act()
       }
       const link=document.createElement('a')
       link.href=back;link.textContent='返回试奏室'

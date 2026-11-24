@@ -11,6 +11,7 @@ import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
 import { canVisitMarket,rehearsalSelection } from './rehearsal.ts'
 import { echoStudies } from '../src/echo-score.ts'
+import {nestFlights,callNest} from '../src/nest-flight.ts'
 import {recitalById,recitalRooms} from './recital-rooms.ts'
 import {bindEnsembles} from './ensemble-book.ts'
 import {bindBeatPreview} from './beat-preview.ts'
@@ -149,8 +150,10 @@ function updateLink() {
   const face = node<HTMLImageElement>('foe-portrait')
   const quiet = node<HTMLAnchorElement>('quiet-study')
   const market = node<HTMLAnchorElement>('market-visit')
+  const nest = node<HTMLAnchorElement>('nest-visit')
   quiet.hidden=true
   market.hidden=true
+  nest.hidden=true
   const portrait = guardianPortrait(room.id)
   face.hidden = !portrait
   if (portrait && face.getAttribute('src') !== guardianPortraits[portrait]) face.src = guardianPortraits[portrait]
@@ -173,6 +176,11 @@ function updateLink() {
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
   params.set('audition', '1')
   launch.href = './index.html?' + params
+  if(nestFlights[room.id]){
+    nest.href=launch.href+'&nest=1'
+    nest.hidden=false
+    hint.textContent+=' '+callNest
+  }
   if(previousMarket?.room!==room || previousMarket.seed!==validSeed)
     previousMarket={room,seed:validSeed,available:canVisitMarket(room,validSeed)}
   if(previousMarket.available){

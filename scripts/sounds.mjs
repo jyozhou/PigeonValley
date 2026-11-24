@@ -78,6 +78,10 @@ const shotTiers = [
 
 const note = (voice, midi, time, length, gain, drive = .32) => ({ voice, midi, time, length, gain, drive })
 const motifs = {
+  'chick-sparrow':[note('reed',87,0,.054,.72),note('reed',92,.08,.076,.61),note('harp',87,.09,.05,.35)],
+  'chick-tern':[note('reed',79,0,.16,.66,.24),note('reed',87,.14,.12,.71,.34),note('reed',84,.23,.13,.58)],
+  'chick-starling':[note('reed',86,0,.035,.76),note('harp',89,.051,.042,.62),note('reed',87,.111,.056,.69),note('reed',94,.19,.12,.62)],
+  'nest-home':[note('harp',71,0,.19,.68),note('reed',78,.14,.16,.7),note('harp',83,.32,.35,.77),note('chime',90,.38,.32,.4)],
   'charge-step-1': [note('chime', 74, 0, .088, .74)],
   'charge-step-2': [note('chime', 76, 0, .090, .82)],
   'charge-step-3': [note('chime', 81, 0, .103, .87)],
