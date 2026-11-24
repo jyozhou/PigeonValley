@@ -16,6 +16,7 @@ import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEcho
 import { trialRoom } from './trial-room.ts'
 import { deviceHints } from './habitat-devices.ts'
 import { fieldSpeciesFor } from './field-calls.ts'
+import {readBlow} from './field-notes.ts'
 import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
 
@@ -110,6 +111,7 @@ export class Game {
   equipmentSlot: GearSlot = 'tap'
   practiceStatus?: string
   practicePage = 0
+  practiceVariation = false
   error?: string
   saving = false
   private practiceRoom?: string
@@ -516,18 +518,25 @@ export class Game {
       }
       case 'practice': {
         const { feathers, lifeBonus, wins } = this.journal.data.profile
-        const actions = this.practicePageRooms.map((room, index) =>
-          button(room.id === TIDE_COURT_ID ? '听潮鸮' : room.name, 290 + index * 54, () => this.trainBoss(room.id)))
+        const actions:Button[] = this.practicePageRooms.map((room, index) => ({
+          title:room.id === TIDE_COURT_ID ? '听潮鸮' : room.name, detail:room.hint,
+          bounds:{x:38,y:182+index*61,w:284,h:54},act:()=>this.trainBoss(room.id)
+        }))
         const pages = Math.ceil(this.practiceRooms.length / 3)
         if (pages > 1) {
-          actions.push(halfButton('上一页', 449, 0, () => { this.practicePage = (this.practicePage + pages - 1) % pages }),
-            halfButton('下一页', 449, 1, () => { this.practicePage = (this.practicePage + 1) % pages }))
+          actions.push(halfButton('上一页', 370, 0, () => { this.practicePage = (this.practicePage + pages - 1) % pages }),
+            halfButton('下一页', 370, 1, () => { this.practicePage = (this.practicePage + 1) % pages }))
         }
-        const extrasY = pages > 1 ? 504 : actions.length > 2 ? 452 : 398
+        if (this.practiceRooms.length) {
+          const choice=button(this.practiceVariation ? '起练乐段 · 变奏' : '起练乐段 · 初奏',430,()=>{
+            this.practiceVariation=!this.practiceVariation
+          })
+          actions.push(choice)
+        }
         if (lifeBonus < MAX_LIFE_BONUS && feathers >= this.lifeCost)
-          actions.push(button(`起始生命 +1 · ${this.lifeCost} 回声`, extrasY, () => this.upgradeLife()))
-        if (wins && !this.run) actions.push(button('单生命挑战', extrasY + 54, () => this.start(true)))
-        return [...actions, button('返回标题', extrasY + 108, () => this.open('title'))]
+          actions.push(halfButton(`生命 +1 · ${this.lifeCost} 回声`,493,0,()=>this.upgradeLife()))
+        if (wins && !this.run) actions.push(halfButton('单生命挑战',493,1,()=>this.start(true)))
+        return [...actions, button('返回标题', 551, () => this.open('title'))]
       }
       default:
         return []
@@ -708,7 +717,8 @@ export class Game {
       this.resetInput()
       if (this.gearTrial) return
       if (this.practiceRoom) {
-        this.practiceStatus = this.battle.result === 'clear' ? '已击败首领' : '再练一次，留意首领收招'
+        this.practiceStatus = this.battle.result === 'clear' ? '已击败首领' :
+          this.battle.lastBlow ? readBlow(this.battle.lastBlow).tip : '再练一次，留意首领收招'
         this.open('practice')
       } else if (this.scene === 'training') {
         this.save({ ...this.journal.data, profile: { ...this.journal.data.profile, tutorial: true } })
@@ -1251,6 +1261,12 @@ export class Game {
     const depth = bossChapters[id]?.depth ?? 3
     const arena = seededRoom(room, this.run?.seed ?? 0, depth)
     this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp)
+    if(this.practiceVariation){
+      for(const target of this.battle.targets){
+        const variation=target.data.phases[1]
+        if(target.data.behavior==='boss' && variation)target.hp=variation.atHp
+      }
+    }
     this.open('battle')
   }
 

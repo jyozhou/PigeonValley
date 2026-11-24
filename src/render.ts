@@ -2236,12 +2236,13 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
       text(ctx, '潮镜回声', 160, 274, 11, '#ade1dd')
     }
   } else if (game.scene === 'practice') {
-    plate(ctx, 25, 140, 310, 482, surface, stroke, 8)
-    header(ctx, '首领训练', 184, game.practiceStatus)
+    plate(ctx, 25, 61, 310, 550, surface, stroke, 8)
+    header(ctx, '首领训练', 97, game.practiceStatus ?? (game.run?'使用本局配装':'携带初始乐器'))
     const { feathers } = game.journal.data.profile
-    text(ctx, '回声 ' + feathers, 180, 243, 14, gold, 'center')
-    if (!game.practiceRooms.length) text(ctx, '在挑战中遇见首领后开放对应训练。', 180, 267, 12, muted, 'center')
-    else if (game.run) text(ctx, '使用本局配装', 180, 267, 12, mint, 'center')
+    const count=game.practiceRooms.length
+    text(ctx, '回声 ' + feathers, 44, 160, 12, gold)
+    if(!count)text(ctx,'在旅途中遇见首领后，就能在这里再会。',180,281,12,muted,'center')
+    else text(ctx,'已相遇 '+count+' 位　·　'+(game.practicePage+1)+' / '+Math.ceil(count/3),315,160,11,muted,'right')
   } else {
     if (boss) {
       const tone = game.battle?.room.region === 'tidal' ? mint : game.battle?.room.region === 'hollow' ? '#edb8ce' : gold
@@ -2273,9 +2274,16 @@ function controls(ctx: Context, game: Game, practiceArt?: readonly (Artwork | un
   const active = game.scene === 'route' && !game.error ? game.routePreview : []
   buttons.forEach((button, i) => {
     const pressed = game.pressedButton === button.title
+    if(game.scene==='practice' && button.detail && i<game.practicePageRooms.length){
+      const {x,y,w,h}=button.bounds,top=y+(pressed?2:0)
+      plate(ctx,x,top,w,h,pressed?'#354752':'#233541','#708585',5)
+      const portrait=practiceArt?.[i]
+      if(portrait)drawPortrait(ctx,portrait,{x:x+4,y:top+3,w:48,h:48})
+      text(ctx,button.title,x+57,top+17,15,ink,'left',true,w-69)
+      text(ctx,button.detail,x+57,top+37,11,muted,'left',false,w-69)
+      return
+    }
     if (!button.card) buttonArt(ctx, button, pressed, active[i], game.confirmProgress)
-    const preview = practiceArt?.[i]
-    if (preview) drawPortrait(ctx, preview, { x: button.bounds.x + 8, y: button.bounds.y + (pressed ? 4 : 2), w: 44, h: 44 })
     if (button.icon === 'loot' && game.hasUnreadLoot) {
       const { x, y, w } = button.bounds
       diamond(ctx, x + w - 9, y + 7, 3.8, 4.7, gold, '#283146')
