@@ -5,6 +5,7 @@ import { SaveJournal } from '../save.ts'
 import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
+import { isRecording, recordings } from '../music-library.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
 interface TouchEvent { changedTouches: WxTouch[] }
@@ -29,6 +30,7 @@ declare const wx: {
   getStorageSync(key: string): unknown
   setStorageSync(key: string, value: string): void
   createInnerAudioContext(): WxAudio
+  loadSubpackage?(options: { name: string; success: () => void; fail: () => void }): unknown
   onHide(callback: () => void): void
   onShow(callback: () => void): void
   onWindowResize(callback: () => void): void
@@ -51,10 +53,13 @@ const effects = new EffectVoices(() => {
   return sound
 }, sound => sound.stop(), Date.now)
 const songs = new Map<Music, WxAudio>()
+const loadedPacks = new Set<string>()
+const loadingPacks = new Map<string, Promise<void>>()
 const query = wx.getLaunchOptionsSync?.()?.query
 const seed = parseRunSeed(query?.seed)
 let afterShow = true
 let currentMusic: Music | undefined
+let musicRequest = 0
 let musicRetryAt: number | undefined
 let musicRetried = false
 const shouldDraw = drawCadence()
@@ -79,6 +84,20 @@ function musicFailed(cue: Music, song?: WxAudio) {
   if (cue === currentMusic && !musicRetried) musicRetryAt = Date.now() + 650
 }
 
+function loadScore(pack: string) {
+  let pending = loadingPacks.get(pack)
+  if (!pending) {
+    pending = new Promise<void>((resolve, reject) =>
+      wx.loadSubpackage!({ name: 'score-' + pack, success: resolve, fail: reject }))
+    loadingPacks.set(pack, pending)
+    pending.then(() => {
+      loadedPacks.add(pack)
+      loadingPacks.delete(pack)
+    }, () => loadingPacks.delete(pack))
+  }
+  return pending
+}
+
 function syncMusic() {
   const next = afterShow ? musicFor(game) : undefined
   if (next === currentMusic) {
@@ -92,13 +111,34 @@ function syncMusic() {
     musicRetried = false
     try { if (previous) songs.get(previous)?.pause() } catch { /* Leave the next cue playable. */ }
   }
+  const request = ++musicRequest
   if (!next) return
+  if (isRecording(next) && wx.loadSubpackage && !loadedPacks.has(recordings[next].pack)) {
+    void loadScore(recordings[next].pack).then(() => {
+      if (request === musicRequest) playMusic(next)
+    }, () => {
+      if (request === musicRequest) musicFailed(next)
+    })
+    return
+  }
+  playMusic(next)
+}
+
+function playMusic(next: Music) {
   let song = songs.get(next)
   try {
     if (!song) {
       const created = wx.createInnerAudioContext()
       song = created
       songs.set(next, created)
+      if (songs.size > 3) {
+        const old = Array.from(songs.keys()).find(id => id !== next)
+        if (old) {
+          const stale = songs.get(old)
+          songs.delete(old)
+          stale?.destroy()
+        }
+      }
       created.onError(() => musicFailed(next, created))
       created.volume = .55
       created.loop = true

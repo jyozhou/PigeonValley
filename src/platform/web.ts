@@ -26,6 +26,7 @@ const songs = new Map<Music, HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
+let musicRequest = 0
 let audioReady = false
 let confirmationScene: Scene | undefined
 const shouldDraw = drawCadence()
@@ -42,13 +43,23 @@ function syncMusic() {
   if (next === currentMusic) return
   if (currentMusic) songs.get(currentMusic)?.pause()
   currentMusic = next
+  const request = ++musicRequest
   if (!next) return
   const song = songs.get(next) ?? new Audio(musicPath(next))
   songs.set(next, song)
+  if (songs.size > 3) {
+    const old = Array.from(songs.keys()).find(id => id !== next)
+    if (old) {
+      const previous = songs.get(old)!
+      songs.delete(old)
+      previous.removeAttribute('src')
+      previous.load()
+    }
+  }
   song.loop = true
   song.volume = .55
   void song.play().catch(() => {
-    if (currentMusic !== next) return
+    if (request !== musicRequest) return
     currentMusic = undefined
     audioReady = false
   })
@@ -100,6 +111,7 @@ const hide = () => {
   game?.hide()
   effects.stop()
   for (const song of songs.values()) song.pause()
+  musicRequest++
   currentMusic = undefined
   confirmationScene = undefined
   audioReady = false

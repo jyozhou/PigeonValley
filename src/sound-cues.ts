@@ -1,3 +1,5 @@
+import { recordingIds, type RecordingId } from './music-library.ts'
+
 export const shotVoices = ['harp', 'zither', 'reed', 'horn', 'chime', 'drum'] as const
 export const shotVariants = [0, 1, 2, 3, 'reply'] as const
 export const chargeSteps = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-step-4', 'charge-step-5',
@@ -5,11 +7,12 @@ export const chargeSteps = ['charge-step-1', 'charge-step-2', 'charge-step-3', '
 export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
   'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', 'warn-sweep', 'warn-forge', 'warn-tide', 'warn-reply',
   'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming'] as const
-export const musicCues = ['title', 'valley', 'hollow', 'tidal'] as const
+export const coreMusicCues = ['title', 'valley', 'hollow', 'tidal'] as const
+export const musicCues = [...coreMusicCues,...recordingIds]
 
 export type ShotVoice = typeof shotVoices[number]
 export type EffectSound = typeof effectCues[number] | `shot-${ShotVoice}-${typeof shotVariants[number]}`
-export type MusicCue = typeof musicCues[number]
+export type MusicCue = typeof coreMusicCues[number] | RecordingId
 
 export function shotCue(voice: ShotVoice, level: number, reply = false): EffectSound {
   const strength = level >= 3 ? 3 : level === 2 ? 2 : level === 1 ? 1 : 0
