@@ -1,5 +1,4 @@
-// The pack name is also the on-demand WeChat directory. Each recording can be auditioned independently.
-export const recordings = {
+const firstVolume = {
   'rookery-dawn': { title:'风沿上的第一班船', pack:'wind', style:'六八拍 · 木笛与尼龙弦' },
   'kite-letter': { title:'纸鸢寄来的三步舞', pack:'wind', style:'圆舞曲 · 曼陀铃与手风琴' },
   'bronze-wing': { title:'钟口飞出一群鸟', pack:'wind', style:'五拍追逐 · 铜锣与低弦' },
@@ -24,8 +23,30 @@ export const recordings = {
   'roost-reprise': { title:'灯灭以前，鸟归以后', pack:'aurora', style:'归巢尾声 · 毡琴与远笛' },
 } as const
 
+const chamberVolume = {
+  'yard-sparrows': { title:'墙头的三句问候', pack:'wind', style:'庭院小曲 · 陶笛与拇指琴对答' },
+  'awning-musette': { title:'屋檐下收起纸伞', pack:'wind', style:'街角三步舞 · 手风琴与羽管短琴' },
+  'kiln-boots': { title:'耐火砖上的鞋印', pack:'kiln', style:'十二八拍 · 弓弦、铜号与链击' },
+  'last-tea': { title:'熄炉之前的茶', pack:'kiln', style:'炉边慢歌 · 弱音短号与颤音琴' },
+  'tide-postcard': { title:'寄过潮线的明信片', pack:'tide', style:'长短句 · 弓擦玻璃与陶笛' },
+  'porcelain-rain': { title:'碎瓷落雨', pack:'tide', style:'五拍与七拍 · 拇指琴交错冰铃' },
+  'basket-market': { title:'挂篮早集开张了', pack:'canopy', style:'切分集市舞 · 拇指琴、口琴与手拍' },
+  'reed-hammock': { title:'在苇叶里睡到午后', pack:'canopy', style:'九八拍摇篮曲 · 哼唱与竖琴' },
+  'lamps-under-ice': { title:'渔火在冰下游', pack:'rime', style:'五拍慢板 · 弓擦玻璃与低音单簧管' },
+  'sand-runs-up': { title:'沙漏向上游', pack:'rime', style:'七拍倒数 · 击弦短琴与拨奏' },
+  'last-tuner': { title:'最后一位调钟师', pack:'belfry', style:'修表匠二重奏 · 羽管短琴与弱音号' },
+  'mint-after-dark': { title:'铸币厅闭门以后的舞', pack:'belfry', style:'米隆加 · 手风琴、短号与鞋跟' },
+  'letters-for-north': { title:'每封信都向北', pack:'aurora', style:'邮船慢歌 · 口琴与毡音钢琴' },
+  'orbit-post': { title:'夜航上弦', pack:'aurora', style:'变拍电子乐 · 柳叶合成音与拇指琴' },
+} as const
+
+export const recordings = { ...firstVolume,...chamberVolume }
 export type RecordingId = keyof typeof recordings
 export const recordingIds = Object.keys(recordings) as RecordingId[]
-export const recordingPacks = [...new Set(recordingIds.map(id=>recordings[id].pack))]
+export const recordingRegions = [...new Set(recordingIds.map(id=>recordings[id].pack))]
+export const regionTitles = {wind:'风谷',kiln:'星窑',tide:'潮镜支路',canopy:'苇海悬圃',rime:'霜玻海峡',belfry:'无针钟城',aurora:'极昼迁台'}
+const packs = new Map(recordingIds.map(id=>[id,recordings[id].pack + (id in chamberVolume ? '-chamber' : '')]))
+export const recordingPack = (id: RecordingId) => packs.get(id)!
+export const recordingPacks = [...new Set(packs.values())]
 export function isRecording(id: string): id is RecordingId { return Object.prototype.hasOwnProperty.call(recordings,id) }
-export const recordingPath = (id: RecordingId) => `music/${recordings[id].pack}/${id}.mp3`
+export const recordingPath = (id: RecordingId) => `music/${recordingPack(id)}/${id}.mp3`

@@ -7,6 +7,7 @@ import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import { openWebStorage } from './web-storage.ts'
 import { rehearsalArena, rehearsalSelection } from '../../web/rehearsal.ts'
+import { chosenMusic, musicChoiceKey, readMusicChoices } from '../../web/music-choices.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
 
@@ -36,13 +37,17 @@ const shouldDraw = drawCadence()
 let game: Game | undefined
 let mounting = false
 let previewReloadPending = false
+let musicChoices = readMusicChoices()
+window.addEventListener('storage', event => {
+  if (event.key === musicChoiceKey || event.key === null) { musicChoices = readMusicChoices(); syncMusic() }
+})
 
 function playSound(id: Sound) {
   if (!document.hidden && navigator.userActivation?.hasBeenActive !== false) effects.play(id)
 }
 
 function syncMusic() {
-  const next = game && audioReady && !document.hidden ? musicFor(game) : undefined
+  const next = game && audioReady && !document.hidden ? chosenMusic(musicFor(game),musicChoices) : undefined
   if (next === currentMusic) return
   if (currentMusic) songs.get(currentMusic)?.pause()
   currentMusic = next

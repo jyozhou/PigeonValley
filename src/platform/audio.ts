@@ -19,11 +19,23 @@ const fieldThemes = {
   canopy:['honey-raft','wren-jig'],rime:['blue-soundings','floe-tango'],
   belfry:['brass-post','escapement'],aurora:['white-harbor','polar-thread'],
 } as const
+const siteThemes: Readonly<Partial<Record<string,RecordingId>>> = {
+  'side-bells':'yard-sparrows',arch:'awning-musette',furnace:'kiln-boots','cool-flue':'last-tea',
+  'seed-market':'basket-market','wasp-borough':'basket-market','lullaby-swale':'reed-hammock','pollen-library':'reed-hammock',
+  'whale-road':'lamps-under-ice','tallow-cove':'lamps-under-ice','needle-well':'sand-runs-up','seal-archive':'sand-runs-up',
+  'spring-lane':'last-tuner','brass-vespers':'last-tuner','escrow-hall':'mint-after-dark','orphan-minute':'mint-after-dark',
+  'letter-cloud':'letters-for-north','pilgrim-pier':'letters-for-north','falling-calendar':'orbit-post','polar-mail':'orbit-post',
+}
 export function musicForRoom(room: Room): Music {
   if (room.kind === 'boss' && guardianThemes[room.id]) return guardianThemes[room.id]
+  const site = siteThemes[room.id]
+  if (site) return site
   const local = migrationRegion(room.region)
   if (local) return fieldThemes[local][room.form === 'shaft' || room.form === 'compact' ? 1 : 0]
-  if (room.region === 'tidal') return room.id === 'moon-arcade' ? 'brackish-glass' : 'tidal'
+  if (room.region === 'tidal') {
+    const alternate = !!room.bounds && room.bounds.w % 2 === 1
+    return room.id === 'moon-arcade' ? alternate ? 'tide-postcard' : 'brackish-glass' : alternate ? 'porcelain-rain' : 'tidal'
+  }
   if (room.region === 'hollow') return room.id === 'kiln' ? 'hollow' :
     room.id === 'cool-flue' || room.id === 'glass' || room.id === 'lanterns' ? 'ember-vigil' : 'copper-shift'
   if (room.kind === 'training' || room.id === 'gate' || room.id === 'trial-bells') return 'valley'

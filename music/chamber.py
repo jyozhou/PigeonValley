@@ -1,0 +1,98 @@
+"""Chamber scores use two independently written lines above a rhythm section.
+
+Bars may change length mid-phrase. A lower-case section letter thins the
+instrumentation. Both voices keep their own rests when they play together.
+"""
+import math
+from dataclasses import dataclass
+
+from arrange import Note, chord, melody
+
+
+@dataclass(frozen=True)
+class ChamberScore:
+    cue: str
+    bpm: int
+    meters: tuple
+    groove: str
+    voices: tuple
+    form: str
+    bars: tuple
+
+
+def chamber(cue, bpm, meters, groove, voices, form, verse):
+    bars = tuple(tuple(part.strip() for part in row.split('|')) for row in verse.strip().splitlines())
+    if len(bars) != 12 or any(len(row) != 3 for row in bars):
+        raise ValueError(f'{cue} needs twelve bars of harmony, first and second player')
+    return ChamberScore(cue,bpm,meters,groove,tuple(voices.split()),form,bars)
+
+
+# Bass is in semitones above its root. Negative accompaniment degrees indicate
+# a voiced chord; positive degrees pick a single note. Timings are eighths.
+RHYTHMS = {
+    'yard': ([(0,0,1.4),(3.5,7,.8),(6,12,1)],[(1,2,.7),(2.5,-1,.9),(5,1,.9),(7,-1,.5)],[(0,'heel'),(3,'rim'),(5.5,'seedpod')]),
+    'musette': ([(0,0,2.4),(3,7,1.1)],[(2,-1,.95),(4,-1,.95)],[(0,'heel'),(4,'paper')]),
+    'hammer': ([(0,0,2.6),(4,0,1),(6,7,2.4),(10,10,1.4)],[(0,0,1.4),(2,2,.6),(4,-1,1.2),(7,1,1),(9,-1,1.4),(11,2,.7)],[(0,'hide'),(3,'chain'),(6,'hide'),(10,'rim')]),
+    'tea': ([(0,0,4.8),(6,7,1.2)],[(.5,1,2.5),(3.5,3,2.3),(6,2,1.7)],[]),
+    'estuary': ([(0,0,3.5)],[(0,0,1.6),(2,2,1.8),(4,1,1.7),(6,3,.9)],[(0,'water')]),
+    'porcelain': ([(0,0,1.5),(3,7,.95)],[(0,0,1.2),(1.5,2,.7),(3,-1,.68),(4.5,1,.45)],[(1,'icechip'),(3.5,'rim')]),
+    'market': ([(0,0,1.4),(3,7,.9),(5.5,12,.95)],[(.5,0,1),(2,-1,.7),(4.5,2,.85),(6.5,-1,.8)],[(0,'hide'),(2,'seedpod'),(3,'clap'),(5,'seedpod'),(6,'clap')]),
+    'cradle': ([(0,0,4.6),(6,7,2.2)],[(0,0,2),(2,1,1.4),(3,2,2.2),(5,3,1.6),(7,2,2.1)],[(6,'paper')]),
+    'underice': ([(0,0,5.4),(7,7,2.3)],[(0,0,3.7),(3,2,2.4),(6.5,1,2.8)],[]),
+    'hourglass': ([(0,0,1),(2.5,7,1),(5,12,1)],[(1,1,.67),(2,2,.6),(4,-1,.8),(6,0,.8)],[(0,'icechip'),(2,'rim'),(4.5,'paper'),(6,'icechip')]),
+    'repair': ([(0,0,2.2),(4,7,1.25)],[(0,0,.85),(1.5,2,.72),(2.5,1,.85),(4,3,.75),(5,1,.75)],[(1,'keytap'),(4,'rim')]),
+    'milonga': ([(0,0,2.15),(3,7,.8),(4,12,1.34),(6.5,7,.9)],[(1.5,-1,.85),(3,-1,.65),(4.5,1,.82),(6,-1,.7)],[(0,'heel'),(3,'rim'),(4,'heel'),(7,'paper')]),
+    'airmail': ([(0,0,3.3),(4,7,2.45)],[(0,0,2.8),(2,2,2.3),(4,1,2.6),(6,3,1.8)],[(0,'heel'),(4,'paper')]),
+    'satellite': ([(0,0,1.35),(2.5,0,.85),(4,12,.9),(6.5,7,.92)],[(0,0,.75),(1,2,.65),(2,1,.72),(3,3,.68),(4,2,.85),(5,1,.72),(6,3,.75),(7,2,.55)],[(0,'subkick'),(2,'paper'),(4,'subkick'),(6,'clap')]),
+}
+
+
+def orchestra(score):
+    notes = []
+    birth = 0
+    lead, reply, comp, bass = score.voices
+    foot, hands, taps = RHYTHMS[score.groove]
+    sections = {'a':0,'b':4,'c':8}
+    held = score.groove in ('tea','cradle','estuary','underice','airmail')
+    for section_no,letter in enumerate(score.form):
+        quiet = letter.islower()
+        for within in range(4):
+            idx = sections[letter.lower()]+within
+            beats = score.meters[idx%len(score.meters)]
+            chordname, first, second = score.bars[idx]
+            root, tones = chord(chordname)
+            # A breath at the end of a phrase is accounted for in the loop length.
+            breath = 1.035 if held and within == 3 else 1
+            eighth = 30/score.bpm*breath
+            final = section_no == len(score.form)-1 and within == 3
+            body = .86 if quiet else 1
+            def sound(voice,key,pos,duration,gain,pan):
+                if not 0 <= pos < beats:
+                    return
+                notes.append(Note(voice,key,birth+pos*eighth,max(.045,duration*eighth),gain*body,pan))
+            for part, voice, pan in [(first,lead,-.16),(second,reply,.28)]:
+                for ordinal,(pos,key,dur) in enumerate(melody(part,beats)):
+                    # During a thin statement, let each soloist finish speaking
+                    # before the other enters. The last section restores their duet.
+                    if quiet and voice == reply and (within%2 == 0 or pos < beats*.50):
+                        continue
+                    attack = .83 if pos == 0 else .72 if dur >= 2 else .65
+                    if voice == reply:
+                        attack *= .80 if pos < beats*.5 else .94
+                    dur *= .95 if held or dur>=2 else .79
+                    offset = .024*math.sin(idx*3.7+ordinal*1.3) if pos else 0
+                    sound(voice,key,pos+offset,dur,attack,pan)
+            for j,(pos,interval,dur) in enumerate(foot):
+                if quiet and j%2 or final and pos > beats*.65:continue
+                sound(bass,root+interval,pos,dur,.57 if j==0 else .43,-.035)
+            for j,(pos,degree,duration) in enumerate(hands):
+                if quiet and (j+within)%2 or final and pos >= beats-1:continue
+                keys = tones[1:4] if degree<0 else [tones[degree%len(tones)]]
+                for h,key in enumerate(keys):
+                    sound(comp,key,pos+.029*h,duration,.26 if len(keys)>1 else .35,-.34+.08*h)
+            if not quiet or within==3:
+                for j,(pos,voice) in enumerate(taps):
+                    if final and pos>beats/2 or quiet and j:continue
+                    sound(voice,45,pos,.6,.45 if j==0 else .30,.03 if j==0 else -.21+j*.08)
+            birth += beats*eighth
+    return notes,birth

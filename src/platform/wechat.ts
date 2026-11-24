@@ -5,7 +5,7 @@ import { SaveJournal } from '../save.ts'
 import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
-import { isRecording, recordings } from '../music-library.ts'
+import { isRecording, recordingPack } from '../music-library.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
 interface TouchEvent { changedTouches: WxTouch[] }
@@ -113,8 +113,8 @@ function syncMusic() {
   }
   const request = ++musicRequest
   if (!next) return
-  if (isRecording(next) && wx.loadSubpackage && !loadedPacks.has(recordings[next].pack)) {
-    void loadScore(recordings[next].pack).then(() => {
+  if (isRecording(next) && wx.loadSubpackage && !loadedPacks.has(recordingPack(next))) {
+    void loadScore(recordingPack(next)).then(() => {
       if (request === musicRequest) playMusic(next)
     }, () => {
       if (request === musicRequest) musicFailed(next)

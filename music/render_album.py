@@ -12,16 +12,21 @@ import numpy as np
 from scipy.signal import butter, sosfilt
 
 from arrange import arrange
+from chamber import ChamberScore, orchestra
+from flyway_book import flyway_scores
 from scorebook import scores
 
 RATE = 32000
 TAU = math.tau
-PERCUSSION = {'kick','frame','brush','metalhit','forge','water','shaker','tick','electric','low'}
+PERCUSSION = {'kick','frame','brush','metalhit','forge','water','shaker','tick','electric','low',
+              'hide','heel','rim','clap','icechip','paper','chain','seedpod','keytap','subkick'}
 PLUCK = {
     'nylon': (.009,.58,[1,.45,.21,.09,.07]), 'mandolin': (.005,.47,[1,.61,.35,.25,.21,.12]),
     'dulcimer': (.003,.69,[1,.69,.49,.38,.26,.17,.13]), 'harp': (.012,.95,[1,.45,.20,.16,.09]),
     'pluck': (.006,.41,[1,.44,.26,.20,.08]), 'bass': (.013,.71,[1,.60,.25,.11,.06]),
     'upright': (.015,.73,[1,.62,.19,.16,.06]), 'felt': (.012,.99,[1,.57,.25,.14,.06]),
+    'wire': (.004,.65,[1,.28,.59,.17,.29,.10,.11]), 'rubberbass': (.019,.37,[1,.48,.13,.052]),
+    'spinet': (.004,.58,[1,.71,.47,.18,.27,.12,.14,.06]), 'pizz': (.01,.39,[1,.76,.18,.075,.09]),
 }
 MALLETS = {
     'glass': ([1,2.004,3.99,6.74],[1,.26,.17,.08],1.3),
@@ -29,6 +34,8 @@ MALLETS = {
     'musicbox': ([1,2.012,3.80,6.21],[1,.41,.13,.09],.96),
     'mallet': ([1,3.97,8.93],[1,.34,.11],.57), 'marimba': ([1,4,9.12],[1,.50,.14],.46),
     'metal': ([1,2.72,4.15,6.84],[1,.39,.24,.15],.58),
+    'mbira': ([1,2.02,4.83,6.19],[1,.20,.35,.10],.83),
+    'vibraphone': ([1,3.99,10.06],[1,.22,.09],1.65),
 }
 SUSTAIN = {
     'flute': (.087,.17,[1,.17,.12,.03],.005), 'whistle': (.045,.11,[1,.11,.05,.03],.0033),
@@ -42,6 +49,13 @@ SUSTAIN = {
     'synthbass': (.014,.13,[1,.49,.25,.10],.001),
     'pad': (.24,.52,[1,.41,.24,.16,.09],.002),
     'hum': (.14,.25,[1,.31,.51,.20,.16,.06,.06],.0042),
+    'bandoneon': (.064,.13,[1,.49,.56,.25,.31,.14,.15,.09],.0013),
+    'ocarina': (.067,.14,[1,.085,.045,.014],.0028),
+    'gamba': (.11,.22,[1,.47,.59,.25,.33,.12,.13,.09,.06],.0036),
+    'mutedcornet': (.089,.18,[.75,1,.62,.29,.15,.08,.06],.0029),
+    'bowglass': (.23,.45,[1,.13,.035,.007],.0019),
+    'harmonica': (.09,.17,[1,.4,.72,.2,.35,.08,.14],.0031),
+    'airpad': (.28,.47,[1,.29,.14,.23,.07],.002),
 }
 
 
@@ -52,10 +66,28 @@ def envelope(t, attack, gate, release):
 def oscillator(note, rng):
     voice, gate = note.voice, note.length
     if voice in PERCUSSION:
-        span=.31 if voice in ('kick','low','forge') else .14
+        span=.31 if voice in ('kick','low','forge','subkick','hide','heel') else .14
         t=np.arange(math.ceil(span*RATE))/RATE
         noise=rng.standard_normal(t.size)
-        if voice in ('kick','low','frame','forge','electric'):
+        if voice in ('hide','heel','subkick'):
+            freq={'hide':115,'heel':76,'subkick':47}[voice]
+            phase=TAU*(freq*t+1.8*(1-np.exp(-29*t)))
+            sound=(np.sin(phase)+.31*np.sin(phase*1.46))*np.exp(-t*(16 if voice=='subkick' else 27))
+            sound+=noise*np.exp(-t*155)*(.22 if voice=='heel' else .12)
+        elif voice in ('clap','paper','seedpod','chain'):
+            band={'clap':(780,3600),'paper':(3200,6500),'seedpod':(1900,7800),'chain':(1200,8100)}[voice]
+            grit=sosfilt(butter(2,band,btype='bandpass',fs=RATE,output='sos'),noise)
+            taps={'clap':[0,.013,.027],'paper':[0,.035],'seedpod':[0,.018,.041,.067],'chain':[0,.021,.047]}[voice]
+            sound=np.zeros_like(t)
+            for i,offset in enumerate(taps):
+                travel=np.maximum(0,t-offset)
+                sound+=grit*(t>=offset)*np.exp(-travel*(73 if voice!='paper' else 46))*(.85-i*.14)
+            if voice=='chain':sound+=.29*np.sin(TAU*1580*t)*np.exp(-t*45)
+        elif voice in ('rim','icechip','keytap'):
+            freq={'rim':610,'icechip':1480,'keytap':265}[voice]
+            sound=(np.sin(TAU*freq*t)+.62*np.sin(TAU*freq*2.47*t))*np.exp(-t*(91 if voice=='rim' else 59))*.56
+            sound+=noise*np.exp(-t*230)*.15
+        elif voice in ('kick','low','frame','forge','electric'):
             freq={'kick':49,'low':66,'frame':158,'forge':104,'electric':90}[voice]
             phase=TAU*(freq*t+2*(1-np.exp(-35*t)))
             sound=(np.sin(phase)+.19*np.sin(phase*1.57))*np.exp(-t*(15 if voice=='kick' else 23))
@@ -81,7 +113,10 @@ def oscillator(note, rng):
             sound+=amp*np.sin(base*k*stiff)*np.exp(-t*(.85+.72*k)/decay)
         if voice in ('mandolin','dulcimer','felt','harp'):
             sound=.82*sound+.22*np.sin(base*1.0017)*np.exp(-t/decay)
-        if voice in ('upright','bass'):
+        if voice in ('pizz','spinet','wire'):
+            click=sosfilt(butter(2,min(8000,f*6),fs=RATE,output='sos'),rng.standard_normal(t.size))
+            sound+=click*.11*np.exp(-t*75)
+        if voice in ('upright','bass','rubberbass','pizz'):
             sound+=.14*np.sin(base*(1+.022*np.exp(-35*t)))*np.exp(-t*8)
         return sound*envelope(t,attack,gate,release)*.69
     if voice in MALLETS:
@@ -90,6 +125,7 @@ def oscillator(note, rng):
         for i,(ratio,amp) in enumerate(zip(ratios,amps)):
             if f*ratio>RATE*.46: continue
             sound+=amp*np.sin(base*ratio)*np.exp(-t*(1.5+.95*i)/decay)
+        if voice=='vibraphone':sound*=.86+.14*np.cos(TAU*4.2*t)
         return sound*envelope(t,.006,gate,release)*.83
     attack,release,partials,vibrato=SUSTAIN[voice]
     # Integrate a small pitch oscillation. Modulating radians directly by t would widen the vibrato on held notes.
@@ -99,9 +135,11 @@ def oscillator(note, rng):
     for k,amp in enumerate(partials,1):
         if f*k>RATE*.44: break
         sound+=amp*np.sin(phase*k)*(.87+.13*np.exp(-t*k*3))
-    if voice in ('accordion','bowed','pad'):
+    if voice in ('accordion','bowed','pad','bandoneon','airpad'):
         sound=.75*sound+.21*np.sin(base*.9978)+.11*np.sin(base*2.0035)
-    if voice in ('flute','whistle','bassclar','viola','cello'):
+    if voice=='bowglass':
+        sound+=.19*np.sin(base*2.709)*np.minimum(1,t/.31)+.082*np.sin(base*4.16)
+    if voice in ('flute','whistle','bassclar','viola','cello','gamba','ocarina','harmonica','mutedcornet'):
         air=sosfilt(butter(2,min(5800,f*5),fs=RATE,output='sos'),rng.standard_normal(t.size))
         sound+=air*(.11 if voice=='flute' else .045)*(.45+np.exp(-t*11))
     swell=.85+.15*np.sin(np.pi*np.minimum(1,t/max(.18,gate)))
@@ -109,7 +147,7 @@ def oscillator(note, rng):
 
 
 def render(score):
-    notes,length=arrange(score)
+    notes,length=orchestra(score) if isinstance(score,ChamberScore) else arrange(score)
     rng=np.random.default_rng(zlib.crc32(score.cue.encode()))
     frames=round(length*RATE)
     mix=np.zeros((frames,2),np.float64)
@@ -123,7 +161,7 @@ def render(score):
         mix[start:start+chunk]+=stereo[:chunk]
         if chunk<len(mono):mix[:len(mono)-chunk]+=stereo[chunk:]
     # Early reflections cross the loop boundary. The right and left filters share an impulse train but not a delay.
-    wetness=.17 if score.groove in ('drift','shadow','boat','tide') else .083
+    wetness=.17 if score.groove in ('drift','shadow','boat','tide','underice','estuary','airmail') else .083
     for channel in range(2):
         dry=mix[:,channel].copy()
         for delay,gain in [(37,.65),(67,.43),(107,.31),(157,.23),(229,.15),(311,.09)]:
@@ -141,8 +179,9 @@ def main():
     parser.add_argument('cues',nargs='*')
     args=parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
-    if set(args.cues)-{s.cue for s in scores}:parser.error('Unknown recording')
-    for score in scores:
+    catalog=[*scores,*flyway_scores]
+    if set(args.cues)-{s.cue for s in catalog}:parser.error('Unknown recording')
+    for score in catalog:
         if args.cues and score.cue not in args.cues:continue
         audio=render(score)
         with tempfile.TemporaryDirectory() as work:

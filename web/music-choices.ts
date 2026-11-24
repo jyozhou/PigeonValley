@@ -1,0 +1,36 @@
+import { isRecording, recordings, type RecordingId } from '../src/music-library.ts'
+import type { Music } from '../src/platform/audio.ts'
+
+export const musicChoiceKey = 'pigeonvalley-room-music-v1'
+export const musicScenes = {
+  wind:'风谷 · 探索', 'wind-boss':'风谷 · 回音钟守',kiln:'星窑 · 探索','kiln-boss':'星窑 · 炉心',
+  tide:'潮镜 · 探索','tide-boss':'潮镜 · 听潮鸮',canopy:'苇海 · 探索','canopy-boss':'苇海 · 百房蜂后',
+  rime:'霜玻 · 探索','rime-boss':'霜玻 · 龙骨鹤',belfry:'钟城 · 探索','belfry-boss':'钟城 · 报时鹭',
+  'belfry-hidden':'钟城 · 黑刻双影',aurora:'极昼 · 探索','aurora-boss':'极昼 · 信天翁',ending:'归巢尾声',
+} as const
+export type MusicScene = keyof typeof musicScenes
+export type MusicChoices = Partial<Record<MusicScene,RecordingId>>
+const exceptions: Partial<Record<Music,MusicScene>> = {
+  valley:'wind',hollow:'kiln',tidal:'tide','bronze-wing':'wind-boss','furnace-dance':'kiln-boss',
+  'other-shore':'tide-boss','queen-in-gold':'canopy-boss','keel-fracture':'rime-boss','clock-noon':'belfry-boss',
+  'lost-hour':'belfry-hidden','return-flock':'aurora-boss','roost-reprise':'ending',
+}
+export function sceneForSong(song: Music) {
+  return exceptions[song] ?? (isRecording(song) ? recordings[song].pack : undefined)
+}
+export function chosenMusic(song: Music | undefined, choices: MusicChoices) {
+  if (!song) return
+  const scene=sceneForSong(song)
+  return scene && choices[scene] || song
+}
+export function readMusicChoices(): MusicChoices {
+  const choices: MusicChoices = {}
+  try {
+    const items=JSON.parse(localStorage.getItem(musicChoiceKey) ?? '{}')
+    for (const scene of Object.keys(musicScenes) as MusicScene[]) {
+      const id=items?.[scene]
+      if (typeof id==='string' && isRecording(id)) choices[scene]=id
+    }
+  } catch { /* The album remains usable with storage disabled. */ }
+  return choices
+}

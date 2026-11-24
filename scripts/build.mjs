@@ -2,7 +2,7 @@ import { build, context } from 'esbuild'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { validateContent } from '../src/content.ts'
@@ -89,7 +89,7 @@ function previewSounds(out) {
             const destination = catalog.recordingPath(id)
             watchFiles.push(file)
             if (copies.get(destination) !== stamp) {
-              await mkdir(resolve(out, 'music', catalog.recordings[id].pack), { recursive: true })
+              await mkdir(dirname(resolve(out, destination)), { recursive: true })
               await copyFile(file, resolve(out, destination))
               copies.set(destination, stamp)
             }
