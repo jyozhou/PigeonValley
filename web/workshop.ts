@@ -8,7 +8,7 @@ import { parseRunSeed } from '../src/math.ts'
 import { bossChapters, habitats, migrationRegion } from '../src/migration-chapters.ts'
 import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
-import { rehearsalSelection } from './rehearsal.ts'
+import { canVisitMarket,rehearsalSelection } from './rehearsal.ts'
 import { echoStudies } from '../src/echo-score.ts'
 
 const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
@@ -132,13 +132,16 @@ function stageOptions() {
   for (const group of groups.values()) if (group !== bosses) arena.append(group)
 }
 
+let previousMarket:{room:Room;seed:number;available:boolean}|undefined
 function updateLink() {
   const room: Room = rooms.find(room => room.id === arena.value) ?? trialRoom
   const validSeed = parseRunSeed(seed.value)
   const hint = node('hint')
   const face = node<HTMLImageElement>('foe-portrait')
   const quiet = node<HTMLAnchorElement>('quiet-study')
+  const market = node<HTMLAnchorElement>('market-visit')
   quiet.hidden=true
+  market.hidden=true
   const portrait = guardianPortrait(room.id)
   face.hidden = !portrait
   if (portrait && face.getAttribute('src') !== guardianPortraits[portrait]) face.src = guardianPortraits[portrait]
@@ -160,6 +163,12 @@ function updateLink() {
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
   params.set('audition', '1')
   launch.href = './index.html?' + params
+  if(previousMarket?.room!==room || previousMarket.seed!==validSeed)
+    previousMarket={room,seed:validSeed,available:canVisitMarket(room,validSeed)}
+  if(previousMarket.available){
+    market.href=launch.href+'&market=1'
+    market.hidden=false
+  }
   if(echoStudies[room.id]){
     params.set('study','1')
     quiet.href='./index.html?'+params

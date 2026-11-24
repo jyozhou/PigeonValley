@@ -1,7 +1,7 @@
 import { hasRoomAt, isFinal, SHOWCASE_CAMPAIGN } from '../src/campaign.ts'
 import { gearById, roomById, STARTER_LOADOUT, type GearSlot, type Loadout } from '../src/content.ts'
 import { parseRunSeed } from '../src/math.ts'
-import { ROOM_LAYOUT, seededRoom } from '../src/room-world.ts'
+import { propsIn, ROOM_LAYOUT, seededRoom } from '../src/room-world.ts'
 import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
 import type { Room } from '../src/content.ts'
@@ -28,4 +28,12 @@ export function rehearsalDepth(room:Room,seed:number) {
 
 export function rehearsalArena({ room, seed }: ReturnType<typeof rehearsalSelection>) {
   return room===trialRoom ? room : seededRoom(room,seed,rehearsalDepth(room,seed))
+}
+
+export function canVisitMarket(room:Room,seed:number) {
+  if(room===trialRoom)return false
+  const depth=rehearsalDepth(room,seed)
+  const stage={campaign:SHOWCASE_CAMPAIGN,depth,layout:ROOM_LAYOUT,seed} as const
+  if(isFinal(stage) || !hasRoomAt(stage,room.id))return false
+  return propsIn(seededRoom(room,seed,depth),seed,depth,false).some(prop=>prop.kind==='shop')
 }

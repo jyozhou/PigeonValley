@@ -20,7 +20,8 @@ import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook'
-export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
+export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void
+  ware?:{item:Offer|'medicine'|'crystal';name:string;detail:string;price:number;sold:boolean} }
 export interface CombatViewport { screen: Rect; safe: Rect }
 interface RoutePreview {
   id: string
@@ -120,6 +121,8 @@ export class Game {
   private nearbyGear?: GearDrop
   private shopWares: readonly Offer[] = []
   private shopShelf = weaponShelf
+  private shopOpenedAt = 0
+  private saleAt = -Infinity
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
   private equipmentAttributes?: { loadout: Readonly<Loadout>; slot: GearSlot; offer?: Offer; view: AttributeView; scroll: number }
   gearChoice?: GearChoice
@@ -187,6 +190,11 @@ export class Game {
   private get shopGear() { return this.shopWares[this.shopShelf-weaponShelf] }
   get shopGearPrice() { return this.merchantPrice(stock[this.shopShelf].price) }
   get shopName() { return this.shopWares.length === 2 ? marketName(this.world?.room.region) : '行旅商店' }
+  get merchantPose() {
+    const now=this.presentationNow ?? 0
+    if(now-this.saleAt<2300)return 1
+    return !this.settings.reducedMotion && (now-this.shopOpenedAt)%14500>10500 ? 2:0
+  }
   get resourceGain() { return this.gainedResources }
   get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
   get portalLocked() { return this.battle?.result !== 'clear' && (this.run?.expedition?.sealed || this.battle?.room.kind === 'boss') }
@@ -447,12 +455,20 @@ export class Game {
           if (index >= weaponShelf) {
             const offer = this.shopWares[index-weaponShelf]
             const label = offer ? `${slotLabels[offer.slot]} · ${equipment(offer.slot, offer.id)!.name}` : name
-            return button(sold ? '已售 · ' + label : offer ? `${label}  ${cost}枚` : '暂无 · ' + label, 276 + index * 55,
+            const shelf=button(sold ? '已售 · ' + label : offer ? `${label}  ${cost}枚` : '暂无 · ' + label, 276 + index * 55,
               () => this.previewShopGear(index), undefined, !!offer && !sold && this.purse >= cost)
+            if(offer){
+              const definition=equipment(offer.slot,offer.id)!
+              shelf.ware={item:offer,name:definition.name,detail:slotLabels[offer.slot]+' · 点开比较',price:cost,sold}
+            }
+            return shelf
           }
           const full = index === 0 && this.battle?.player.hp === this.maxHp || index === 1 && this.fieldEnergy === travel.maxEnergy
-          return button(sold ? '已售 · ' + name : `${name}  ${cost}枚`, 276 + index * 55,
+          const shelf=button(sold ? '已售 · ' + name : `${name}  ${cost}枚`, 276 + index * 55,
             () => this.buy(index), undefined, !sold && !full && this.purse >= cost)
+          shelf.ware={item:index===0?'medicine':'crystal',name:index===0?'行旅药':'风晶',
+            detail:index===0?'恢复 2 生命':'补充 35 门能',price:cost,sold}
+          return shelf
         }), button('返回房间', 509, () => this.returnToRoom())]
       case 'shopPreview': {
         const price = this.shopGearPrice
@@ -1120,6 +1136,8 @@ export class Game {
     const { battle, world, run } = this
     if (!world || !battle || !run) return
     this.shopShelf = weaponShelf
+    this.shopOpenedAt = this.presentationNow ?? 0
+    this.saleAt = -Infinity
     if ((run.layout ?? 0) >= MARKET_LAYOUT) {
       this.shopWares = merchantWares(battle.room,run.seed,run.depth)
     } else {
@@ -1172,6 +1190,7 @@ export class Game {
       player.hp = hp
       this.grantResources(0, energy)
       this.fieldCoins = coins
+      this.saleAt = this.presentationNow ?? 0
       if (offer) this.open('shop')
       this.notice = offer ? '装备已放在商店旁' : '购买成功'
       this.playEffect('pickup')

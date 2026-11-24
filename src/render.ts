@@ -19,6 +19,8 @@ import rimeArt from '../art/gallery/rime.jpg'
 import belfryArt from '../art/gallery/belfry.jpg'
 import auroraArt from '../art/gallery/aurora.jpg'
 import shoreMaterials from '../art/gallery/shore-materials.jpg'
+import sparrowMerchant from '../art/gallery/sparrow-merchant.png'
+import { paintSparrow,stalls } from './sparrow-merchant.ts'
 import { paintHabitatShell, habitatStone } from './habitat-material.ts'
 import type { MigrationRegion } from './migration-chapters.ts'
 import type { BattleVisual } from './battle.ts'
@@ -55,7 +57,7 @@ type Backdrop = keyof typeof environment | MigrationRegion
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void, failed: () => void) => void
 const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait, combat: alingCombat,
-  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, coast:shoreMaterials, ...guardianPortraits, ...flightSheets }
+  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, coast:shoreMaterials, merchant:sparrowMerchant, ...guardianPortraits, ...flightSheets }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 
@@ -389,14 +391,20 @@ function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
   } else if (prop.kind === 'portal') {
     portalArt(ctx, prop, game, now)
   } else if (prop.kind === 'shop') {
+    const stall=stalls[game.world?.room.region ?? 'wind']
     rect(ctx, x - 21, y - 22, 3, 36, '#9d7566')
     rect(ctx, x + 18, y - 22, 3, 36, '#9d7566')
-    plate(ctx, x - 25, y - 27, 50, 10, '#624151', gold, 3)
-    for (let i = 0; i < 4; i++) rect(ctx, x - 21 + i * 11, y - 24, 7, 5, '#c88181')
+    plate(ctx, x - 25, y - 29, 50, 10, stall.cloth, stall.stitch, 3)
+    for (let i = 0; i < 5; i++) {
+      rect(ctx, x - 22 + i * 10, y - 24, 4, 5, stall.stitch)
+      rect(ctx, x - 22 + i * 10, y - 19, 7, 2, stall.cloth)
+    }
+    paintSparrow(ctx,Math.round(x)-9,Math.round(y)-18,game.settings.reducedMotion?0:game.battle?.tick ?? 0,game.nearestProp===prop)
     plate(ctx, x - 19, y + 1, 38, 9, '#785959', '#ca9c76', 2)
-    circle(ctx, x, y - 8, 7, '#995f49')
-    circle(ctx, x, y - 8, 4, gold)
-    rect(ctx, x - 1, y - 12, 2, 7, '#b67a4f')
+    rect(ctx,x-15,y-1,8,2,'#e0ab6f')
+    rect(ctx,x-14,y-3,5,2,'#efc682')
+    path(ctx,[x+8,y+4,x+15,y+4,x+15,y+11,x+12,y+9,x+8,y+11],stall.cloth)
+    line(ctx,x+10,y+5,x+13,y+5,stall.stitch)
   } else if (game.world?.room.region === 'tidal') {
     rect(ctx, x - 13, y + 6, 26, 9, '#365766')
     plate(ctx, x - 9, y - 22, 18, 31, '#2e535d', '#9bd2c8', 4)
@@ -2133,7 +2141,7 @@ function flightJournal(ctx: Context, book: NonNullable<Game['flightBook']>) {
   })
 }
 
-function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, drawBird: BirdPainter, portrait?: Artwork, boss?: Artwork) {
+function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, drawBird: BirdPainter, portrait?: Artwork, boss?: Artwork, merchant?:Artwork) {
   if (illustratedEnding) {
     const top = view.y + view.h * .37
     const shade = ctx.createLinearGradient(0, top, 0, view.y + view.h)
@@ -2165,9 +2173,27 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
       if (notice) text(ctx, notice, 180, 417, 11, gold, 'center', false, 290)
     }
   } else if (game.scene === 'shop') {
-    plate(ctx, 25, 164, 310, 404, surface, stroke, 8)
-    header(ctx, game.shopName, 200, `羽币 ${game.purse}　·　门能 ${game.energy}`)
-    text(ctx, game.notice ?? '轻点货架，比较随身装备', 180, 252, 11, mint, 'center')
+    const stall=stalls[game.world?.room.region ?? 'wind']
+    plate(ctx,25,69,310,499,'#282d30',stall.stitch,8)
+    plate(ctx,30,74,300,143,stall.cloth,undefined,5)
+    if(merchant) {
+      const frame=merchant.width/3
+      ctx.save()
+      ctx.imageSmoothingEnabled=true
+      ctx.drawImage(merchant.image,frame*game.merchantPose,0,frame,merchant.height,33,77,140,140)
+      ctx.restore()
+    } else {
+      ctx.save();ctx.translate(58,104);ctx.scale(5,5)
+      paintSparrow(ctx,0,0,0,true);ctx.restore()
+    }
+    plate(ctx,161,81,164,127,'#223133e8',undefined,4)
+    text(ctx,game.shopName,173,106,19,ink,'left',true,143)
+    text(ctx,'麻雀行商',173,131,11,stall.stitch)
+    const words=game.merchantPose===1 ? ['收好呀。','路上再见。'] : stall.greeting
+    words.forEach((words,i)=>text(ctx,words,173,157+i*21,12,ink,'left',false,142))
+    text(ctx,`羽币 ${game.purse}`,60,233,13,gold,'left',true)
+    text(ctx,`门能 ${game.energy ?? 0}`,298,233,13,mint,'right')
+    text(ctx,game.notice ?? '轻点货架，比较随身装备',180,256,11,muted,'center')
   } else if (game.scene === 'story') {
     plate(ctx, 25, 207, 310, 304, surface, stroke, 8)
     header(ctx, '谷中记事', 253)
@@ -2408,6 +2434,21 @@ function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game[
   const y = top + (pressed ? 2 : 0)
   const { title, detail, primary } = button
   const compact = w < 80
+  if(button.ware){
+    const {item,name,detail,price,sold}=button.ware
+    const cy=y+h/2,cx=x+24
+    plate(ctx,x,y,w,h,sold?'#292e30':pressed?'#404236':'#343a38',primary?'#a79d74':'#5d6661',4)
+    plate(ctx,x+5,y+5,39,h-10,'#242d2e',undefined,3)
+    if(item==='medicine')potionIcon(ctx,cx,cy)
+    else if(item==='crystal'){
+      diamond(ctx,cx,cy,8,12,'#559995','#bbefda')
+      path(ctx,[cx,cy-9,cx+5,cy,cx,cy+6],mint)
+    } else drawGearGlyph(ctx,cx,cy,item.slot,item.id,equipment(item.slot,item.id)!.color,28)
+    text(ctx,name,x+54,y+17,15,sold?muted:ink,'left',true,w-137)
+    text(ctx,detail,x+54,y+35,11,muted,'left',false,w-123)
+    text(ctx,sold?'售罄':price+' 羽币',x+w-13,cy,13,sold?muted:gold,'right',true)
+    return
+  }
   if (route) {
     const riskColor = route.risk === 'risky' ? threat : route.risk === 'safe' ? mint : gold
     plate(ctx, x, y + 3, w, h, '#0a1425', undefined, 7)
@@ -2565,7 +2606,7 @@ export class Renderer {
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
-      overlay(ctx, game, view, illustratedEnding, this.playerPainter, portrait, boss)
+      overlay(ctx, game, view, illustratedEnding, this.playerPainter, portrait, boss, game.scene==='shop' ? this.image('merchant') : undefined)
     controls(ctx, game, trainingArt)
     if (game.saving) {
       const { safe, center } = game.hud
