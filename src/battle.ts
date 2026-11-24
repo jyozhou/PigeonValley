@@ -11,6 +11,7 @@ import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
+import { aimLob } from './arcing-notes.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67 }
@@ -258,20 +259,35 @@ export class Battle {
 
   private findTarget(bulletRadius: 3 | 4) {
     const origin = this.reachableBodyCenter
+    const shot = (bulletRadius === 3 ? this.stats.tap : this.stats.charge).shot
+    const walls = this.bulletWalls[bulletRadius]
     let best: Target | undefined
+    let bestAngle = this.player.face
     let bestScore = Infinity
     let visible = false
     for (const target of this.targets) {
       if (target.hp <= 0) continue
-      const obstructed = this.bulletWalls[bulletRadius].some(wall => segmentRect(origin, target, wall) < 1)
+      let lob: number | undefined
+      if (shot.gravity) {
+        const frames = shot.life ?? 165
+        lob = aimLob(origin, target, shot.speed, shot.gravity, frames, this.bounds, walls)
+        if (lob === undefined) {
+          const range = Math.max(1,distance(origin,target))
+          const f = Math.max(0, 1 - (target.data.radius + bulletRadius) * .72 / range)
+          const near = {x:origin.x + f * (target.x-origin.x),y:origin.y + f * (target.y-origin.y)}
+          lob = aimLob(origin, near, shot.speed, shot.gravity, frames, this.bounds, walls)
+        }
+      }
+      const obstructed = shot.gravity ? lob === undefined : walls.some(wall => segmentRect(origin, target, wall) < 1)
       const score = distance(origin, target) + (obstructed ? this.bounds.w + this.bounds.h : 0)
       if (score < bestScore) {
         best = target
+        bestAngle = lob ?? angleTo(origin,target)
         bestScore = score
         visible = !obstructed
       }
     }
-    return { angle: best ? angleTo(origin, best) : this.player.face, target: best, visible,
+    return { angle: bestAngle, target: best, visible,
       hasTarget: best !== undefined, near: visible && bestScore <= 90 }
   }
 
