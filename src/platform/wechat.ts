@@ -5,6 +5,7 @@ import { SaveJournal } from '../save.ts'
 import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
+import {MusicMix} from './music-mix.ts'
 import { isRecording, recordingPack } from '../music-library.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
@@ -60,13 +61,13 @@ const effects = new EffectVoices(() => {
   return sound
 }, sound => sound.stop(), Date.now)
 const songs = new Map<Music, WxAudio>()
+const musicMix=new MusicMix<WxAudio>()
 const loadedPacks = new Set<string>()
 const loadingPacks = new Map<string, Promise<void>>()
 const query = wx.getLaunchOptionsSync?.()?.query
 const seed = parseRunSeed(query?.seed)
 let afterShow = true
 let currentMusic: Music | undefined
-let audibleMusic: Music | undefined
 let musicRequest = 0
 let musicRetryAt: number | undefined
 let musicRetried = false
@@ -86,7 +87,7 @@ function playSound(id: Sound) {
 function musicFailed(cue: Music, song?: WxAudio) {
   if (song) {
     if (songs.get(cue) !== song) return
-    if (audibleMusic === cue) audibleMusic = undefined
+    musicMix.discard(song,Date.now())
     songs.delete(cue)
     try { song.destroy() } catch { /* The platform may have released the failed context. */ }
   }
@@ -109,6 +110,15 @@ function loadPack(pack: string) {
 
 function syncMusic() {
   const next = afterShow ? musicFor(game) : undefined
+  musicMix.step(Date.now())
+  if(songs.size>3){
+    for(const [id,song] of songs){
+      if(id===next || id===currentMusic || musicMix.has(song))continue
+      songs.delete(id)
+      try{song.destroy()}catch{ /* The platform can release an idle context first. */ }
+      if(songs.size<=3)break
+    }
+  }
   if (next === currentMusic) {
     if (musicRetryAt === undefined || Date.now() < musicRetryAt) return
     musicRetryAt = undefined
@@ -118,15 +128,14 @@ function syncMusic() {
     currentMusic = next
     musicRetryAt = undefined
     musicRetried = false
-    if (previous && previous !== audibleMusic) pauseSong(previous)
+    if (previous && !musicMix.has(songs.get(previous))) pauseSong(previous)
   }
   const request = ++musicRequest
   if (!next) {
-    if (audibleMusic) pauseSong(audibleMusic)
-    audibleMusic = undefined
+    musicMix.stop()
     return
   }
-  if (next === audibleMusic) return
+  if (musicMix.current && songs.get(next)===musicMix.current) return
   const pack = isRecording(next) ? 'score-' + recordingPack(next) : undefined
   if (pack && wx.loadSubpackage && !loadedPacks.has(pack)) {
     void loadPack(pack).then(() => {
@@ -148,32 +157,23 @@ function playMusic(next: Music) {
   const started = () => {
     if (songs.get(next) !== song) return
     if (currentMusic !== next) {
-      if (audibleMusic !== next) pauseSong(next)
+      if (!musicMix.has(song)) pauseSong(next)
       return
     }
-    if (audibleMusic && audibleMusic !== next) pauseSong(audibleMusic)
-    audibleMusic = next
+    if(song)musicMix.join(song,Date.now())
   }
   try {
     if (!song) {
       const created = wx.createInnerAudioContext()
       song = created
       songs.set(next, created)
-      if (songs.size > 3) {
-        const old = Array.from(songs.keys()).find(id => id !== next && id !== audibleMusic)
-        if (old) {
-          const stale = songs.get(old)
-          songs.delete(old)
-          stale?.destroy()
-        }
-      }
       created.onError(() => musicFailed(next, created))
       created.onPlay?.(started)
-      created.volume = .55
       created.loop = true
       created.src = musicPath(next,'mp3')
     }
     if (songs.get(next) === song) {
+      musicMix.prepare(song)
       song.play()
       if (!song.onPlay) started()
     }

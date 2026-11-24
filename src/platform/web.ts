@@ -5,6 +5,7 @@ import { SaveJournal } from '../save.ts'
 import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
+import {MusicMix} from './music-mix.ts'
 import { openWebStorage } from './web-storage.ts'
 import { canVisitMarket,rehearsalArena, rehearsalDepth, rehearsalSelection } from '../../web/rehearsal.ts'
 import { echoStudies } from '../echo-score.ts'
@@ -30,6 +31,7 @@ const effects = new EffectVoices(() => new Audio(), sound => {
   sound.currentTime = 0
 }, () => performance.now())
 const songs = new Map<Music, HTMLAudioElement>()
+const musicMix=new MusicMix<HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const audition = params.get('audition') === '1' ? rehearsalSelection(params) : undefined
 const quietStudy = !!audition && params.get('study')==='1' && !!echoStudies[audition.room.id]
@@ -37,8 +39,9 @@ const shopVisit = !quietStudy && !!audition && params.get('market')==='1' && can
 const extras = document.querySelector<HTMLElement>('#extras')
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
-let audibleMusic: Music | undefined
 let musicRequest = 0
+let retryMusicAt: number | undefined
+let musicRetried = false
 let audioReady = false
 let confirmationScene: Scene | undefined
 const shouldDraw = drawCadence()
@@ -56,36 +59,44 @@ function playSound(id: Sound) {
 
 function syncMusic() {
   const next = game && audioReady && !document.hidden ? chosenMusic(musicFor(game),musicChoices) : undefined
-  if (next === currentMusic) return
-  if (currentMusic && currentMusic !== audibleMusic) songs.get(currentMusic)?.pause()
+  musicMix.step(performance.now())
+  if(songs.size>3){
+    for(const [id,song] of songs){
+      if(id===next || id===currentMusic || musicMix.has(song))continue
+      songs.delete(id)
+      song.removeAttribute('src')
+      song.load()
+      if(songs.size<=3)break
+    }
+  }
+  if (next === currentMusic) {
+    if (retryMusicAt === undefined || performance.now() < retryMusicAt) return
+    retryMusicAt = undefined
+    musicRetried = true
+  } else {
+    retryMusicAt = undefined
+    musicRetried = false
+  }
+  if (currentMusic && !musicMix.has(songs.get(currentMusic))) songs.get(currentMusic)?.pause()
   currentMusic = next
   const request = ++musicRequest
   if (!next) {
-    if (audibleMusic) songs.get(audibleMusic)?.pause()
-    audibleMusic = undefined
+    musicMix.stop()
     return
   }
-  if (next === audibleMusic) return
   const song = songs.get(next) ?? new Audio(musicPath(next))
+  if(song===musicMix.current)return
   songs.set(next, song)
-  if (songs.size > 3) {
-    const old = Array.from(songs.keys()).find(id => id !== next && id !== audibleMusic)
-    if (old) {
-      const previous = songs.get(old)!
-      songs.delete(old)
-      previous.removeAttribute('src')
-      previous.load()
-    }
-  }
   song.loop = true
-  song.volume = .55
+  musicMix.prepare(song)
   void song.play().then(() => {
-    if (request !== musicRequest) return
-    if (audibleMusic && audibleMusic !== next) songs.get(audibleMusic)?.pause()
-    audibleMusic = next
+    if (request===musicRequest)musicMix.join(song,performance.now())
+    else if(currentMusic!==next && !musicMix.has(song))song.pause()
   }).catch(() => {
     if (request !== musicRequest) return
-    if (!audibleMusic) {
+    if (musicMix.current && !musicRetried) {
+      retryMusicAt = performance.now() + 650
+    } else if (!musicMix.current) {
       currentMusic = undefined
       audioReady = false
     }
@@ -117,11 +128,13 @@ for (const [name, kind] of [
     const previousScene = game.scene
     game.contact({ kind, id: event.pointerId, point: renderer.point(event.clientX - rect.left, event.clientY - rect.top), ms: performance.now() })
     if (kind === 'up') {
+      // Mobile browsers can grant playback on finger lift, after rejecting pointerdown.
+      audioReady = true
       if (game.saving) confirmationScene ??= previousScene
       else if (game.scene !== previousScene) {
         if (game.settings.effects) playSound('confirm')
-        syncMusic()
       }
+      syncMusic()
     }
   })
 }
@@ -137,10 +150,11 @@ window.addEventListener('resize', resize)
 const hide = () => {
   game?.hide()
   effects.stop()
+  musicMix.stop()
   for (const song of songs.values()) song.pause()
   musicRequest++
+  retryMusicAt = undefined
   currentMusic = undefined
-  audibleMusic = undefined
   confirmationScene = undefined
   audioReady = false
 }
