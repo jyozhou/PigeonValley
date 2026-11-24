@@ -13,6 +13,7 @@ import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type 
 import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
 import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
+import { coalsUnderfoot } from './rookery-calls.ts'
 import { aimLob } from './arcing-notes.ts'
 import type {Danger,LastBlow} from './field-notes.ts'
 import { rememberFlight, retraceStep, touchesString, traceHeading, type FlightTrace, type PinnedString, type StringNeedle } from './flight-strings.ts'
@@ -953,7 +954,7 @@ export class Battle {
     const tick=this.tick
     let call=target.call
     if(!call) {
-      if(tick<target.callAt || target.firePlan || distance(target,this.bodyCenter)>330)return false
+      if(tick<target.callAt || target.telegraph || target.firePlan || distance(target,this.bodyCenter)>330)return false
       const species=fieldSpeciesFor(target.data.id)!
       call=beginCall(species.kind,tick,target,this.bodyCenter,this.bounds,this.walls,target.data.radius,this.device)
       target.callAt=tick+48
@@ -963,7 +964,7 @@ export class Battle {
       this.sounds.push('warning')
     }
     if(tick>=call.end) {
-      if(call.kind==='letter') {
+      if(call.kind==='letter'||call.kind==='cinders'||call.kind==='porcelain') {
         target.x=call.destination.x;target.y=call.destination.y
         target.origin={...call.destination}
       }
@@ -985,6 +986,16 @@ export class Battle {
     } else if(call.kind==='spring') {
       const reach=10+(tick-call.release)*4
       hit=Math.abs(distance(target,body)-reach)<10 && this.clearPath(target,body)
+    } else if(call.kind==='spool'){
+      const bead=callPosition(call,tick)
+      hit=this.bodyHit({...callPosition(call,tick-1),radius:7},bead,this.playerPose)<Infinity
+    } else if(call.kind==='cinders'){
+      Object.assign(target,callPosition(call,tick))
+      hit=coalsUnderfoot(call,tick).some(coal=>Math.abs(foot-coal.y)<=10&&Math.abs(body.x-coal.x)<=12)
+    } else if(call.kind==='porcelain'){
+      Object.assign(target,callPosition(call,tick))
+      const wave=9+(tick-call.impact)*2.9
+      hit=tick>=call.impact&&Math.abs(distance(call.origin,body)-wave)<8&&this.clearPath(call.origin,body)
     }
     if(hit && !this.player.invulnerable && this.player.hp>0) {
       const heading=angleTo(target,body)
@@ -995,6 +1006,7 @@ export class Battle {
   }
 
   private finishFieldCall(target:Target) {
+    if(target.call?.kind==='porcelain'||target.call?.kind==='cinders')target.origin={x:target.x,y:target.y}
     target.call=undefined
     target.callAt=this.tick+162
     target.attackAt=this.tick+target.data.phases[0].attacks[target.attackIndex].cycle
@@ -1358,7 +1370,8 @@ export class Battle {
             if(at<blockedAt){breakable={target,at,weight:true};blockedAt=at}
           } else if(target.call) {
             const point=breakableCall(target.call,this.tick)
-            const at=point ? movingHit(bullet,next,point,callPosition(target.call,this.tick-1),8+bullet.radius) : Infinity
+            const previous=point && (breakableCall(target.call,this.tick-1) ?? point)
+            const at=point && previous ? movingHit(bullet,next,point,previous,8+bullet.radius) : Infinity
             if(at<blockedAt){breakable={target,at,weight:false};blockedAt=at}
           }
         }
@@ -1623,6 +1636,10 @@ export class Battle {
         this.sounds.push('ricochet')
         return
       }
+    } else if(bullet.charged && target.call?.kind==='cinders'){
+      this.finishFieldCall(target)
+      this.expose(target,36)
+      this.show('ricochet',target,{color:'#f1bd8d',form:'chime'})
     } else if(bullet.posted && target.call?.kind==='letter') {
       target.origin={x:target.x,y:target.y}
       this.finishFieldCall(target)

@@ -4,6 +4,8 @@ import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, ty
 import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, ROAD_LAYOUT, SHORE_LAYOUT, SONGBOOK_LAYOUT, TEMPO_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { createEchoScore, echoParcel, echoStudies, type EchoScore } from './echo-score.ts'
 import { flywayFlocks } from './field-calls.ts'
+import { earlyFlocks } from './rookery-calls.ts'
+import { ROOKERY_LAYOUT } from './room-cards.ts'
 import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
 import { flywayById, guardianArena } from './flyway-sites.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
@@ -14,8 +16,8 @@ import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = TEMPO_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, SHORE_LAYOUT, ROAD_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = ROOKERY_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, SHORE_LAYOUT, ROAD_LAYOUT, TEMPO_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -400,7 +402,7 @@ function populateCardRoom(room: Room, seed: number, depth: number, layout: numbe
     room.region === 'hollow' ? ['needle', 'lantern', 'drummer'] : ['sentry', 'sentry', 'wind-knot']
   for (let i = 0; i < count; i++) {
     const intent = room.spawns[i]
-    const guest = layout >= FLOCK_LAYOUT && i === 1 ? flywayFlocks[room.id] : undefined
+    const guest = layout >= FLOCK_LAYOUT && i === 1 ? flywayFlocks[room.id] ?? (layout>=ROOKERY_LAYOUT?earlyFlocks[room.id]:undefined) : undefined
     const enemy = guest ?? intent?.enemy ?? reserve[Math.floor(roll() * reserve.length)]
     const radius = enemyById(enemy)!.radius
     const fits = (point: Point) => inside(point, pad(bounds, -radius - 10)) &&

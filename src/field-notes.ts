@@ -14,6 +14,9 @@ const patterns:Record<AttackKind,readonly [string,string]> = {
   rails:['双轨齐鸣','看第二组预警线，先穿过已经响过的空隙。'],
 }
 const calls:Record<CallKind,readonly [string,string]>={
+  spool:['收鸢铃','纸鸢伸出后，横穿红线或提前射落鸢头。'],
+  cinders:['炭屐脚印','飞离发亮的炭屑。蓄射直接命中红尾鸲会熄灭整串炭火。'],
+  porcelain:['碎瓷水纹','击碎留在原地的浅色水影，或在水影鸣响前飞开。'],
   pod:['金穗沿台开花','点破花苞，或在开花时跃离台面。'],
   shard:['剪冰','冰锥下落前可以击碎，碎冰会沿台面向两侧滑出。'],
   spring:['铜簧回响','发条合拢时，蓄射能将它震开。'],

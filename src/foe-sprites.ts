@@ -19,9 +19,13 @@ import gauge from '../art/gallery/flight-reed-gauge.png'
 import pipit from '../art/gallery/flight-prism-pipit.png'
 import kite from '../art/gallery/flight-ribbon-kite.png'
 import ray from '../art/gallery/flight-dusk-ray.png'
+import shrike from '../art/gallery/flight-spool-shrike.png'
+import redstart from '../art/gallery/flight-ember-redstart.png'
+import sandpiper from '../art/gallery/flight-china-sandpiper.png'
 import type { Battle } from './battle.ts'
 
 export const flightSheets = { 'comb-queen':queen, 'keel-crane':crane, 'dial-heron':heron, 'eclipse-twin':twins, 'north-albatross':albatross,
+  'spool-shrike':shrike,'ember-redstart':redstart,'china-sandpiper':sandpiper,
   'basket-sower':sower, 'shear-gull':gull, 'brass-luthier':luthier, 'lantern-swift':swift,
   'wax-bee':bee, 'seed-wren':wren, 'gall-moth':moth, 'sleet-piper':piper, 'ice-skate':skate, 'shard-fly':shard,
   escapement, 'wheel-martin':martin, 'reed-gauge':gauge, 'prism-pipit':pipit, 'ribbon-kite':kite, 'dusk-ray':ray }
@@ -53,7 +57,8 @@ export function paintFlight(ctx:CanvasRenderingContext2D,image:CanvasImageSource
   else if(tell) cel=tick>=tell.endsAt ? 2 : tick>=tell.startedAt+6 ? 1 : 0
   else if(target.firePlan?.next || tick-(target.lastShotAt??-Infinity)<8)cel=2
   if(tick<(target.exposedUntil??0))cel=0
-  const pose=registration[id], side=move?.kind==='dive' ? Math.cos(move.heading) :
+  const pose=registration[id],side=target.call?.kind==='cinders' ? target.call.destination.x-target.call.dock.x :
+    move?.kind==='dive' ? Math.cos(move.heading) :
     target.call?.kind==='letter' ? target.call.destination.x-target.call.origin.x : playerX-target.x
   const mirror=(side>=0)!==(pose?.right[cel] ?? true)
   const breath=reduced || cel!==0 ? 0 : Math.sin((tick+target.id*17)/17)*.65
