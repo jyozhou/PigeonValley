@@ -22,9 +22,16 @@ import ray from '../art/gallery/flight-dusk-ray.png'
 import shrike from '../art/gallery/flight-spool-shrike.png'
 import redstart from '../art/gallery/flight-ember-redstart.png'
 import sandpiper from '../art/gallery/flight-china-sandpiper.png'
+import sentry from '../art/gallery/flight-sentry.png'
+import skimmer from '../art/gallery/flight-skimmer.png'
+import drummer from '../art/gallery/flight-drummer.png'
+import lantern from '../art/gallery/flight-lantern.png'
+import needle from '../art/gallery/flight-needle.png'
+import weaver from '../art/gallery/flight-weaver.png'
 import type { Battle } from './battle.ts'
 
 export const flightSheets = { 'comb-queen':queen, 'keel-crane':crane, 'dial-heron':heron, 'eclipse-twin':twins, 'north-albatross':albatross,
+  sentry,skimmer,drummer,lantern,needle,weaver,
   'spool-shrike':shrike,'ember-redstart':redstart,'china-sandpiper':sandpiper,
   'basket-sower':sower, 'shear-gull':gull, 'brass-luthier':luthier, 'lantern-swift':swift,
   'wax-bee':bee, 'seed-wren':wren, 'gall-moth':moth, 'sleet-piper':piper, 'ice-skate':skate, 'shard-fly':shard,
@@ -57,9 +64,13 @@ export function paintFlight(ctx:CanvasRenderingContext2D,image:CanvasImageSource
   else if(tell) cel=tick>=tell.endsAt ? 2 : tick>=tell.startedAt+6 ? 1 : 0
   else if(target.firePlan?.next || tick-(target.lastShotAt??-Infinity)<8)cel=2
   if(tick<(target.exposedUntil??0))cel=0
+  const aim=tell??(cel===2?target.firePlan?.telegraph:undefined)
+  const locked=aim && !['cross','ring'].includes(aim.kind) && aim.directions.length
+    ? Math.cos(aim.directions[Math.floor(aim.directions.length/2)]) : undefined
   const pose=registration[id],side=target.call?.kind==='cinders' ? target.call.destination.x-target.call.dock.x :
     move?.kind==='dive' ? Math.cos(move.heading) :
-    target.call?.kind==='letter' ? target.call.destination.x-target.call.origin.x : playerX-target.x
+    target.call?.kind==='letter' ? target.call.destination.x-target.call.origin.x :
+    locked ?? (id==='skimmer' && Math.abs(target.x-target.previous.x)>.08 ? target.x-target.previous.x : playerX-target.x)
   const mirror=(side>=0)!==(pose?.right[cel] ?? true)
   const breath=reduced || cel!==0 ? 0 : Math.sin((tick+target.id*17)/17)*.65
   ctx.save()
