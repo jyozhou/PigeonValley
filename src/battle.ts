@@ -8,7 +8,7 @@ import { angleTo, clamp, direction, distance, inside, pad, randomSource, segment
 import { chargeCue, shotCue, type EffectSound, type ShotVoice } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
-import { echoBeat, makeMove, moveColors, pendulumPoint, waveRadius, type EncounterMove } from './encounter-motion.ts'
+import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 
 const DT = TICK_MS / 1000
@@ -64,6 +64,8 @@ interface Target extends Point {
   maneuverAt?: number
   move?: EncounterMove
   swingSide?: number
+  approachAt?: number
+  exposedUntil?: number
 }
 
 interface Bullet extends Point {
@@ -803,7 +805,7 @@ export class Battle {
         this.damageTarget(target, 1, elementArt.poison.color, false)
       }
       const { data } = target
-      if (target.hp <= 0 || !data.phases.length || this.tick <= target.id * 19) continue
+      if (target.hp <= 0 || !data.phases.length || this.tick <= target.id * 19 || this.tick < (target.exposedUntil ?? 0)) continue
       const nextPhase = data.phases[target.phase]
       if (nextPhase && target.hp <= nextPhase.atHp && this.tick - target.phaseStartedAt >= 32) {
         target.phase++
@@ -864,9 +866,20 @@ export class Battle {
     if (!target.move) {
       if (this.tick < target.maneuverAt || target.telegraph || target.firePlan) return false
       if (!boss && distance(target, this.bodyCenter) > 360) return false
+      if (kind==='dive' && boss && distance(target,this.bodyCenter)>257) {
+        target.approachAt ??= this.tick
+        if (this.tick-target.approachAt<91) {
+          const aim=direction(angleTo(target,this.skimmerDestination(target,this.reachableBodyCenter)))
+          const speed=target.data.speed*1.5*DT
+          moveAxis(target,'x',aim.x*speed,target.data.radius,this.walls,this.bounds)
+          moveAxis(target,'y',aim.y*speed,target.data.radius,this.walls,this.bounds)
+          return true
+        }
+      }
+      target.approachAt=undefined
       const side = -(target.swingSide ?? 1)
       target.swingSide = side
-      target.move = makeMove(kind, this.tick, target, this.bodyCenter, this.bounds, this.walls, boss, side)
+      target.move = makeMove(kind, this.tick, target, this.bodyCenter, this.bounds, this.walls, boss, side, boss && target.phase>1)
       this.sounds.push('warning')
     }
     const move = target.move
@@ -879,6 +892,7 @@ export class Battle {
     const elapsed = this.tick - move.start
     if ((kind === 'shadow' && (elapsed === 15 || elapsed === 30)) || (kind === 'tide' && elapsed === 25)) {
       move.marks.push(this.bodyCenter)
+      if (kind==='shadow' && move.climax && elapsed===30) fixTwinPath(move,this.walls)
     }
     if (this.tick < move.release || this.tick >= move.end) return true
     const fraction = (this.tick - move.release) / (move.end - move.release)
@@ -894,33 +908,47 @@ export class Battle {
         move.end = this.tick + 1
         move.recover = move.end + (boss ? 48 : 30)
         this.show('land', target, { color: moveColors.dive })
+        if (boss) this.expose(target,48)
       }
     } else if (kind === 'pendulum') {
       const end = pendulumPoint(move, fraction, this.walls)
       const previous = pendulumPoint(move, fraction - 1 / (move.end - move.release), this.walls)
       hit = this.bodyHit({ ...previous, radius: boss ? 17 : 11 }, end, this.playerPose) < Infinity
     } else if (kind === 'chord') {
-      hit = Math.abs(distance(player, move.origin) - waveRadius(move, fraction)) < 12 && this.clearPath(move.origin, player)
+      hit = chordWaves(move,this.tick).some(radius=>Math.abs(distance(player,move.origin)-radius)<12) && this.clearPath(move.origin, player)
     } else if (kind === 'shadow' || kind === 'tide') {
       hit = move.marks.some((mark,i) => {
         const pulse = echoBeat(move,i,this.tick)
         return (kind !== 'tide' || i > 0) && pulse.live && distance(mark, player) < pulse.radius && this.clearPath(mark,player)
       })
+      const twin=twinPosition(move,this.tick)
+      if(twin)hit ||= this.bodyHit({... (twinPosition(move,this.tick-1) ?? twin),radius:9},twin,this.playerPose)<Infinity
     } else if (kind === 'undertow') {
       const reach = 105
-      if (Math.abs(player.y - move.aim.y) < 40 && this.clearPath({ x: player.x - reach * move.side, y: player.y }, player)) {
-        moveAxis(this.player, 'x', move.side * 165 * DT, this.player.radius, this.walls, this.bounds)
+      const lane=windLane(move,this.tick)
+      if (Math.abs(player.y-lane.y) < 40 && this.clearPath({ x: player.x - reach * lane.side, y: player.y }, player)) {
+        moveAxis(this.player, 'x', lane.side * 165 * DT, this.player.radius, this.walls, this.bounds)
       }
     } else {
       const foot = this.player.y + this.player.radius
       hit = move.decks.some(deck => player.x >= deck.x && player.x <= deck.x + deck.w &&
-        foot >= deck.y - (kind === 'forge' ? 34 : 22) && foot <= deck.y + 8)
+        foot >= deck.y - (kind === 'forge' ? 34 : 22) && foot <= deck.y + 8 && deckSounds(move,deck,player.x,this.tick))
     }
     if (hit && !this.player.invulnerable && this.player.hp > 0) {
       this.receiveHit({ vx: Math.cos(move.heading), vy: Math.sin(move.heading), color: moveColors[kind], damage: 1 })
       this.playerPose = this.animation.sample(this)
     }
     return true
+  }
+
+  private expose(target:Target,frames:number) {
+    target.exposedUntil=this.tick+frames
+    if(target.move) {
+      target.move.end=Math.min(this.tick+1,target.move.end)
+      target.move.recover=target.exposedUntil
+    }
+    this.show('gear',target,{color:'#fff1ae',level:2})
+    this.sounds.push('ricochet')
   }
 
   private updateEnemyAttack(target: Target): boolean {
@@ -1143,6 +1171,7 @@ export class Battle {
       const wallAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
       const contact = deviceContact(this.device, bullet, next, this.tick)
       let blockedAt = Math.min(wallAt, contact?.at ?? Infinity)
+      let weight:Target|undefined, weightAt=Infinity
       if (bullet.hostile) {
         const hit = this.bodyHit(bullet, next, pose)
         if (hit < blockedAt) {
@@ -1154,6 +1183,15 @@ export class Battle {
         }
       } else {
         const hits: { target: Target; at: number }[] = []
+        if (bullet.charged) for (const target of this.targets) {
+          const move=target.move
+          if (target.hp>0 && move?.kind==='pendulum' && move.mount && this.tick<move.end && this.tick>=(target.exposedUntil??0)) {
+            const progress=clamp((this.tick-move.release)/(move.end-move.release),0,1)
+            const bob=pendulumPoint(move,progress,this.walls)
+            const at=segmentCircle(bullet,next,bob,17+bullet.radius)
+            if(at<blockedAt){weight=target;weightAt=at;blockedAt=at}
+          }
+        }
         for (const target of this.targets) {
           if (target.hp <= 0 || bullet.hitIds.includes(target.id)) continue
           if (this.room.kind === 'training' && (this.tutorial === 'stomp' || (this.tutorial === 'charge') !== bullet.charged)) continue
@@ -1180,6 +1218,11 @@ export class Battle {
           this.bullets[remaining++] = bullet
           continue
         }
+      }
+      if(weight && weightAt===blockedAt){
+        this.expose(weight,69)
+        this.show('ricochet',pointAt(bullet,next,weightAt),{color:'#ffe1a5',form:'chime'})
+        continue
       }
       if (contact && contact.at === blockedAt && contact.at < wallAt) {
         const device = this.device!
@@ -1248,7 +1291,10 @@ export class Battle {
       if (!this.clearPath(to, enemy)) continue
       ice.touched.add(enemy.id)
       this.damageTarget(enemy, direct ? 6 : 3, color, false)
-      if (enemy.hp > 0) this.applyElement(enemy, 'ice')
+      if (enemy.hp > 0) {
+        this.applyElement(enemy, 'ice')
+        if (enemy.move?.kind==='quake' && enemy.move.powerful && this.tick<enemy.move.end) this.expose(enemy,59)
+      }
     }
     if (!ice.struckPlayer && !this.player.invulnerable && this.player.hp > 0 &&
         this.bodyHit({ ...from, radius: 8 }, to, this.playerPose) !== Infinity) {
@@ -1333,6 +1379,8 @@ export class Battle {
   private hitWithNote(target: Target, bullet: Bullet) {
     const modifiers = bullet.payload?.elements ?? []
     let damage = bullet.damage
+    if(this.tick<(target.exposedUntil??0))damage*=1.4
+    if(bullet.posted && target.move?.kind==='undertow' && this.tick<target.move.end && this.tick>=(target.exposedUntil??0))this.expose(target,51)
     if (this.stats.accessory.refrain === 'first-hit' && target.hp === target.data.hp) damage += 2
     if (this.stats.accessory.refrain === 'finisher' && target.hp <= target.data.hp * .3) damage *= 1.5
     if (this.stats.accessory.refrain === 'high-note' && target.y - this.bodyCenter.y >= 88) damage += 2

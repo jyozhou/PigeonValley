@@ -1,4 +1,4 @@
-import { echoBeat, moveColors, pendulumPoint, waveRadius, type EncounterMove } from './encounter-motion.ts'
+import { chordWaves,deckSounds,echoBeat,moveColors,pendulumPoint,twinPosition,windLane,type EncounterMove } from './encounter-motion.ts'
 import { clamp, type Rect } from './math.ts'
 
 export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove, tick: number, walls: readonly Rect[], bounds: Rect) {
@@ -16,12 +16,12 @@ export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove
   ctx.fillStyle = color
   ctx.lineWidth = live ? 3 : 1.5
   ctx.globalAlpha = live ? .9 : .39 + .38 * (tick - move.start) / (move.release - move.start)
-  const { origin, aim, kind } = move
+  const { origin, kind } = move
   if (kind === 'dive') {
     if (!live) {
       const dx = Math.cos(move.heading), dy = Math.sin(move.heading)
-      for (let i = 1; i <= 6; i++) {
-        const x = origin.x + i * dx * 20, y = origin.y + i * dy * 20
+      for (let step = 16; step <= move.reach; step += 22) {
+        const x = origin.x + dx * step, y = origin.y + dy * step
         trace(x - dx * 5 - dy * 3,y - dy * 5 + dx * 3,x,y)
         trace(x - dx * 5 + dy * 3,y - dy * 5 - dx * 3,x,y)
       }
@@ -34,9 +34,18 @@ export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove
         ctx.fillRect(p.x - 1,p.y - 1,3,3)
       }
     }
+    if(move.mount){
+      trace(move.mount.x,move.mount.y,origin.x,origin.y)
+      ctx.fillRect(move.mount.x-8,move.mount.y-2,16,4)
+      ctx.fillRect(origin.x-4,origin.y-2,8,4)
+    }
     trace(origin.x,origin.y,end.x,end.y)
     ring(end.x,end.y,move.powerful ? 17 : 11)
-    ctx.fillRect(end.x - 4,end.y - 4,8,8)
+    if(move.mount){
+      ctx.beginPath();ctx.moveTo(end.x,end.y-12);ctx.lineTo(end.x+10,end.y)
+      ctx.lineTo(end.x,end.y+13);ctx.lineTo(end.x-10,end.y);ctx.closePath();ctx.fill()
+      ctx.strokeStyle='#6f4d51';trace(end.x-4,end.y+2,end.x+2,end.y-4);trace(end.x+2,end.y-4,end.x+1,end.y+2)
+    }else ctx.fillRect(end.x - 4,end.y - 4,8,8)
   } else if (kind === 'shadow' || kind === 'tide') {
     move.marks.forEach((p,index) => {
       const beat = echoBeat(move,index,tick)
@@ -47,28 +56,58 @@ export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove
       ring(p.x,p.y,beat.live ? beat.radius * .76 : Math.max(3,beat.radius * (1 - clamp((beat.at-tick)/50,0,1))))
       trace(p.x-4,p.y,p.x+4,p.y)
     })
+    if(move.twinPath && tick<=move.release+34){
+      const {from,to}=move.twinPath
+      ctx.globalAlpha=.48;ctx.setLineDash([4,7]);trace(from.x,from.y,to.x,to.y);ctx.setLineDash([])
+      const p=twinPosition(move,tick)
+      if(p){
+        ctx.globalAlpha=.92
+        ctx.beginPath();ctx.moveTo(p.x-15,p.y-5);ctx.lineTo(p.x-3,p.y-2);ctx.lineTo(p.x+2,p.y-7)
+        ctx.lineTo(p.x+7,p.y-4);ctx.lineTo(p.x+13,p.y-5);ctx.lineTo(p.x+6,p.y+3)
+        ctx.lineTo(p.x-1,p.y+7);ctx.closePath();ctx.fill()
+      }
+    }
   } else if (kind === 'chord') {
-    ring(origin.x,origin.y,waveRadius(move,t))
-    if (live) ring(origin.x,origin.y,Math.max(3,waveRadius(move,t)-6))
-    else for (let i=0;i<8;i++) {
-      const a=i*Math.PI/4
-      trace(origin.x+Math.cos(a)*23,origin.y+Math.sin(a)*23,origin.x+Math.cos(a)*32,origin.y+Math.sin(a)*32)
+    if (live) for(const radius of chordWaves(move,tick)){
+      const limits=move.waveLimits!
+      ctx.beginPath()
+      for(let i=0;i<limits.length;i++){
+        if(limits[i]<radius)continue
+        const a=(i-.5)*Math.PI/32
+        ctx.moveTo(origin.x+Math.cos(a)*radius,origin.y+Math.sin(a)*radius)
+        ctx.arc(origin.x,origin.y,radius,a,a+Math.PI/32)
+      }
+      ctx.stroke()
+    } else {
+      ring(origin.x,origin.y,18)
+      if(move.climax)ring(origin.x,origin.y,26)
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4
+        trace(origin.x+Math.cos(a)*28,origin.y+Math.sin(a)*28,origin.x+Math.cos(a)*36,origin.y+Math.sin(a)*36)
+      }
     }
   } else if (kind === 'undertow') {
-    ctx.globalAlpha = live ? .15 : .07
-    ctx.fillRect(bounds.x,aim.y-40,bounds.w,80)
-    ctx.globalAlpha = live ? .85 : .55
-    for (let x=bounds.x; x<bounds.x+bounds.w; x+=39) {
-      const tip=x+move.side*(live ? tick%21 : 4)
-      trace(tip-7*move.side,aim.y-36,tip,aim.y-32)
-      trace(tip-7*move.side,aim.y+36,tip,aim.y+32)
+    const lane=windLane(move,tick)
+    if (move.returnLane!==undefined && tick<move.release+55) {
+      ctx.globalAlpha=.38;ctx.setLineDash([3,10])
+      trace(bounds.x,move.returnLane-33,bounds.x+bounds.w,move.returnLane-33)
+      trace(bounds.x,move.returnLane+33,bounds.x+bounds.w,move.returnLane+33)
+      ctx.setLineDash([])
+    }
+    for (const x of lane.columns ?? []) {
+      ctx.globalAlpha=live?.14:.065
+      ctx.fillRect(x,lane.y-40,Math.min(39,bounds.x+bounds.w-x),80)
+      ctx.globalAlpha=live?.85:.55
+      const tip=x+18+lane.side*(live ? tick%15 : 4)
+      trace(tip-7*lane.side,lane.y-36,tip,lane.y-32)
+      trace(tip-7*lane.side,lane.y+36,tip,lane.y+32)
     }
   } else {
     for (const deck of move.decks) {
       trace(deck.x,deck.y-1,deck.x+deck.w,deck.y-1)
       const height = kind === 'forge' ? 34 : 22
-      for (let x=deck.x+3;x<deck.x+deck.w-2;x+=10) {
-        const crest = live ? height * (.68 + .28*Math.sin(tick*.38+x)) : 4
+      for (let x=deck.x+Math.min(3,deck.w/2);x<deck.x+deck.w;x+=10) {
+        const crest = deckSounds(move,deck,x,tick) ? height * (.76 + .22*Math.sin(tick*.38+x)) : 4
         trace(x,deck.y,x+3,deck.y-crest)
       }
     }

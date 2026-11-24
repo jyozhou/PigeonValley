@@ -2,6 +2,7 @@ import alingPortrait from '../art/aling-display.png'
 import alingCombat from '../art/aling-combat.png'
 import chorusPortrait from '../art/boss-chorus.png'
 import { paintManeuver } from './encounter-art.ts'
+import { moveColors,moveHints } from './encounter-motion.ts'
 import { paintDevice } from './habitat-device-art.ts'
 import { arrivalCues } from './habitat-devices.ts'
 import { chapters, habitats, migrationRegion } from './migration-chapters.ts'
@@ -999,6 +1000,8 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
   const scale = r / (boss ? 15 : 13)
   ctx.scale(scale, scale)
   const move = target.move
+  const exposed = tick < (target.exposedUntil ?? 0)
+  if (exposed) { ctx.rotate(.13); ctx.translate(0,2) }
   const lead = move ? clamp((tick-move.start) / (move.release-move.start), 0, 1) : 0
   const custom = paintMigrationFoe(ctx,data.id,{ motion: reduced ? 0 : Math.round(Math.sin(tick/9)*2),
     warning: move && tick < move.release ? lead : 0, recovery: !!move && tick >= move.end, flash: target.flash > tick })
@@ -1016,6 +1019,11 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
   else if (!custom && (data.behavior === 'skimmer' || data.behavior === 'weave')) wingedFoe(ctx, target, color, core, tick, reduced)
   else if (!custom) stationaryFoe(ctx, target, color, core, tick, reduced)
   ctx.restore()
+  if(exposed){
+    const lift=reduced?0:Math.sin(tick*.14)*1.8
+    sparkle(ctx,x-r*.68,y-r-4+lift,3.2,'#fff3ab')
+    sparkle(ctx,x+r*.46,y-r-9-lift,2.5,'#ebd495')
+  }
   if (boss) return
   if (data.hp > 1) {
     rect(ctx, x - r, y + r + 5, r * 2, 3, navy)
@@ -1328,25 +1336,36 @@ function arrowStock(ctx: Context, battle: Battle, x: number, bottom: number) {
   }
 }
 
-function combatBossBar(ctx: Context, target: Target, name: string, center: number, top: number, practicing: boolean) {
+function combatBossBar(ctx: Context, target: Target, name: string, center: number, top: number, practicing: boolean, tick:number) {
   const { hp, data } = target
   const left = center - 86, y = top + 45, w = 172
   plate(ctx, left - 9, y, w + 18, 31, '#1b2032ea', '#bca1a976', 5)
   text(ctx, data.id === 'tide-owl' ? '听潮鸮' : name, left + 2, y + 9, 11, '#fcdfd8', 'left', true)
+  const exposed=tick<(target.exposedUntil??0)
+  if(exposed)text(ctx,'破绽',left+w-35,y+9,9,'#ffe497','right',true)
   for (let i = 0; i < data.phases.length; i++) {
     diamond(ctx, left + w - (data.phases.length - 1 - i) * 9 - 3, y + 9, 2.5, 3.5,
       i === target.phase - 1 ? '#ffe2af' : '#433a52', '#bd8799')
   }
   rect(ctx, left, y + 19, w, 5, '#594254')
   const remaining = w * hp / data.hp
-  rect(ctx, left, y + 19, remaining, 5, '#ce759b')
+  rect(ctx, left, y + 19, remaining, 5, exposed?'#dfba77':'#ce759b')
   rect(ctx, left, y + 19, remaining, 1, '#ffe0c9')
   for (let i = 1; i < data.phases.length; i++) {
     const x = left + w * data.phases[i].atHp / data.hp
     rect(ctx, x, y + 18, 1.4, 7, '#2d2339')
   }
   const attack = target.telegraph?.kind
-  if (attack === 'sweep' || attack === 'rails') {
+  const special=target.move && tick<target.move.release && tick<target.move.end ? target.move.kind : undefined
+  if(special){
+    const [label,hint]=moveHints[special],color=moveColors[special]
+    plate(ctx,center-39,y+30,78,19,'#202139e8',color+'67',4)
+    text(ctx,label,center,y+40,11,color,'center')
+    if(practicing){
+      plate(ctx,center-109,y+51,218,20,'#162132dd','#7893a065',4)
+      text(ctx,hint,center,y+61,11,ink,'center',false,207)
+    }
+  } else if (attack === 'sweep' || attack === 'rails') {
     const color = attackArt[attack].fill
     plate(ctx, center - 43, y + 30, 86, 19, '#202139e8', color + '67', 4)
     const move = attack === 'sweep' ? '钟鸣逆扫' : data.id === 'tide-owl' ? '镜潮涌流' : '炉轨流星'
@@ -1613,7 +1632,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     }
   }
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
-  if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y, game.isBossPractice)
+  if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y, game.isBossPractice || game.isGearTrial,battle.tick)
   const regionArrival = battle.room.id === 'gate' || battle.room.id === 'kiln' || chapters.some(chapter => chapter.sites[0].id === battle.room.id)
   const local = migrationRegion(battle.room.region)
   const arrivalCue = regionArrival && local && battle.device ? arrivalCues[local] : undefined
@@ -1633,7 +1652,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     }
     ctx.globalAlpha = 1
   }
-  if (game.isGearTrial && battle.tick < 155) {
+  if (game.isGearTrial && !boss && battle.tick < 155) {
     plate(ctx, center - 61, safe.y + 51, 122, 29, '#1d2e43ef', '#9cc9c28a', 5)
     text(ctx, battle.room.name, center, safe.y + 66, 13, mint, 'center', true)
   }
