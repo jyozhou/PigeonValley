@@ -15,9 +15,10 @@ const canvas = document.querySelector<HTMLCanvasElement>('#game')!
 const boot = document.querySelector<HTMLDivElement>('#boot')!
 const bootStatus = document.querySelector<HTMLSpanElement>('#boot-status')!
 const bootRetry = document.querySelector<HTMLButtonElement>('#boot-retry')!
-const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!, () => document.createElement('canvas'), (path, ready) => {
+const renderer = new Renderer(canvas, canvas.getContext('2d', { alpha: false })!, () => document.createElement('canvas'), (path, ready, failed) => {
   const image = new Image()
   image.onload = () => ready({ image, width: image.naturalWidth, height: image.naturalHeight })
+  image.onerror = failed
   image.src = path
 })
 const effects = new EffectVoices(() => new Audio(), sound => {

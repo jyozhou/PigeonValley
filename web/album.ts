@@ -26,7 +26,8 @@ function storeChoice() {
 selection.onchange=showChoice
 apply.onclick=()=>{ if(current){ choices[scene()]=current;storeChoice() } }
 reset.onclick=()=>{ delete choices[scene()];storeChoice() }
-const filtered = () => recordingIds.filter(id => filter === 'all' || (filter === 'saved' ? saved.has(id) : recordings[id].pack === filter))
+const playingOrder = recordingRegions.flatMap(pack => recordingIds.filter(id => recordings[id].pack === pack))
+const filtered = () => playingOrder.filter(id => filter === 'all' || (filter === 'saved' ? saved.has(id) : recordings[id].pack === filter))
 function button(label: string, act: () => void) {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = act; return b
 }

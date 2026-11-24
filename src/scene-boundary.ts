@@ -37,9 +37,9 @@ function trace(ctx: Context, color: string, width: number, points: readonly numb
 }
 
 // Paint the room beyond the cached strip when the viewport is larger than the room.
-export function paintRoomExterior(ctx: Context, bounds: Rect, visible: Rect, hollow: boolean, tidal = false) {
+export function paintRoomExterior(ctx: Context, bounds: Rect, visible: Rect, hollow: boolean, tidal = false, material?: string) {
   const area = shellArea(bounds)
-  const shade = tidal ? tideShadow : hollow ? forgeShadow : stoneShadow
+  const shade = material ?? (tidal ? tideShadow : hollow ? forgeShadow : stoneShadow)
   const start = Math.max(visible.y, hollow ? area.y : bounds.y)
   const end = Math.min(visible.y + visible.h, area.y + area.h)
   fill(ctx, visible.x, start, area.x - visible.x, end - start, shade)
@@ -228,7 +228,7 @@ function terrainUnion(contour: readonly Rect[], joined?: readonly Rect[]): reado
   return solids
 }
 
-function rims(bounds: Rect, contour: readonly Rect[]): RimFace[] {
+export function rims(bounds: Rect, contour: readonly Rect[]): RimFace[] {
   const cached = contourFaces.get(contour)
   if (cached) return cached
   const faces: RimFace[] = []
@@ -269,7 +269,7 @@ function attachToRim(ctx: Context, { axis, at, side }: RimFace, distanceAlong: n
   else if (side < 0) ctx.rotate(Math.PI)
 }
 
-function contourSilhouette(ctx: Context, bounds: Rect, contour: readonly Rect[], hollow: boolean) {
+export function contourSilhouette(ctx: Context, bounds: Rect, contour: readonly Rect[], hollow: boolean) {
   const { x, y, w, h } = bounds
   const right = x + w
   ctx.beginPath()

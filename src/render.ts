@@ -1,18 +1,22 @@
 import alingPortrait from '../art/aling-display.png'
 import alingCombat from '../art/aling-combat.png'
-import chorusPortrait from '../art/boss-chorus.png'
+import { guardianPortrait, guardianPortraits } from './guardian-portraits.ts'
 import { paintManeuver } from './encounter-art.ts'
 import { moveColors,moveHints } from './encounter-motion.ts'
 import { paintDevice } from './habitat-device-art.ts'
 import { arrivalCues } from './habitat-devices.ts'
 import { chapters, habitats, migrationRegion } from './migration-chapters.ts'
 import { paintHabitat, paintHabitatPlatforms, paintMigrationFoe } from './migration-art.ts'
-import keeperPortrait from '../art/boss-keeper.png'
-import owlPortrait from '../art/boss-owl.png'
 import homecomingArt from '../art/homecoming.jpg'
 import starKilnArt from '../art/star-kiln.jpg'
 import tideCourtArt from '../art/tide-court.jpg'
 import windValleyArt from '../art/wind-valley.jpg'
+import canopyArt from '../art/gallery/canopy.jpg'
+import rimeArt from '../art/gallery/rime.jpg'
+import belfryArt from '../art/gallery/belfry.jpg'
+import auroraArt from '../art/gallery/aurora.jpg'
+import { paintHabitatShell, habitatStone } from './habitat-material.ts'
+import type { MigrationRegion } from './migration-chapters.ts'
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
 import { roomById, type AttackKind } from './content.ts'
@@ -43,13 +47,12 @@ export interface Viewport {
 type Context = CanvasRenderingContext2D
 type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
 type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
-type Backdrop = 'title' | 'valley' | 'hollow' | 'tidal' | 'dawn'
+type Backdrop = keyof typeof environment | MigrationRegion
 type Artwork = { image: CanvasImageSource; width: number; height: number }
-type ArtLoader = (url: string, ready: (art: Artwork) => void) => void
+type ArtLoader = (url: string, ready: (art: Artwork) => void, failed: () => void) => void
 const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait, combat: alingCombat,
-  keeper: keeperPortrait, chorus: chorusPortrait, owl: owlPortrait }
+  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, ...guardianPortraits }
 type ArtKey = keyof typeof artPaths
-const bossPortraits: Readonly<Partial<Record<string, ArtKey>>> = { bell: 'keeper', heart: 'chorus', 'tide-court': 'owl' }
 type Effect = BattleVisual & { began: number; duration: number }
 
 const navy = '#101b2c'
@@ -205,6 +208,10 @@ function kilnVault(ctx: Context) {
 }
 
 function scenery(ctx: Context, key: Backdrop) {
+  if (key === 'canopy' || key === 'rime' || key === 'belfry' || key === 'aurora') {
+    paintHabitat(ctx, { x:0,y:0,w:WIDTH,h:HEIGHT },key,true)
+    return
+  }
   const [sky, cloud, glow, floor, far, near, ridge, light] = environment[key]
   const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT)
   gradient.addColorStop(0, sky)
@@ -432,14 +439,18 @@ function potionIcon(ctx: Context, x: number, y: number) {
 
 function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
   const { bounds, room } = battle
+  const local = migrationRegion(room.region)
+  if (local) {
+    paintHabitatShell(ctx, room, bounds, local)
+    paintHabitatPlatforms(ctx, room, local)
+    return
+  }
   const tidal = room.region === 'tidal'
   if (room.attachedPlatforms) paintFloatingTerrain(ctx, room, bounds, hollow, tidal)
   if (room.contour && room.attachedPlatforms) paintJoinedTerrain(ctx, bounds, room.contour, room.attachedPlatforms, hollow, tidal)
   else paintRoomShell(ctx, bounds, room.platforms, hollow, room.contour)
   if (!room.contour) platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
   if (!room.attachedPlatforms) for (const block of room.platforms) platform(ctx, block, hollow)
-  const local = migrationRegion(room.region)
-  if (local) paintHabitatPlatforms(ctx,room,local)
 }
 
 function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, tidal: boolean, time: number) {
@@ -492,16 +503,16 @@ function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean
   const { bounds, room } = battle
   const local = migrationRegion(room.region)
   const tidal = room.region === 'tidal'
-  paintRoomExterior(ctx, bounds, visible, hollow, tidal)
+  paintRoomExterior(ctx, bounds, visible, hollow || local === 'belfry', tidal, local && habitatStone[local].deep)
   ctx.save()
   ctx.beginPath()
   ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h)
   ctx.clip()
-  if (local) { ctx.fillStyle=habitats[local].dark; ctx.fillRect(bounds.x,bounds.y,bounds.w,bounds.h) }
   const depth = reduced ? 0 : .33
   ctx.save()
   ctx.translate((visible.x + visible.w / 2 - bounds.x - bounds.w / 2) * depth,
     (visible.y + visible.h / 2 - bounds.y - bounds.h / 2) * depth * .8)
+  if (local) ctx.globalAlpha = local === 'rime' ? .10 : local === 'canopy' ? .20 : .14
   if (art.depth) ctx.drawImage(art.depth as unknown as CanvasImageSource, bounds.x, bounds.y, bounds.w, bounds.h)
   else if (local) paintHabitat(ctx,bounds,local)
   else paintRoomDepth(ctx, room, bounds, hollow, tidal)
@@ -2369,7 +2380,7 @@ export class Renderer {
   private renderedTick = -1
   private readonly backdrops = new Map<Backdrop, Layer>()
   private readonly artwork = new Map<ArtKey, Artwork>()
-  private readonly requestedArt = new Set<ArtKey>()
+  private readonly requests = new Map<ArtKey, { retryAt: number; attempts: number }>()
   private scenery?: { room: Battle['room']; art: RoomArtwork }
   private readonly playerPainter: BirdPainter
 
@@ -2412,7 +2423,8 @@ export class Renderer {
     const illustratedEnding = game.scene === 'ending' && game.ending?.result === 'win' && game.ending.campaign !== 'prototype'
     const battle = illustratedEnding ? undefined : game.battle
     const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
-    const key = illustratedEnding ? 'dawn' : room?.region === 'hollow' || room?.region === 'tidal' ? room.region : room ? 'valley' : 'title'
+    const key = illustratedEnding ? 'dawn' : room?.region === 'hollow' || room?.region === 'tidal' ? room.region :
+      migrationRegion(room?.region) ?? (room ? 'valley' : 'title')
     if (battle) this.follow(battle, battle !== this.previousBattle)
     else this.scenery = undefined
     const cover = illustratedEnding ? this.height / HEIGHT : Math.max(this.width / WIDTH, this.height / HEIGHT)
@@ -2433,9 +2445,6 @@ export class Renderer {
       ctx.translate(-WIDTH / 2, -HEIGHT / 2)
       this.backdrop(key)
       ctx.restore()
-    } else if (migrationRegion(room?.region)) {
-      ctx.fillStyle = habitats[migrationRegion(room?.region)!].dark
-      ctx.fillRect(0,0,WIDTH,HEIGHT)
     } else this.backdrop(key)
     ctx.setTransform(scale, 0, 0, scale, this.ratio * this.left, this.ratio * this.top)
     this.updateEffects(battle, now)
@@ -2468,17 +2477,23 @@ export class Renderer {
   }
 
   private image(key: ArtKey) {
-    if (this.loadArt && !this.requestedArt.has(key)) {
-      this.requestedArt.add(key)
+    const loaded = this.artwork.get(key)
+    if (loaded || !this.loadArt) return loaded
+    const previous = this.requests.get(key)
+    if (!previous || Date.now() >= previous.retryAt) {
+      const request = { retryAt: Infinity, attempts: (previous?.attempts ?? 0) + 1 }
+      this.requests.set(key, request)
+      const failed = () => { request.retryAt = Date.now() + Math.min(60000, 1500 * 2 ** Math.min(6, request.attempts - 1)) }
       this.loadArt(artPaths[key], art => {
         if (art.width > 0 && art.height > 0) this.artwork.set(key, art)
-      })
+        else failed()
+      }, failed)
     }
     return this.artwork.get(key)
   }
 
   private bossPortrait(room: string) {
-    const key = bossPortraits[room]
+    const key = guardianPortrait(room)
     return key && this.image(key)
   }
 
@@ -2492,6 +2507,8 @@ export class Renderer {
       ctx.imageSmoothingEnabled = true
       ctx.drawImage(art.image, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
       if (key === 'title') rect(ctx, 0, 0, WIDTH, HEIGHT, '#0c17294f')
+      const region = migrationRegion(key)
+      if (region) rect(ctx, 0, 0, WIDTH, HEIGHT, region === 'aurora' ? '#17234538' : '#1828384a')
       ctx.restore()
       return
     }

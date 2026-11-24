@@ -1,5 +1,6 @@
 import { accessories, chargeAttacks, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
 import { drawGearGlyph } from '../src/gear-art.ts'
+import { guardianPortrait, guardianPortraits } from '../src/guardian-portraits.ts'
 import { deviceHints } from '../src/habitat-devices.ts'
 import { equipmentCard, slotLabels } from '../src/loot.ts'
 import { parseRunSeed } from '../src/math.ts'
@@ -133,6 +134,10 @@ function updateLink() {
   const room: Room = rooms.find(room => room.id === arena.value) ?? trialRoom
   const validSeed = parseRunSeed(seed.value)
   const hint = node('hint')
+  const face = node<HTMLImageElement>('foe-portrait')
+  const portrait = guardianPortrait(room.id)
+  face.hidden = !portrait
+  if (portrait && face.getAttribute('src') !== guardianPortraits[portrait]) face.src = guardianPortraits[portrait]
   if (validSeed === undefined) {
     seed.setAttribute('aria-invalid', 'true')
     hint.textContent = '地图种子可以填 0 到 4294967295 的整数。'

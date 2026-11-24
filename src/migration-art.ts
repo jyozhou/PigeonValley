@@ -37,14 +37,16 @@ function gear(ctx: Ctx, x: number, y: number, r: number, angle: number, color: s
   }
 }
 
-export function paintHabitat(ctx: Ctx, bounds: Rect, region: MigrationRegion) {
+export function paintHabitat(ctx: Ctx, bounds: Rect, region: MigrationRegion, sky = false) {
   const {x,y,w,h}=bounds, palette=inks[region]
   const roll=randomSource(Math.round(w*311+h*67))
-  const gradient=ctx.createLinearGradient(0,y,0,y+h)
-  gradient.addColorStop(0,palette[0]);gradient.addColorStop(.54,palette[1]);gradient.addColorStop(1,palette[2])
-  ctx.fillStyle=gradient;ctx.fillRect(x,y,w,h)
+  if (sky) {
+    const gradient=ctx.createLinearGradient(0,y,0,y+h)
+    gradient.addColorStop(0,palette[0]);gradient.addColorStop(.54,palette[1]);gradient.addColorStop(1,palette[2])
+    ctx.fillStyle=gradient;ctx.fillRect(x,y,w,h)
+  }
   if(region==='canopy'){
-    disc(ctx,'#c6cb92',{x:x+w*.76,y:y+h*.25},w*.066)
+    if (sky) disc(ctx,'#c6cb92',{x:x+w*.76,y:y+h*.25},w*.066)
     for(let i=0;i<28;i++){
       const bx=x+roll()*w, by=y+h*(.9+roll()*.25), ht=h*(.18+roll()*.50), lean=(roll()-.4)*w*.16
       const top=by-ht,tx=bx+lean
@@ -102,19 +104,55 @@ export function paintHabitat(ctx: Ctx, bounds: Rect, region: MigrationRegion) {
 
 export function paintHabitatPlatforms(ctx: Ctx, room: Room, region: MigrationRegion) {
   const palette=inks[region]
-  for(const p of room.platforms){
+  for(const [index,p] of room.platforms.entries()){
+    const {x,y,w,h}=p, end=x+w, bottom=y+h, mid=x+w*.5
     ctx.save();ctx.beginPath();ctx.rect(p.x,p.y,p.w,p.h);ctx.clip()
-    ctx.fillStyle=palette[4];ctx.fillRect(p.x,p.y,p.w,p.h)
-    const top=p.y+2, bottom=p.y+p.h
-    ctx.fillStyle=palette[3];ctx.fillRect(p.x,top,p.w,Math.max(2,p.h*.35))
-    ctx.fillStyle=palette[5];ctx.fillRect(p.x, p.y,p.w,2)
-    for(let dx=4;dx<p.w;dx+=region==='belfry'?21:17){
-      const xx=p.x+dx
-      if(region==='canopy')stroke(ctx,'#8b9e70',1.4,[xx,top,xx+6,top+4,xx+12,top+4])
-      if(region==='rime')polygon(ctx,'#adc4d2',[xx,top,xx+12,top,xx+4,bottom-2])
-      if(region==='belfry'){ctx.fillStyle='#b99877';ctx.fillRect(xx,top+4,3,3);stroke(ctx,'#554856',1,[xx+7,top,xx+5,bottom])}
-      if(region==='aurora')stroke(ctx,'#a09bb8',1.4,[xx,top+3,xx+4,top+7,xx+8,top+3])
+    if (region==='canopy') {
+      // Bent ribs hold up a split woven basket. Its upper reed is the walkable surface.
+      polygon(ctx,'#73895d',[x,y,end,y,end-3,y+4,mid,y+8,x+3,y+4])
+      ctx.strokeStyle='#a29267';ctx.lineWidth=1.7
+      for(let xx=x-8;xx<end;xx+=12) {
+        ctx.beginPath();ctx.moveTo(xx,y+3);ctx.quadraticCurveTo(xx+6,bottom-1,xx+14,bottom+2);ctx.stroke()
+      }
+      for(const f of [.37,.66,.87]) {
+        ctx.beginPath();ctx.moveTo(x,y+h*f*.72);ctx.quadraticCurveTo(mid,y+h*f*1.22,end,y+h*f*.72)
+        ctx.strokeStyle=f>.8?'#405344':'#b0a279';ctx.lineWidth=1.3;ctx.stroke()
+      }
+      for(const xx of [x+w*.17,x+w*.82]) stroke(ctx,'#dac78c',2,[xx,y,xx+2,y+6,xx+6,y+9])
+    } else if (region==='rime') {
+      const rand=randomSource(Math.round(w*123+y*47))
+      ctx.fillStyle='#7493aa';ctx.fillRect(x,y,w,Math.min(h,4))
+      for(let xx=x-5;xx<end;) {
+        const span=13+rand()*24, depth=5+rand()*Math.max(3,h-4)
+        polygon(ctx,rand()<.44?'#8ba9bc':'#6e95ae',[xx,y+1,xx+span,y+1,xx+span*.64,y+depth,xx+span*.31,y+h*.61])
+        stroke(ctx,'#bad8df',1.15,[xx+1,y+1,xx+span*.54,y+3,xx+span*.64,y+depth])
+        xx+=span
+      }
+      stroke(ctx,'#3b536f',1.5,[x+w*.64,y+1,x+w*.61,y+4,x+w*.64,y+8,x+w*.60,bottom])
+    } else if (region==='belfry') {
+      ctx.fillStyle='#605059';ctx.fillRect(x,y+3,w,h-3)
+      for(let xx=x+3;xx<end;xx+=23) {
+        polygon(ctx,'#393640',[xx,y+5,xx+17,y+5,xx+7,bottom-3])
+        stroke(ctx,'#9a7b67',1.4,[xx+2,bottom-3,xx+18,y+4])
+      }
+      ctx.fillStyle='#9c7d65';ctx.fillRect(x,bottom-3,w,2)
+      for(const xx of [x+6,mid,end-8]) {
+        ctx.fillStyle='#b59874';ctx.fillRect(xx-2,y+2,5,h-4)
+        disc(ctx,'#53494d',{x:xx+.5,y:y+5},1.55)
+      }
+    } else {
+      // Overlapping sailcloth wraps a dark loading spar. Tapered hems mark the post dock.
+      for(let xx=x-1;xx<end;xx+=31) {
+        polygon(ctx,index%2?'#798196':'#758590',[xx,y+1,xx+30,y+1,xx+26,bottom-4,xx+13,bottom,xx+2,bottom-3])
+        stroke(ctx,'#b5b4b2',1,[xx+2,y+4,xx+13,bottom-3,xx+24,bottom-6])
+        stroke(ctx,'#454d69',1,[xx,y+1,xx+2,bottom-3])
+      }
+      for(const xx of [x+w*.2,x+w*.8]) {
+        stroke(ctx,'#788f92',3,[xx,y,xx+3,bottom])
+        stroke(ctx,'#ddc89f',1,[xx+1,y,xx+4,bottom])
+      }
     }
+    ctx.fillStyle=palette[5];ctx.fillRect(x,y,w,1.8)
     ctx.restore()
   }
 }

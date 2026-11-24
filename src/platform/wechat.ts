@@ -19,7 +19,7 @@ interface WxAudio {
   src: string; volume: number; loop: boolean; readonly paused?: boolean
   play(): void; pause(): void; stop(): void; destroy(): void; onError(callback: () => void): void
 }
-interface WxImage { src: string; width: number; height: number; onload: () => void }
+interface WxImage { src: string; width: number; height: number; onload: () => void; onerror: () => void }
 declare const wx: {
   createCanvas(): { width: number; height: number; getContext(type: '2d'): CanvasRenderingContext2D }
   createImage?(): WxImage
@@ -41,11 +41,17 @@ declare const wx: {
 }
 
 const canvas = wx.createCanvas()
-const renderer = new Renderer(canvas, canvas.getContext('2d'), () => wx.createCanvas(), (path, ready) => {
-  const image = wx.createImage?.()
-  if (!image) return
-  image.onload = () => ready({ image: image as unknown as CanvasImageSource, width: image.width, height: image.height })
-  image.src = path
+const renderer = new Renderer(canvas, canvas.getContext('2d'), () => wx.createCanvas(), (path, ready, failed) => {
+  const open = () => {
+    const image = wx.createImage?.()
+    if (!image) return failed()
+    image.onload = () => ready({ image: image as unknown as CanvasImageSource, width: image.width, height: image.height })
+    image.onerror = failed
+    image.src = path
+  }
+  if (path.startsWith('gallery/') && wx.loadSubpackage && !loadedPacks.has('gallery')) {
+    void loadPack('gallery').then(open, failed)
+  } else open()
 })
 const effects = new EffectVoices(() => {
   const sound = wx.createInnerAudioContext()
@@ -84,11 +90,11 @@ function musicFailed(cue: Music, song?: WxAudio) {
   if (cue === currentMusic && !musicRetried) musicRetryAt = Date.now() + 650
 }
 
-function loadScore(pack: string) {
+function loadPack(pack: string) {
   let pending = loadingPacks.get(pack)
   if (!pending) {
     pending = new Promise<void>((resolve, reject) =>
-      wx.loadSubpackage!({ name: 'score-' + pack, success: resolve, fail: reject }))
+      wx.loadSubpackage!({ name: pack, success: resolve, fail: reject }))
     loadingPacks.set(pack, pending)
     pending.then(() => {
       loadedPacks.add(pack)
@@ -113,8 +119,9 @@ function syncMusic() {
   }
   const request = ++musicRequest
   if (!next) return
-  if (isRecording(next) && wx.loadSubpackage && !loadedPacks.has(recordingPack(next))) {
-    void loadScore(recordingPack(next)).then(() => {
+  const pack = isRecording(next) ? 'score-' + recordingPack(next) : undefined
+  if (pack && wx.loadSubpackage && !loadedPacks.has(pack)) {
+    void loadPack(pack).then(() => {
       if (request === musicRequest) playMusic(next)
     }, () => {
       if (request === musicRequest) musicFailed(next)

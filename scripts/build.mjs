@@ -2,7 +2,7 @@ import { build, context } from 'esbuild'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { validateContent } from '../src/content.ts'
@@ -20,6 +20,7 @@ validateCampaigns()
 
 async function prepare(name, out = `dist/${name}`) {
   await mkdir(out, { recursive: true })
+  await mkdir(out + '/gallery', { recursive: true })
   if (!serve) await writeSounds(out + '/sound')
   for (const pack of recordingPacks) {
     const dir = `${out}/music/${pack}`
@@ -36,6 +37,16 @@ async function prepare(name, out = `dist/${name}`) {
     minify: name === 'wechat',
     loader: { '.jpg': 'file', '.png': 'file' },
     assetNames: 'art/[name]',
+    plugins: [{
+      name: 'chapter-artwork',
+      setup(builder) {
+        builder.onLoad({ filter: /[\\/]art[\\/]gallery[\\/].*\.(png|jpg)$/ }, async ({path}) => {
+          const destination = 'gallery/' + basename(path)
+          await copyFile(path, resolve(out, destination))
+          return { contents: 'export default ' + JSON.stringify(destination), loader: 'js', watchFiles: [path] }
+        })
+      },
+    }],
   }
   if (name === 'web') {
     return {
@@ -48,6 +59,8 @@ async function prepare(name, out = `dist/${name}`) {
   }
   const manifest = JSON.parse(await readFile('wechat/game.json','utf8'))
   manifest.subpackages = recordingPacks.map(pack => ({ name: 'score-' + pack, root: `music/${pack}/` }))
+  manifest.subpackages.push({ name: 'gallery', root: 'gallery/' })
+  await writeFile(out + '/gallery/game.js', '// Chapter artwork.\n')
   await writeFile(`${out}/game.json`,JSON.stringify(manifest,null,2)+'\n')
   const config = JSON.parse(await readFile('wechat/project.config.json', 'utf8'))
   const appId = process.env.PIGEON_WECHAT_APPID
@@ -108,10 +121,11 @@ function previewSounds(out) {
 
 if (serve) {
   const out = 'dist/web-dev'
+  const options = await prepare('web', out)
   const dev = await context({
-    ...await prepare('web', out),
+    ...options,
     define: { __PIGEON_LIVE_PREVIEW__: 'true' },
-    plugins: [previewSounds(out)],
+    plugins: [...options.plugins, previewSounds(out)],
   })
   await dev.watch()
   const { port } = await dev.serve({ host: '127.0.0.1', port: 4173, servedir: out })

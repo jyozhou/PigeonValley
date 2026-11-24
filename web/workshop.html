@@ -60,7 +60,9 @@
     .fields { display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:10px }
     .fields label { font-size:13px; color:var(--quiet) }
     .fields input,select { display:block; width:100%; padding:6px 5px; margin-top:4px; color:var(--paper) }
-    #hint { font-size:13px; color:var(--quiet); min-height:20px }
+    .stage-note { display:flex; align-items:center; gap:12px; margin:8px 0 12px }
+    #foe-portrait { width:60px; height:66px; object-fit:contain; flex:none }
+    #hint { font-size:13px; color:var(--quiet); margin:3px 0; min-height:20px }
     .start { display:block; text-align:center; text-decoration:none; color:#203027; border-color:#efd5a0; background:var(--gold);
       padding:8px 15px; font-weight:650 }
     #empty { text-align:center; color:var(--quiet); font-size:14px }
@@ -92,7 +94,8 @@
         <div class="route"><div class="fields">
           <label>场地<select id="arena"></select></label>
           <label>地图种子<input id="seed" inputmode="numeric" type="text" maxlength="10" value="350"></label>
-        </div><p id="hint"></p><a class="start" id="launch" href="./index.html">带上这套装备试奏</a></div>
+        </div><div class="stage-note"><img id="foe-portrait" alt="" hidden><p id="hint"></p></div>
+          <a class="start" id="launch" href="./index.html">带上这套装备试奏</a></div>
       </section>
     </div>
   </main>
