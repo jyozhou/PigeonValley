@@ -27,7 +27,6 @@ export interface BirdPose {
   voice?: ShotVoice
   weaponId?: string
   grounded?: boolean
-  diving?: boolean
 }
 
 export function birdFrameAt(pose: BirdPose['pose'], elapsed: number, duration?: number) {
@@ -40,7 +39,6 @@ export function selectCel({pose, frame, grounded, voice}: BirdPose): Cel {
     if (grounded) return 'pipe'
     return pose === 'release' || pose === 'shot' && frame === 1 ? 'pipeRecoil' : 'airPipe'
   }
-  if (pose === 'idle') return frame % 44 >= 32 && frame % 44 < 38 ? 'listen' : 'stand'
   if (pose === 'hover' && grounded) return 'stand'
   if (!grounded) {
     if (pose === 'charge' || pose === 'ready') return 'airGather'
@@ -52,6 +50,8 @@ export function selectCel({pose, frame, grounded, voice}: BirdPose): Cel {
 }
 
 export const combatSpriteScale = .87
+// Heel to toe across the bottom three painted rows of the extended boot.
+export const diveSole = { x: 6.5 * combatSpriteScale, y: 10 * combatSpriteScale, halfWidth: 4.5 * combatSpriteScale }
 // Discs fitted to opaque body pixels in each 72 × 64 cel, relative to its boot anchor.
 // Swappable instruments use their own art and are outside the hurt volume.
 export const hurtDiscs: Record<Cel, readonly (readonly [x: number, y: number, radius: number])[]> = {

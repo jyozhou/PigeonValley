@@ -1861,7 +1861,7 @@ function equipmentPage(ctx: Context, game: Game, drawBird: BirdPainter, portrait
   text(ctx, '阿翎', 85, 80, 16, ink, 'left', true)
   const hp = game.battle?.player.hp ?? game.run?.hp ?? game.maxHp
   for (let i = 0; i < game.maxHp; i++) heart(ctx, 90 + i * 13, 97, hp > i)
-  if (loot) text(ctx, game.viewingFieldLoot ? '本房掉落' : '战利品对比', 325, 90, 12, gold, 'right', true)
+  if (loot && !game.viewingFieldLoot) text(ctx, '战利品对比', 325, 90, 12, gold, 'right', true)
   if (shop) text(ctx, `羽币 ${game.purse}`, 325, 90, 12, gold, 'right', true)
 
   const potion = game.potionPreview

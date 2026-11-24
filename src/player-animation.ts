@@ -35,7 +35,7 @@ export class PlayerAnimation {
     } else if (battle.isBraced && !grounded) pose = 'hover'
     else if (cue?.kind === 'land' && grounded && age < 9) { pose = 'land'; duration = 9 }
     else if (grounded) pose = 'idle'
-    else if (battle.isDiving && player.vy >= Math.abs(player.vx)) pose = 'dive'
+    else if (battle.isFallingSteeply) pose = 'dive'
     else if (cue?.kind === 'launch' && age < 12) {
       duration = 12
       const heading = cue.direction ?? Math.atan2(player.vy, player.vx)
@@ -54,7 +54,7 @@ export class PlayerAnimation {
     const elapsed = (battle.tick - this.since) * TICK_MS
     const charged = battle.isAiming || pose === 'release' || pose === 'guard'
     const weapon = battle.stats[charged ? 'charge' : 'tap']
-    return { pose, facing: face, grounded, diving: battle.isDiving, weaponId: weapon.id, voice: weapon.voice,
+    return { pose, facing: face, grounded, weaponId: weapon.id, voice: weapon.voice,
       frame: birdFrameAt(pose, elapsed, (pose === 'lift' ? 12 : duration) * TICK_MS) }
   }
 }

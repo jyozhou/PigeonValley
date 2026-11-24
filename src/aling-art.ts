@@ -102,11 +102,6 @@ export function makeBirdPainter(getSheet: () => CanvasImageSource | undefined): 
     }
     // Restore the painted fingers in front of the grip, including the supporting hand on a wind instrument.
     if (sheet) ctx.drawImage(sheet, sx + 35 + hx, sy + 45 + hy, 3, 2, hx - 1, hy - 1, 3, 2)
-    if (state.diving) {
-      ctx.fillStyle = '#ffe2a0'
-      ctx.fillRect(-6, 13, 12, 1)
-      ctx.fillRect(-3, 15, 6, 1)
-    }
     ctx.restore()
   }
 }

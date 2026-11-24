@@ -6,7 +6,7 @@ import { defense, elementArt, elementRules, type Element } from './gear-effects.
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
 import { chargeCue, shotCue, type EffectSound, type ShotVoice } from './sound-cues.ts'
-import { combatSpriteScale, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
+import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 
 const DT = TICK_MS / 1000
@@ -178,7 +178,6 @@ export class Battle {
   grounded = false
   private activeAim?: AimInput
   private braced = false
-  private jumped = false
   private stompUntil = 0
   private airborneHeading?: number
   private traitUntil = 0
@@ -252,8 +251,8 @@ export class Battle {
 
   get isAiming() { return this.activeAim !== undefined }
   get isBraced() { return this.braced }
-  get isDiving() {
-    return this.jumped && !this.braced && !this.isAiming && !this.grounded && this.player.vy >= feel.stompMinSpeed
+  get isFallingSteeply() {
+    return !this.grounded && !this.braced && !this.isAiming && this.player.vy > Math.abs(this.player.vx)
   }
   get stompProtected() { return this.tick < this.stompUntil }
   get aimAngle() { return this.activeAim?.angle }
@@ -359,7 +358,6 @@ export class Battle {
     const diving = this.move()
     this.updateEnemies()
     if (diving) this.stomp()
-    if (this.grounded) this.jumped = false
     while (this.volley.length && this.volley[0].tick <= this.tick) {
       const note = this.volley.shift()!
       this.spawnBullet(this.shotOrigin, note.angle, note.shot, false, note.charged, note.color).payload = note.payload
@@ -396,23 +394,25 @@ export class Battle {
 
   private apply(command: Command) {
     const player = this.player
+    if (!this.grounded && !this.braced && !this.isAiming && command.kind !== 'cancel') {
+      // Turn-chime needs the incoming heading, even though the new gesture stops the flight.
+      this.airborneHeading = this.flightHeading()
+      this.stopFlight()
+    }
     switch (command.kind) {
       case 'brace':
         this.braced = true
         break
       case 'tap': {
-        this.braced = false
         if (this.isAiming) break
+        this.cancelInput()
         const target = this.findTarget(3)
         if (this.grounded) {
           this.launchAway(Math.PI / 2, false)
           if (target.hasTarget) break
         }
         if (this.tick < this.readyAt) break
-        if (target.hasTarget) {
-          this.stopFlight()
-          player.vy = -feel.tapHopSpeed
-        }
+        if (target.hasTarget) player.vy = -feel.tapHopSpeed
         this.readyAt = this.tick + this.stats.tap.cooldown
         if (this.ammo < this.stats.tap.ammoCost) {
           this.show('dry', player)
@@ -429,10 +429,9 @@ export class Battle {
       case 'aim': {
         this.braced = false
         const previousLevel = this.chargeLevel
-        if (!this.isAiming) this.airborneHeading = this.flightHeading()
         this.activeAim = command
         const level = this.chargeLevel
-        if (command.angle !== undefined || level > 0) this.stopFlight()
+        if (this.grounded && (command.angle !== undefined || level > 0)) this.stopFlight()
         if (level > previousLevel) {
           this.show('chargeLevel', player, { level, color: this.stats.charge.color })
           const cue = chargeCue(level, this.maxCharge)
@@ -443,12 +442,12 @@ export class Battle {
       case 'release': {
         const level = this.chargeLevelAt(command.heldMs)
         const angle = command.angle
-        const priorHeading = this.airborneHeading ?? this.flightHeading()
+        const priorHeading = this.airborneHeading
         this.cancelInput()
         if (angle === undefined) {
           this.stopFlight()
         } else {
-          player.face = angle
+          player.face = level > 0 ? angle : angle + Math.PI
           this.launchAway(angle, level > 0)
           if (!level && this.stats.accessory.trait === 'turn-chime' && priorHeading !== undefined &&
               Math.cos(angle + Math.PI - priorHeading) < 0.500001) {
@@ -490,7 +489,6 @@ export class Battle {
     this.player.vx = -Math.cos(angle) * speed
     this.player.vy = -Math.sin(angle) * speed
     this.turnWindow = feel.turnWindowTicks
-    this.jumped = true
     this.grounded = false
     this.show('launch', this.player, { direction: angle + Math.PI, charged, color: this.stats.charge.color })
   }
@@ -523,7 +521,8 @@ export class Battle {
     player.vy += feel.gravity * DT
     if (moveAxis(player, 'x', player.vx * DT, player.radius, walls, this.bounds)) player.vx = 0
     const falling = player.vy > 0
-    const diving = this.jumped && player.vy >= feel.stompMinSpeed
+    // A floor hit can zero the descent speed later in this step.
+    const diving = this.isFallingSteeply
     const hitY = moveAxis(player, 'y', player.vy * DT, player.radius, walls, this.bounds)
     if (hitY) player.vy = 0
     const landed = falling && hitY && !this.grounded
@@ -535,24 +534,33 @@ export class Battle {
   private stomp() {
     if (this.room.kind === 'training' && this.tutorial !== 'stomp') return
     const { player, previousPlayer } = this
-    let first: Target | undefined
+    const footX = Math.cos(player.face) < 0 ? -diveSole.x : diveSole.x
+    let contact: { target: Target; position: Point } | undefined
     let fraction = Infinity
     for (const target of this.targets) {
       if (target.hp <= 0) continue
-      const crown = target.data.radius * .8
-      const before = previousPlayer.y + player.radius - target.previous.y + crown
-      const after = player.y + player.radius - target.y + crown
-      if (before > 0 || after < 0 || after <= before) continue
-      const at = -before / (after - before)
-      const relativeX = previousPlayer.x - target.previous.x +
-        (player.x - previousPlayer.x - target.x + target.previous.x) * at
-      if (Math.abs(relativeX) <= target.data.radius * .8 + player.radius * .6 && at < fraction) {
-        fraction = at
-        first = target
-      }
+      // Sweep the sole through the crown in the enemy's moving frame of reference.
+      const from = { x: previousPlayer.x + footX - target.previous.x, y: previousPlayer.y + diveSole.y - target.previous.y }
+      const to = { x: player.x + footX - target.x, y: player.y + diveSole.y - target.y }
+      const radius = target.data.radius
+      // Test the horizontal boot sole against the rounded upper part of the enemy.
+      const crownBottom = -radius * .2
+      if (from.y > crownBottom) continue
+      const half = diveSole.halfWidth
+      const at = Math.min(
+        segmentRect(from, to, { x: -half, y: -radius, w: 2 * half, h: radius }),
+        segmentCircle(from, to, { x: -half, y: 0 }, radius),
+        segmentCircle(from, to, { x: half, y: 0 }, radius),
+      )
+      if (at >= fraction || from.y + (to.y - from.y) * at > crownBottom) continue
+      const position = pointAt(previousPlayer, player, at)
+      if (!this.clearPath(position, pointAt(target.previous, target, at))) continue
+      fraction = at
+      contact = { target, position }
     }
-    if (!first) return
-    const impact = { x: player.x, y: previousPlayer.y + (player.y - previousPlayer.y) * fraction }
+    if (!contact) return
+    const { target: first, position: impact } = contact
+    player.x = impact.x
     player.y = impact.y
     player.vx *= .55
     player.vy = -feel.stompBounceSpeed
@@ -563,7 +571,7 @@ export class Battle {
     if (this.stats.accessory.critical === 'stomp') this.criticalNotes = 3
     this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
     if (this.stats.stompBurst) this.burst(impact, 61, this.stats.stompBurst, '#ffe39d', first)
-    this.show('stomp', { x: impact.x, y: impact.y + player.radius }, { color: '#ffe39d' })
+    this.show('stomp', { x: impact.x + footX, y: impact.y + diveSole.y }, { color: '#ffe39d' })
     this.sounds.push('stomp')
   }
 
@@ -945,9 +953,7 @@ export class Battle {
     }
     if (hit === Infinity) return hit
     // Art can overlap a low ceiling. A shot on the far side must still respect cover.
-    const anchor = { x: previous.x + (player.x - previous.x) * hit, y: previous.y + (player.y - previous.y) * hit }
-    const impact = { x: bullet.x + (next.x - bullet.x) * hit, y: bullet.y + (next.y - bullet.y) * hit }
-    return this.clearPath(anchor, impact) ? hit : Infinity
+    return this.clearPath(pointAt(previous, player, hit), pointAt(bullet, next, hit)) ? hit : Infinity
   }
 
   private receiveHit(bullet: Bullet) {
@@ -1048,6 +1054,10 @@ function turnNote(note: { vx: number; vy: number }, curve?: number) {
   const vx = note.vx * cos - note.vy * sin
   note.vy = note.vx * sin + note.vy * cos
   note.vx = vx
+}
+
+function pointAt(from: Point, to: Point, fraction: number): Point {
+  return { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction }
 }
 
 function movingHit(from: Point, to: Point, target: Point, previous: Point, radius: number) {

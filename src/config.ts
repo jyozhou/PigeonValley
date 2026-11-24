@@ -24,7 +24,6 @@ export const feel = {
   aimDriftSpeed: 46,
   gravity: 415,
   groundFriction: 2000,
-  stompMinSpeed: 36 * jumpTempo,
   stompBounceSpeed: 252 * jumpTempo,
   stompProtectionTicks: 27,
   stompBossDamage: 6,

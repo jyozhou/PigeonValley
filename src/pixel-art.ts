@@ -425,7 +425,6 @@ export interface BirdPose {
   frame: number
   voice?: ShotVoice
   wind?: boolean
-  diving?: boolean
   grounded?: boolean
 }
 
@@ -438,12 +437,12 @@ export function birdFrameAt(pose: BirdPose['pose'], elapsed: number, duration?: 
   return Math.floor(elapsed / (pose === 'idle' ? 110 : 72))
 }
 
-function appearance({ pose, frame, facing, voice, wind, diving, grounded }: BirdPose) {
+function appearance({ pose, frame, facing, voice, wind, grounded }: BirdPose) {
   const sequence = frames[pose]
   const index = loops(pose) ? frame % sequence.length : Math.min(frame, sequence.length - 1)
   const acting = pose === 'shot' || pose === 'release' || pose === 'charge' || pose === 'ready'
   const rest = pose === 'idle' ? frame % 48 : -1
-  return { pose, index, parts: sequence[index], mirror: Math.cos(facing) < 0 ? -1 : 1, diving, grounded, acting,
+  return { pose, index, parts: sequence[index], mirror: Math.cos(facing) < 0 ? -1 : 1, grounded, acting,
     blink: pose === 'weary' || pose === 'hurt' && index < 2 || rest === 35,
     glance: rest >= 28 && rest <= 36, listen: rest >= 30 && rest <= 35,
     pitch: acting ? Math.round(Math.asin(Math.sin(facing)) / (Math.PI / 4)) : 0,
@@ -495,11 +494,6 @@ function paintBird(ctx: Context, x: number, y: number, scale: number, view: Retu
     }
   }
   if (view.listen) draw(armListen, lean - 4, -15 + dip)
-  if (view.diving) {
-    ctx.fillStyle = palette.g
-    ctx.fillRect(left - 6 * scale, top + 13 * scale, 12 * scale, scale)
-    ctx.fillRect(left - 3 * scale, top + 15 * scale, 6 * scale, scale)
-  }
 }
 
 export function drawBird(ctx: Context, x: number, y: number, scale: number, pose: BirdPose) {
@@ -529,7 +523,7 @@ export function makeBirdPainter(makeLayer?: () => Layer): typeof drawBird {
       paintBird(ctx, x, y, scale, view)
       return
     }
-    const key = [view.pose, view.index, view.mirror, view.pitch, view.instrument, +!!view.diving, +!!view.grounded,
+    const key = [view.pose, view.index, view.mirror, view.pitch, view.instrument, +!!view.grounded,
       +view.blink, +view.glance, +view.listen].join('/')
     const saved = slots.get(key)
     const slot = saved ?? next

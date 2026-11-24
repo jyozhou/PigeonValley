@@ -937,7 +937,6 @@ export class Game {
       battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
       this.rememberField(() => {
         battle.openClearedField()
-        this.notice = '清场 · 宝箱已开启'
         this.open('field')
       })
       return
