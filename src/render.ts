@@ -1,6 +1,9 @@
 import alingPortrait from '../art/aling-display.png'
 import alingCombat from '../art/aling-combat.png'
 import chorusPortrait from '../art/boss-chorus.png'
+import { paintManeuver } from './encounter-art.ts'
+import { chapters, habitats, migrationRegion } from './migration-chapters.ts'
+import { paintHabitat, paintHabitatPlatforms, paintMigrationFoe } from './migration-art.ts'
 import keeperPortrait from '../art/boss-keeper.png'
 import owlPortrait from '../art/boss-owl.png'
 import homecomingArt from '../art/homecoming.jpg'
@@ -432,6 +435,8 @@ function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
   else paintRoomShell(ctx, bounds, room.platforms, hollow, room.contour)
   if (!room.contour) platform(ctx, { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 16 }, hollow)
   if (!room.attachedPlatforms) for (const block of room.platforms) platform(ctx, block, hollow)
+  const local = migrationRegion(room.region)
+  if (local) paintHabitatPlatforms(ctx,room,local)
 }
 
 function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, tidal: boolean, time: number) {
@@ -482,20 +487,23 @@ function roomAir(ctx: Context, { x, y, w, h }: Rect, hollow: boolean, tidal: boo
 
 function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean, reduced: boolean, art: RoomArtwork) {
   const { bounds, room } = battle
+  const local = migrationRegion(room.region)
   const tidal = room.region === 'tidal'
   paintRoomExterior(ctx, bounds, visible, hollow, tidal)
   ctx.save()
   ctx.beginPath()
   ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h)
   ctx.clip()
+  if (local) { ctx.fillStyle=habitats[local].dark; ctx.fillRect(bounds.x,bounds.y,bounds.w,bounds.h) }
   const depth = reduced ? 0 : .33
   ctx.save()
   ctx.translate((visible.x + visible.w / 2 - bounds.x - bounds.w / 2) * depth,
     (visible.y + visible.h / 2 - bounds.y - bounds.h / 2) * depth * .8)
   if (art.depth) ctx.drawImage(art.depth as unknown as CanvasImageSource, bounds.x, bounds.y, bounds.w, bounds.h)
+  else if (local) paintHabitat(ctx,bounds,local)
   else paintRoomDepth(ctx, room, bounds, hollow, tidal)
   ctx.restore()
-  roomAir(ctx, bounds, hollow, tidal, reduced ? 0 : battle.tick * TICK_MS)
+  if (!local) roomAir(ctx, bounds, hollow, tidal, reduced ? 0 : battle.tick * TICK_MS)
   if (battle.skyPressure > 0) {
     const center = battle.bodyCenter
     ctx.save()
@@ -988,7 +996,11 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
   ctx.translate(x, y)
   const scale = r / (boss ? 15 : 13)
   ctx.scale(scale, scale)
-  if (boss) {
+  const move = target.move
+  const lead = move ? clamp((tick-move.start) / (move.release-move.start), 0, 1) : 0
+  const custom = paintMigrationFoe(ctx,data.id,{ motion: reduced ? 0 : Math.round(Math.sin(tick/9)*2),
+    warning: move && tick < move.release ? lead : 0, recovery: !!move && tick >= move.end, flash: target.flash > tick })
+  if (!custom && boss) {
     const warning = target.telegraph
     const charge = warning && tick < warning.endsAt
       ? clamp((tick - warning.startedAt + 1) / (warning.endsAt - warning.startedAt), 0, 1) : 0
@@ -999,8 +1011,8 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
     else if (data.id === 'chorus') kilnChorus(ctx, pose)
     else bellKeeper(ctx, pose)
   }
-  else if (data.behavior === 'skimmer' || data.behavior === 'weave') wingedFoe(ctx, target, color, core, tick, reduced)
-  else stationaryFoe(ctx, target, color, core, tick, reduced)
+  else if (!custom && (data.behavior === 'skimmer' || data.behavior === 'weave')) wingedFoe(ctx, target, color, core, tick, reduced)
+  else if (!custom) stationaryFoe(ctx, target, color, core, tick, reduced)
   ctx.restore()
   if (boss) return
   if (data.hp > 1) {
@@ -1471,6 +1483,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     }
     // A foe outside the camera can still warn of a shot that crosses the visible room.
     telegraph(ctx, battle, target)
+    if (target.move) paintManeuver(ctx, target.move, battle.tick, battle.walls, battle.bounds)
     if (!inside(target, nearView)) continue
     enemy(ctx, target, battle.tick, reduced)
     if (target.elements) {
@@ -1577,12 +1590,13 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   }
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
   if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y, game.isBossPractice)
-  const regionArrival = (game.run?.depth === 0 && battle.room.id === 'gate') || (game.run?.depth === 4 && battle.room.id === 'kiln')
+  const regionArrival = battle.room.id === 'gate' || battle.room.id === 'kiln' || chapters.some(chapter => chapter.sites[0].id === battle.room.id)
   const card = battle.room.card
   if ((regionArrival || card) && game.scene === 'battle' && battle.tick < 105) {
     const y = safe.y + 68
     const tidal = battle.room.region === 'tidal'
-    const title = tidal ? '潮镜' : hollow ? '星窑' : '风谷'
+    const local = migrationRegion(battle.room.region)
+    const title = local ? habitats[local].title : tidal ? '潮镜' : hollow ? '星窑' : '风谷'
     ctx.globalAlpha = clamp((105 - battle.tick) / 25, 0, 1)
     plate(ctx, center - 64, y - 17, 128, 34, '#1c2436ed', '#ac94a880', 5)
     sparkle(ctx, center - 49, y, 4, card?.color ?? (tidal ? '#80dcca' : hollow ? '#edbba1' : mint))
@@ -2366,13 +2380,16 @@ export class Renderer {
       ctx.translate(-WIDTH / 2, -HEIGHT / 2)
       this.backdrop(key)
       ctx.restore()
+    } else if (migrationRegion(room?.region)) {
+      ctx.fillStyle = habitats[migrationRegion(room?.region)!].dark
+      ctx.fillRect(0,0,WIDTH,HEIGHT)
     } else this.backdrop(key)
     ctx.setTransform(scale, 0, 0, scale, this.ratio * this.left, this.ratio * this.top)
     this.updateEffects(battle, now)
     const onTitle = game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice'
     const portrait = (onTitle || game.scene === 'equipment') ? this.image('aling') : undefined
     const boss = game.scene === 'paused' && battle ? this.bossPortrait(battle.room.id) : undefined
-    const trainingArt = game.scene === 'practice' ? game.practiceRooms.map(arena => this.bossPortrait(arena.id)) : undefined
+    const trainingArt = game.scene === 'practice' ? game.practicePageRooms.map(arena => this.bossPortrait(arena.id)) : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
     if (battle) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter)
@@ -2462,7 +2479,9 @@ export class Renderer {
     const area = shellArea(battle.bounds)
     const resolution = this.terrainResolution()
     const shell = this.rasterize(area, resolution, ctx => terrainArt(ctx, battle, hollow))
-    const depth = this.rasterize(battle.bounds, .84, ctx => paintRoomDepth(ctx, battle.room, battle.bounds, hollow, battle.room.region === 'tidal'))
+    const region = migrationRegion(battle.room.region)
+    const depth = this.rasterize(battle.bounds, .84, ctx => region ? paintHabitat(ctx,battle.bounds,region) :
+      paintRoomDepth(ctx, battle.room, battle.bounds, hollow, battle.room.region === 'tidal'))
     const art = { shell: shell ? { layer: shell, area } : undefined, depth }
     this.scenery = { room: battle.room, art }
     return art

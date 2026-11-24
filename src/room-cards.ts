@@ -1,13 +1,16 @@
 import { randomSource } from './math.ts'
+import { migrationCard } from './migration-chapters.ts'
+import type { Room } from './content.ts'
 
 export const CARD_LAYOUT = 7
 export const EXPEDITION_LAYOUT = 8
 export const TIDE_LAYOUT = 9
 export const TIDE_APPROACH_LAYOUT = 10
 export const SONGBOOK_LAYOUT = 11
+export const MIGRATION_LAYOUT = 12
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
-  'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key'
+  'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`
 export interface RoomCard {
   id: RoomCardId
   title: string
@@ -40,7 +43,7 @@ const deck = {
   'star-cradle': { id: 'star-cradle', title: '坠星摇篮', form: 'shaft', color: '#dec4fa', foes: [4, 5], kind: 'risk', extraGear: true },
   'moon-reflection': { id: 'moon-reflection', title: '倒影之弦', form: 'wide', color: '#a6dfdc', foes: [3, 4], kind: 'risk', chestCoins: 5 },
   'feather-key': { id: 'feather-key', title: '沉羽之钥', form: 'shaft', color: '#becff5', foes: [3, 4], kind: 'risk', energyRate: 2 },
-} satisfies Record<RoomCardId, RoomCard>
+} satisfies Record<Exclude<RoomCardId, `song-${RoomForm}`>, RoomCard>
 
 const gentleRooms = new Set(['slope', 'reeds', 'drums', 'glass'])
 const gentleDeck = [deck['white-roost'], deck['moon-road'], deck['star-tower'], deck.wayfarer]
@@ -54,8 +57,10 @@ const expeditionDecks: Readonly<Partial<Record<string, readonly RoomCard[]>>> = 
   'feather-lock': [deck['feather-key']],
 }
 
-export function roomCard(room: { id: string; kind: string }, seed: number, depth: number, layout = TIDE_APPROACH_LAYOUT): RoomCard | undefined {
+export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, seed: number, depth: number, layout = MIGRATION_LAYOUT): RoomCard | undefined {
   if (room.kind !== 'combat') return
+  const local = migrationCard(room)
+  if (local) return local
   if (room.id === 'gate') return deck['first-bell']
   if (room.id === 'kiln') return deck.wayfarer
   let salt = Math.imul(depth + 1, 0x85ebca6b)

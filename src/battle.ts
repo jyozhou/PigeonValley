@@ -8,6 +8,7 @@ import { angleTo, clamp, direction, distance, inside, pad, randomSource, segment
 import { chargeCue, shotCue, type EffectSound, type ShotVoice } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
+import { echoBeat, makeMove, moveColors, pendulumPoint, waveRadius, type EncounterMove } from './encounter-motion.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67 }
@@ -59,6 +60,9 @@ interface Target extends Point {
   poisonAt?: number
   waypoint?: Point
   replanAt?: number
+  maneuverAt?: number
+  move?: EncounterMove
+  swingSide?: number
 }
 
 interface Bullet extends Point {
@@ -230,7 +234,8 @@ export class Battle {
     if (!data) throw new Error('Unknown enemy ' + spawn.enemy)
     this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, previous: { x: spawn.x, y: spawn.y }, data, hp: data.hp,
       flash: 0, phase: 1, phaseStartedAt: 0, attackIndex: 0,
-      attackAt: (data.phases[0]?.attacks[0].cycle ?? 0) + index * 19 })
+      attackAt: (data.phases[0]?.attacks[0].cycle ?? 0) + index * 19,
+      maneuverAt: data.maneuver || this.room.guardianMotion ? 87 + index * 43 : undefined })
   }
 
   private findTarget(bulletRadius: 3 | 4) {
@@ -596,6 +601,7 @@ export class Battle {
     if (previousHp > 0 && this.stats.accessory.refrain === 'kill-ammo') this.restoreAmmo(1)
     target.telegraph = undefined
     target.firePlan = undefined
+    target.move = undefined
   }
 
   private criticalReady(ammo: number) {
@@ -735,10 +741,11 @@ export class Battle {
         target.attackAt = this.tick + nextPhase.attacks[0].cycle
         target.telegraph = undefined
         target.firePlan = undefined
+        target.move = undefined
         this.show('phase', target, { level: target.phase, hostile: true })
         this.sounds.push('boss-phase')
       }
-      if (this.updateEnemyAttack(target)) continue
+      if (this.updateManeuver(target) || this.updateEnemyAttack(target)) continue
       const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
       if (data.behavior === 'skimmer') {
         const center = this.reachableBodyCenter
@@ -777,6 +784,72 @@ export class Battle {
       target.replanAt = this.tick + 24
     }
     return target.waypoint ?? center
+  }
+
+  private updateManeuver(target: Target): boolean {
+    const kind = target.data.maneuver ?? this.room.guardianMotion
+    if (!kind || target.maneuverAt === undefined) return false
+    const boss = target.data.behavior === 'boss'
+    if (!target.move) {
+      if (this.tick < target.maneuverAt || target.telegraph || target.firePlan) return false
+      if (!boss && distance(target, this.bodyCenter) > 360) return false
+      const side = -(target.swingSide ?? 1)
+      target.swingSide = side
+      target.move = makeMove(kind, this.tick, target, this.bodyCenter, this.bounds, this.walls, boss, side)
+      this.sounds.push('warning')
+    }
+    const move = target.move
+    if (this.tick >= move.recover) {
+      target.move = undefined
+      target.maneuverAt = this.tick + (boss ? 135 : 195) - (target.phase - 1) * 12
+      target.attackAt = this.tick + target.data.phases[target.phase - 1].attacks[target.attackIndex].cycle
+      return false
+    }
+    const elapsed = this.tick - move.start
+    if ((kind === 'shadow' && (elapsed === 15 || elapsed === 30)) || (kind === 'tide' && elapsed === 25)) {
+      move.marks.push(this.bodyCenter)
+    }
+    if (this.tick < move.release || this.tick >= move.end) return true
+    const fraction = (this.tick - move.release) / (move.end - move.release)
+    const player = this.bodyCenter
+    let hit = false
+    if (kind === 'dive') {
+      const speed = (boss ? 490 : 390) * DT
+      const dx = Math.cos(move.heading) * speed, dy = Math.sin(move.heading) * speed
+      const bumpX = Math.abs(dx) > .0001 && moveAxis(target, 'x', dx, target.data.radius, this.walls, this.bounds)
+      const bumpY = Math.abs(dy) > .0001 && moveAxis(target, 'y', dy, target.data.radius, this.walls, this.bounds)
+      hit = this.bodyHit({ ...target.previous, radius: target.data.radius * .78 }, target, this.playerPose) < Infinity
+      if (bumpX || bumpY) {
+        move.end = this.tick + 1
+        move.recover = move.end + (boss ? 48 : 30)
+        this.show('land', target, { color: moveColors.dive })
+      }
+    } else if (kind === 'pendulum') {
+      const end = pendulumPoint(move, fraction, this.walls)
+      const previous = pendulumPoint(move, fraction - 1 / (move.end - move.release), this.walls)
+      hit = this.bodyHit({ ...previous, radius: boss ? 17 : 11 }, end, this.playerPose) < Infinity
+    } else if (kind === 'chord') {
+      hit = Math.abs(distance(player, move.origin) - waveRadius(move, fraction)) < 12 && this.clearPath(move.origin, player)
+    } else if (kind === 'shadow' || kind === 'tide') {
+      hit = move.marks.some((mark,i) => {
+        const pulse = echoBeat(move,i,this.tick)
+        return (kind !== 'tide' || i > 0) && pulse.live && distance(mark, player) < pulse.radius && this.clearPath(mark,player)
+      })
+    } else if (kind === 'undertow') {
+      const reach = 105
+      if (Math.abs(player.y - move.aim.y) < 40 && this.clearPath({ x: player.x - reach * move.side, y: player.y }, player)) {
+        moveAxis(this.player, 'x', move.side * 165 * DT, this.player.radius, this.walls, this.bounds)
+      }
+    } else {
+      const foot = this.player.y + this.player.radius
+      hit = move.decks.some(deck => player.x >= deck.x && player.x <= deck.x + deck.w &&
+        foot >= deck.y - (kind === 'forge' ? 34 : 22) && foot <= deck.y + 8)
+    }
+    if (hit && !this.player.invulnerable && this.player.hp > 0) {
+      this.receiveHit({ vx: Math.cos(move.heading), vy: Math.sin(move.heading), color: moveColors[kind], damage: 1 })
+      this.playerPose = this.animation.sample(this)
+    }
+    return true
   }
 
   private updateEnemyAttack(target: Target): boolean {
@@ -1000,7 +1073,7 @@ export class Battle {
     for (const child of fragments) this.bullets.push(child)
   }
 
-  private bodyHit(bullet: Bullet, next: Point, pose: BirdPose) {
+  private bodyHit(bullet: Point & { radius: number }, next: Point, pose: BirdPose) {
     // Sweep in sprite-local space, including the player's own travel during this tick.
     const previous = this.previousPlayer, player = this.player
     const sx = Math.cos(pose.facing) < 0 ? -combatSpriteScale : combatSpriteScale
@@ -1018,7 +1091,7 @@ export class Battle {
     return this.clearPath(pointAt(previous, player, hit), pointAt(bullet, next, hit)) ? hit : Infinity
   }
 
-  private receiveHit(bullet: Bullet) {
+  private receiveHit(bullet: Pick<Bullet, 'vx' | 'vy' | 'color' | 'damage'>) {
     const { player } = this
     if (this.parryActive) {
       this.parryUntil = 0

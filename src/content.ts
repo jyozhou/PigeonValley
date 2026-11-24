@@ -1,5 +1,6 @@
 import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
 import { songbookCharms, songbookCharges, songbookTaps } from './songbook-gear.ts'
+import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationRegion } from './migration-chapters.ts'
 import type { Element } from './gear-effects.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { affixes, defense, resolveModifiers, validAffixes, type GearSlot, type GearStats } from './gear-effects.ts'
@@ -244,13 +245,14 @@ type Behavior = 'dummy' | 'turret' | 'skimmer' | 'patrol' | 'weave' | 'boss'
 export type AttackKind = 'fan' | 'ring' | 'burst' | 'cross' | 'aimed' | 'arc' | 'sweep' | 'rails'
 interface EnemyAttack { kind: AttackKind; shot: Shot; cycle: number; windup: number; offset: number; interleaveReply?: true }
 interface EnemyPhase { atHp: number; attacks: readonly EnemyAttack[] }
-interface EnemyDefinition {
+export interface EnemyDefinition {
   id: string
   behavior: Behavior
   hp: number
   radius: number
   speed: number
   period?: number
+  maneuver?: EncounterMotion
   phases: readonly EnemyPhase[]
 }
 const attack = (kind: AttackKind, pattern: Shot, cycle: number, windup: number, offset = 0): EnemyAttack =>
@@ -306,6 +308,7 @@ export const enemies: EnemyDefinition[] = [
   ] },
   tideOwl,
   ...tideApproachEnemies,
+  ...migrationEnemies,
 ]
 export const enemyById = (id: string) => enemies.find(enemy => enemy.id === id)
 
@@ -314,10 +317,11 @@ export interface Room {
   name: string
   hint: string
   kind: 'training' | 'combat' | 'boss'
-  region?: 'wind' | 'hollow' | 'tidal'
+  region?: 'wind' | 'hollow' | 'tidal' | MigrationRegion
   form?: RoomForm
   card?: RoomCard
   enemyEnergy?: number
+  guardianMotion?: EncounterMotion
   bounds?: Rect
   contour?: Rect[]
   attachedPlatforms?: Rect[]
@@ -419,6 +423,7 @@ export const rooms: Room[] = [
   ...expeditionRooms,
   tideCourtRoom,
   ...tideApproachRooms,
+  ...migrationRooms,
 ]
 
 export const roomById = (id: string) => rooms.find(room => room.id === id)

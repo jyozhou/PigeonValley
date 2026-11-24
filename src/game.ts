@@ -8,6 +8,7 @@ import { clamp, distance, inside, segmentRect, type Point, type Rect } from './m
 import { applyOffer, buildOffers, loadoutAttributes, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, TIDE_LAYOUT, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
+import { bossChapters, habitats, migrationRegion } from './migration-chapters.ts'
 import { CheckpointConflict, equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
@@ -110,6 +111,7 @@ export class Game {
   lootScroll = 0
   equipmentSlot: GearSlot = 'tap'
   practiceStatus?: string
+  practicePage = 0
   error?: string
   saving = false
   private practiceRoom?: string
@@ -193,6 +195,8 @@ export class Game {
   }
   get storyLines() {
     if (this.world?.room.id === TIDE_COURT_ID) return this.journal.data.profile.tideEcho ? tideCourtCoda : tideCourtHint
+    const region = migrationRegion(this.world?.room.region)
+    if (region && this.world) return [habitats[region].title, habitats[region].song, this.world.room.hint]
     const story = this.world && expeditionStories[this.world.room.id]
     if (story) return story
     return this.world?.room.id === 'kiln' ? ['断掉的钟声来自星窑。', '守炉人把旧谱刻在炉壁，等一个归巢的人接续。'] :
@@ -202,8 +206,9 @@ export class Game {
   get practiceRooms() {
     const { bosses, wins } = this.journal.data.profile
     return rooms.filter(room => room.kind === 'boss' &&
-      (this.diagnostics || bosses.includes(room.id) || wins > 0 && room.id !== TIDE_COURT_ID))
+      (this.diagnostics || bosses.includes(room.id) || wins > 0 && (room.id === 'bell' || room.id === 'heart')))
   }
+  get practicePageRooms() { return this.practiceRooms.slice(this.practicePage * 3, this.practicePage * 3 + 3) }
   get transition() { return this.settings.reducedMotion ? 0 : Math.max(0, 1 - this.sceneAge / transitionMs) }
   get settings() {
     const { music, muted, reducedMotion, leftHanded } = this.journal.data.profile
@@ -372,7 +377,7 @@ export class Game {
           this.journal.data.profile.tutorial || this.run
             ? button('训练房', 430, () => this.train())
             : button('开始挑战', 430, () => this.start()),
-          button('首领训练', 488, () => { this.practiceStatus = undefined; this.open('practice') }),
+          button('首领训练', 488, () => { this.practiceStatus = undefined; this.practicePage = 0; this.open('practice') }),
           halfButton('角色装备', 546, 0, () => this.showEquipment()),
           halfButton('设置与战绩', 546, 1, () => this.showSettings('title'))]
       }
@@ -459,9 +464,14 @@ export class Game {
       }
       case 'practice': {
         const { feathers, lifeBonus, wins } = this.journal.data.profile
-        const actions = this.practiceRooms.map((room, index) =>
+        const actions = this.practicePageRooms.map((room, index) =>
           button(room.id === TIDE_COURT_ID ? '听潮鸮' : room.name, 290 + index * 54, () => this.trainBoss(room.id)))
-        const extrasY = actions.length > 2 ? 452 : 398
+        const pages = Math.ceil(this.practiceRooms.length / 3)
+        if (pages > 1) {
+          actions.push(halfButton('上一页', 449, 0, () => { this.practicePage = (this.practicePage + pages - 1) % pages }),
+            halfButton('下一页', 449, 1, () => { this.practicePage = (this.practicePage + 1) % pages }))
+        }
+        const extrasY = pages > 1 ? 504 : actions.length > 2 ? 452 : 398
         if (lifeBonus < MAX_LIFE_BONUS && feathers >= this.lifeCost)
           actions.push(button(`起始生命 +1 · ${this.lifeCost} 回声`, extrasY, () => this.upgradeLife()))
         if (wins && !this.run) actions.push(button('单生命挑战', extrasY + 54, () => this.start(true)))
@@ -1133,7 +1143,7 @@ export class Game {
     this.practiceRoom = id
     this.world = undefined
     const maxHp = MAX_HP + this.journal.data.profile.lifeBonus
-    const depth = id === TIDE_COURT_ID ? TIDE_COURT_DEPTH : room.region === 'hollow' ? 7 : 3
+    const depth = bossChapters[id]?.depth ?? 3
     const arena = seededRoom(room, this.run?.seed ?? 0, depth)
     this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp)
     this.open('battle')

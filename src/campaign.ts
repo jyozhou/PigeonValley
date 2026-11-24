@@ -1,6 +1,7 @@
 import { roomById, rooms, type Room } from './content.ts'
 import { randomSource } from './math.ts'
-import { CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard } from './room-cards.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, MIGRATION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard } from './room-cards.ts'
+import { chapters } from './migration-chapters.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID } from './tide-court.ts'
 
@@ -88,7 +89,13 @@ const tideApproachShowcase: readonly ShowcaseStage[] = [
 ]
 
 const expandedIds = new Set(expeditionRooms.map(room => room.id))
-const showcaseFor = (layout?: number) => layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
+const migrationStages: ShowcaseStage[] = chapters.flatMap(({ sites, secret }): ShowcaseStage[] => {
+  const [entry, left, right, shelter, reward, boss] = sites.map(site => site.id)
+  return [{ room: entry }, { from: { [entry]: [[left], [right]] } },
+    { from: { [left]: [[shelter], [reward]], [right]: [[shelter], [secret?.id ?? reward]] } }, { room: boss }]
+})
+const migrationShowcase = [...tideApproachShowcase, ...migrationStages]
+const showcaseFor = (layout?: number) => layout === MIGRATION_LAYOUT ? migrationShowcase : layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
   layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN
@@ -216,6 +223,7 @@ export function validateCampaigns() {
   validateShowcase(expandedShowcase)
   validateShowcase(tideShowcase)
   validateShowcase(tideApproachShowcase)
+  validateShowcase(migrationShowcase)
 }
 
 function validateShowcase(stages: readonly ShowcaseStage[]) {
