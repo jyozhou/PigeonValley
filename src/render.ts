@@ -2281,8 +2281,8 @@ function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game[
     else rect(ctx, x + 4, y + 9, 3, h - 18, riskColor)
     const inset = route.card ? 45 : 17
     text(ctx, route.card?.title ?? title, x + inset, y + 17, 17, route.card?.color ?? ink, 'left', true, w - inset - 66)
-    const label = route.tideApproach ? '可赴潮镜庭' : route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通'
-    text(ctx, label, x + w - 14, y + 16, 10, route.tideApproach ? mint : riskColor, 'right', true)
+    const label = route.landmarkLabel ?? (route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通')
+    text(ctx, label, x + w - 14, y + 16, 10, route.landmarkLabel ? mint : riskColor, 'right', true)
     if (route.map) routeMap(ctx, route.map, x + w - 63, y + 26)
     const available = w - inset - (route.map ? 69 : 14)
     text(ctx, route.detail, x + inset, y + 35, 11, muted, 'left', false, available)

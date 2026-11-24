@@ -34,6 +34,10 @@ export function habitatDevice(room: Room, walls: readonly Rect[]): HabitatDevice
   const anchor = { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h * .53 }
   const candidates = shelves.slice().sort((a, b) =>
     distance({ x: centerX(a), y: a.y }, anchor) - distance({ x: centerX(b), y: b.y }, anchor))
+  const floatingCount = candidates.length
+  // A tall room can join almost every shelf to its wall. Those ledges still have usable tops and undersides.
+  candidates.push(...room.platforms.filter(shelf => !shelves.includes(shelf) && shelf.w >= 42),
+    ...(room.attachedPlatforms ?? []).filter(shelf => shelf.w >= 46))
   if (region === 'canopy') {
     for (const shelf of candidates) {
       const x = centerX(shelf), y = shelf.y
@@ -55,16 +59,18 @@ export function habitatDevice(room: Room, walls: readonly Rect[]): HabitatDevice
     }
   }
   if (region === 'aurora') {
-    const points = candidates.map(shelf => ({ x: centerX(shelf), y: shelf.y - 39 })).filter(p => inAir(p, 21))
-    let best: PostLights | undefined, longest = 0
-    for (const [i, a] of points.entries()) for (const b of points.slice(i + 1)) {
-      const length = distance(a, b)
-      if (length > longest && length >= 95) {
-        longest = length
-        best = { kind: 'post', first: a, second: b, lastPass: -100 }
+    for (const count of [floatingCount,candidates.length]) {
+      const points = candidates.slice(0,count).map(shelf => ({ x: centerX(shelf), y: shelf.y - 39 })).filter(p => inAir(p, 21))
+      let best: PostLights | undefined, longest = 0
+      for (const [i, a] of points.entries()) for (const b of points.slice(i + 1)) {
+        const length = distance(a, b)
+        if (length > longest && length >= 95) {
+          longest = length
+          best = { kind: 'post', first: a, second: b, lastPass: -100 }
+        }
       }
+      if (best) return best
     }
-    return best
   }
 }
 

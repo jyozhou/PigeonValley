@@ -1,7 +1,8 @@
 import { roomById, rooms, type Room } from './content.ts'
 import { randomSource } from './math.ts'
-import { CARD_LAYOUT, EXPEDITION_LAYOUT, MIGRATION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard } from './room-cards.ts'
-import { chapters } from './migration-chapters.ts'
+import { CARD_LAYOUT, EXPEDITION_LAYOUT, FLYWAY_LAYOUT, MIGRATION_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard } from './room-cards.ts'
+import { bossChapters, chapters } from './migration-chapters.ts'
+import { flywaySites } from './flyway-sites.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID } from './tide-court.ts'
 
@@ -95,7 +96,18 @@ const migrationStages: ShowcaseStage[] = chapters.flatMap(({ sites, secret }): S
     { from: { [left]: [[shelter], [reward]], [right]: [[shelter], [secret?.id ?? reward]] } }, { room: boss }]
 })
 const migrationShowcase = [...tideApproachShowcase, ...migrationStages]
-const showcaseFor = (layout?: number) => layout !== undefined && layout >= MIGRATION_LAYOUT ? migrationShowcase : layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
+const flywayStages = chapters.flatMap(({ region,sites,secret }): ShowcaseStage[] => {
+  const [entry,left,right,shelter,reward,boss] = sites.map(site => site.id)
+  const [fair,steep,rest,hoard] = flywaySites[region].map(site => site.id)
+  const safe = [shelter,rest], rich = [reward,hoard]
+  const ordinary: Branch = [safe,rich]
+  const upper: Branch = [safe,secret ? [secret.id] : rich]
+  return [{ room:entry },{ from:{ [entry]:[[left,fair],[right,steep]] } },
+    { from:{ [left]:ordinary,[fair]:ordinary,[right]:upper,[steep]:upper } },{ room:boss }]
+})
+const flywayShowcase = [...tideApproachShowcase,...flywayStages]
+const showcaseFor = (layout?: number) => layout !== undefined && layout >= FLYWAY_LAYOUT ? flywayShowcase :
+  layout !== undefined && layout >= MIGRATION_LAYOUT ? migrationShowcase : layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
   layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
 export type Campaign = keyof typeof campaigns | typeof SHOWCASE_CAMPAIGN
@@ -143,6 +155,10 @@ export function roomBenefits({ campaign, depth, room, seed, layout }: RoutePosit
     const card = layout !== undefined && layout >= CARD_LAYOUT && template && roomCard(template, seed, depth, layout)
     if (card) return { kind: card.kind, healing: card.healing ?? 0, coins: card.id === 'murmuration' ? 3 : 1,
       bonusRewards: Number(card.extraGear === true) }
+    if (layout !== undefined && layout >= FLYWAY_LAYOUT && template && template.kind === 'boss' && !benefits[template.id]) {
+      return bossChapters[template.id]?.hidden ? { kind:'risk',healing:1,coins:3,bonusRewards:1 } :
+        { kind:'boss',healing:1,coins:2,bonusRewards:0 }
+    }
     return (room && benefits[room]) || regular
   }
   const stage: Stage | undefined = campaigns[campaign][depth]
@@ -224,6 +240,7 @@ export function validateCampaigns() {
   validateShowcase(tideShowcase)
   validateShowcase(tideApproachShowcase)
   validateShowcase(migrationShowcase)
+  validateShowcase(flywayShowcase)
 }
 
 function validateShowcase(stages: readonly ShowcaseStage[]) {

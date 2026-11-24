@@ -25,6 +25,7 @@ interface RoutePreview {
   risk: 'risky' | 'safe' | 'normal'
   reward: string
   tideApproach?: true
+  landmarkLabel?: string
   card?: RoomCard
   map?: { bounds: Rect; platforms: Rect[]; contour?: Rect[]; start: Point }
 }
@@ -326,11 +327,16 @@ export class Game {
       const shape = room.kind === 'boss' ? '首领场' : form ? formLabels[form] : bounds.w >= 700 ? '宽厅' : bounds.h >= 790 ? '竖井' : '小室'
       const tidal = id === TIDE_COURT_ID
       const tideApproach = room.region === 'tidal' && room.kind === 'combat'
+      const hidden = bossChapters[id]?.hidden
+      const clockApproach = id === 'missing-hour' || id === 'orphan-minute'
+      const landmarkLabel = hidden ? '可选首领' : tideApproach ? '可赴潮镜庭' : clockApproach ? '可寻黑刻' :
+        room.kind === 'boss' ? '章节首领' : undefined
       const chest = room.chestGear && gearById(room.chestGear.slot, room.chestGear.id)?.name
       const chestBenefit = chest ? `宝箱含 ${chest}` : ''
-      return { id, name: room.name, detail: tidal ? '可选首领 · 听潮鸮' : `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
-        risk, reward: tidal ? `${chestBenefit} · 清房回 ${option.healing} 生命` :
-          card ? [cardBenefit(card), chestBenefit].filter(Boolean).join(' · ') : reward, card,
+      return { id, name: room.name, detail: hidden ? (tidal ? '可选首领 · 听潮鸮' : '可选首领 · 黑刻双影') :
+          `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
+        risk, reward: hidden ? [chestBenefit, option.healing && `清房回 ${option.healing} 生命`].filter(Boolean).join(' · ') :
+          card ? [cardBenefit(card), chestBenefit].filter(Boolean).join(' · ') : reward, card, landmarkLabel,
         ...(tideApproach ? { tideApproach: true as const } : {}),
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour, start } }
     })

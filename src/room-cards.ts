@@ -9,6 +9,7 @@ export const TIDE_APPROACH_LAYOUT = 10
 export const SONGBOOK_LAYOUT = 11
 export const MIGRATION_LAYOUT = 12
 export const COUNTERPOINT_LAYOUT = 13
+export const FLYWAY_LAYOUT = 14
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`
@@ -73,13 +74,9 @@ export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, se
 export const formLabels: Record<RoomForm, string> = { compact: '小室', wide: '宽厅', shaft: '竖井', flat: '平廊' }
 
 export function cardBenefit(card: RoomCard) {
-  if (card.extraGear) return '额外一件装备'
-  if (card.chestHeal) return `宝箱药剂回复 ${card.chestHeal} 生命`
-  if (card.chestCoins) return `宝箱含 ${card.chestCoins} 羽币`
-  if (card.chestEnergy) return `宝箱含 ${card.chestEnergy} 门能`
-  if (card.coinRate) return `羽币掉落 ×${card.coinRate}`
-  if (card.energyRate) return `门能掉落 ×${card.energyRate}`
-  if (card.shop) return '必有商店'
-  if (card.healing) return `清房回复 ${card.healing} 生命`
-  return card.id === 'murmuration' ? '群敌 · 清房羽币 +3' : ''
+  const details = [card.shop && '必有商店', card.extraGear && '额外一件装备', card.coinRate && `羽币掉落 ×${card.coinRate}`,
+    card.energyRate && `门能掉落 ×${card.energyRate}`, card.chestHeal && `宝箱药剂回复 ${card.chestHeal} 生命`,
+    card.chestCoins && `宝箱含 ${card.chestCoins} 羽币`, card.chestEnergy && `宝箱含 ${card.chestEnergy} 门能`,
+    card.healing && `清房回复 ${card.healing} 生命`]
+  return details.filter(Boolean).join(' · ') || (card.id === 'murmuration' ? '群敌 · 清房羽币 +3' : '')
 }

@@ -1,6 +1,7 @@
 import { FIELD } from './config.ts'
 import type { AttackKind, EnemyDefinition, Room } from './content.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
+import { flywayById, flywayLandmarks, flywaySites } from './flyway-sites.ts'
 
 export type MigrationRegion = 'canopy' | 'rime' | 'belfry' | 'aurora'
 type StageCast = readonly [string, string, string]
@@ -67,6 +68,7 @@ export const migrationEnemies: EnemyDefinition[] = [
 // Coordinates in the authored room are scaled and mirrored as a unit, preserving the passages inside each landmark.
 type Deck = readonly [left: number, top: number, width: number, height: number]
 const landmarks = {
+  ...flywayLandmarks,
   'leaf-cups': [[.05,.53,.24,.045], [.38,.67,.22,.038], [.67,.41,.25,.044], [.46,.28,.13,.037]],
   'hanging-vines': [[.06,.71,.24,.04], [.43,.54,.26,.038], [.65,.31,.28,.043], [.24,.24,.13,.055]],
   'broken-floes': [[.02,.64,.25,.055], [.35,.54,.16,.043], [.60,.65,.14,.056], [.78,.43,.19,.052]],
@@ -121,10 +123,12 @@ export const chapters: readonly Chapter[] = [
   ] },
 ]
 
-export function migrationCard(room: Pick<Room, 'region' | 'form' | 'kind'>): RoomCard | undefined {
+export function migrationCard(room: Pick<Room, 'id' | 'region' | 'form' | 'kind'>): RoomCard | undefined {
   const region = migrationRegion(room.region)
   if (!region || !room.form || room.kind !== 'combat') return
   const habitat = habitats[region]
+  const visit = flywayById.get(room.id)
+  if (visit) return { id:`song-${room.form}`, color:habitat.color, form:room.form, ...visit.card }
   const forms = ['compact','wide','shaft','flat'] as const
   const index = forms.indexOf(room.form)
   return { id: `song-${room.form}`, title: habitat.cards[index], form: room.form, color: habitat.color,
@@ -132,13 +136,17 @@ export function migrationCard(room: Pick<Room, 'region' | 'form' | 'kind'>): Roo
     ...[{ chestHeal: 2 }, { extraGear: true as const }, { energyRate: 2 }, { healing: 1, shop: true as const }][index] }
 }
 
+const point = (u: number, v: number) => ({ x: Math.round(FIELD.x + u * FIELD.w), y: Math.round(FIELD.y + v * FIELD.h) })
+export function landmarkPlatforms(id: keyof typeof landmarks) {
+  return landmarks[id].map(([x,y,w,h]) => ({ ...point(x,y), w: Math.round(w * FIELD.w), h: Math.round(h * FIELD.h) }))
+}
 function makeRoom(region: MigrationRegion, site: Site): Room {
-  const point = (u: number, v: number) => ({ x: Math.round(FIELD.x + u * FIELD.w), y: Math.round(FIELD.y + v * FIELD.h) })
-  const platforms = landmarks[site.landmark].map(([x,y,w,h]) => ({ ...point(x,y), w: Math.round(w * FIELD.w), h: Math.round(h * FIELD.h) }))
+  const platforms = landmarkPlatforms(site.landmark)
   const layout = [[.25,.17], [.76,.21], [.47,.81]] as const
   const spawns = typeof site.cast === 'string' ? [{ enemy: site.cast, ...point(.51,.18) }] :
     site.cast.map((enemy, i) => ({ enemy, ...point(layout[i][0], layout[i][1]) }))
   return { id: site.id, name: site.name, hint: site.hint, kind: typeof site.cast === 'string' ? 'boss' : 'combat',
     region, form: site.form, start: point(.15,.86), platforms, spawns, rewardIds: ['reed','horn','zither'], chestGear: site.prize }
 }
-export const migrationRooms = chapters.flatMap(chapter => [...chapter.sites, ...(chapter.secret ? [chapter.secret] : [])].map(s => makeRoom(chapter.region, s)))
+export const migrationRooms = chapters.flatMap(chapter => [...chapter.sites, ...(chapter.secret ? [chapter.secret] : []),
+  ...flywaySites[chapter.region]].map(s => makeRoom(chapter.region, s)))

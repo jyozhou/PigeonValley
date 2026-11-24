@@ -1,16 +1,17 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, EXPEDITION_LAYOUT, MIGRATION_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
-import { habitats, migrationRegion } from './migration-chapters.ts'
+import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, EXPEDITION_LAYOUT, FLYWAY_LAYOUT, MIGRATION_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
+import { flywayById, guardianArena } from './flyway-sites.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = COUNTERPOINT_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = FLYWAY_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -84,7 +85,7 @@ const cardSizes = {
   flat: { w: [870, 1140], h: [415, 510] },
 } as const satisfies Record<RoomForm, { w: readonly [number, number]; h: readonly [number, number] }>
 
-function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard): Room {
+function sizedRoom(template: Room, seed: number, depth: number, layout: RoomLayout, card?: RoomCard): Room {
   if (template.kind === 'training') return template
   let roomSalt = 0
   for (const letter of template.id) roomSalt = Math.imul(roomSalt, 31) + letter.charCodeAt(0) | 0
@@ -99,9 +100,10 @@ function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard)
   const boss = template.kind === 'boss'
   const tidal = template.id === TIDE_COURT_ID
   const shape = Math.floor(rng() * roomSizes.length)
-  const size = card ? cardSizes[card.form] : roomSizes[shape]
-  const bounds = { x: FIELD.x, y: FIELD.y,
-    w: pick(tidal ? [744, 816] : boss ? [628, 746] : size.w), h: pick(tidal ? [645, 714] : boss ? [635, 782] : size.h) }
+  const arena = layout >= FLYWAY_LAYOUT ? guardianArena(template.id) : undefined
+  const size = arena ?? (tidal ? {w:[744,816],h:[645,714]} as const : boss ? {w:[628,746],h:[635,782]} as const :
+    card ? cardSizes[card.form] : roomSizes[shape])
+  const bounds = { x: FIELD.x, y: FIELD.y,w:pick(size.w),h:pick(size.h) }
   const mirror = rng() < .5
   const point = (x: number, y: number) => ({
     x: Math.round(bounds.x + (mirror ? 1 - x : x) * bounds.w),
@@ -110,7 +112,10 @@ function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard)
   const map = (p: Point) => point((p.x - FIELD.x) / FIELD.w, (p.y - FIELD.y) / FIELD.h)
   const start = map(template.start)
   if (migrationRegion(template.region)) {
-    const platforms = template.platforms.map(shelf => {
+    const visit = flywayById.get(template.id)
+    const variant = arena ? arena.plans[Math.floor(rng()*arena.plans.length)] : visit && rng()<.5 ? visit.alternate : undefined
+    const authored = variant ? landmarkPlatforms(variant) : template.platforms
+    const platforms = authored.map(shelf => {
       const w = Math.round(shelf.w * bounds.w / FIELD.w)
       const anchor = map(shelf)
       return { x: anchor.x - (mirror ? w : 0), y: anchor.y + pick([-6, 6]), w, h: Math.round(shelf.h * bounds.h / FIELD.h) }
@@ -183,7 +188,7 @@ function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard)
 
 function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout, card?: RoomCard): Room {
   if (layout === 1) return legacyRoom(template, seed, depth)
-  const room = sizedRoom(template, seed, depth, card)
+  const room = sizedRoom(template, seed, depth, layout, card)
   if (layout === 2 || room.kind !== 'combat' || !room.bounds || migrationRegion(room.region)) return room
   const bounds = room.bounds
 
