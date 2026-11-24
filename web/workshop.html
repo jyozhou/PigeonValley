@@ -36,6 +36,8 @@
     .lookup input { min-width:0; flex:1; padding:7px 10px }
     .lookup label { display:flex; gap:5px; white-space:nowrap; font-size:14px }
     .lookup label input { accent-color:var(--gold) }
+    .method {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 3px 10px;font-size:13px;color:var(--quiet)}
+    .method select {font-size:14px;width:auto;max-width:70%;margin:0;padding:4px 6px}
     #library { max-height:56vh; overflow:auto; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;
       scrollbar-color:#768471 #20332e; padding:3px }
     .entry { display:flex; align-items:center; gap:9px; padding:7px; text-align:left; border:1px solid transparent; background:#20342e }
@@ -94,9 +96,12 @@
     <div class="layout">
       <section class="shelf" aria-label="挑选装备">
         <div id="slots" class="tabs" aria-label="装备槽位"></div>
-        <div class="lookup"><input type="search" id="search" placeholder="搜名称或效果" aria-label="搜名称或效果">
+        <div class="lookup"><input type="search" id="search" maxlength="60" placeholder="搜名称或效果" aria-label="搜名称或效果">
           <label><input type="checkbox" id="only-favorites">只看留选</label></div>
+        <div class="method"><select id="method" aria-label="按打法挑装备"><option value="">全部打法</option></select>
+          <output id="matches" aria-live="polite"></output></div>
         <div id="library"></div><p id="empty" hidden>当前筛选下没有装备。</p>
+        <button id="export-picks" type="button" hidden style="margin-top:10px;padding:4px 9px;font-size:13px">导出装备留选</button>
       </section>
       <section class="desk" aria-label="选中的装备与场地">
         <div class="portrait"><canvas id="portrait" width="120" height="120" aria-hidden="true"></canvas></div>

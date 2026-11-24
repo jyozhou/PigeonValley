@@ -29,7 +29,7 @@
     @media(max-width:620px){footer{grid-template-columns:1fr auto;gap:7px}audio{grid-column:1/-1;grid-row:2}header{min-height:170px}nav{gap:5px}nav button{padding:6px 9px}.assign select{max-width:145px}}
   </style></head>
   <body><main><header><a href="./index.html">鸽谷 · 返回游戏</a><h1>归音曲集</h1></header>
-  <nav aria-label="筛选章节" id="filters"></nav><div id="tracks"></div><p id="empty" hidden>还没有留选的曲目。点曲名旁的「留选」即可保存。</p></main>
+  <nav aria-label="筛选章节" id="filters"></nav><button id="export-picks" type="button" hidden style="margin-top:8px;padding:4px 9px">导出曲目留选</button><div id="tracks"></div><p id="empty" hidden>还没有留选的曲目。点曲名旁的「留选」即可保存。</p></main>
   <footer><span id="now" aria-live="polite">选择一首试听</span><audio controls preload="none"></audio>
     <div class="transport"><button id="previous" type="button">上一首</button><button id="next" type="button">下一首</button></div>
     <div class="listen-options"><label><input type="checkbox" id="excerpt"> 每首试听 15 秒</label>

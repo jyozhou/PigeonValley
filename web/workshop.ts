@@ -15,9 +15,12 @@ import {nestFlights,callNest} from '../src/nest-flight.ts'
 import {recitalById,recitalRooms} from './recital-rooms.ts'
 import {bindEnsembles} from './ensemble-book.ts'
 import {bindBeatPreview} from './beat-preview.ts'
+import {playingStyles,stylesOf,type PlayingStyle} from './playing-styles.ts'
+import {savePickList} from './pick-list.ts'
 
 const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
-const selection = rehearsalSelection(new URLSearchParams(location.search))
+const request=new URLSearchParams(location.search)
+const selection = rehearsalSelection(request)
 let slot = selection.slot
 const { loadout } = selection
 const favoriteKey = 'pigeon-valley-workshop-picks-v1'
@@ -32,11 +35,18 @@ const beatPreview=bindBeatPreview(node<HTMLButtonElement>('hear-beat'),node('bea
 const arena = node<HTMLSelectElement>('arena')
 const seed = node<HTMLInputElement>('seed')
 const search = node<HTMLInputElement>('search')
+const method=node<HTMLSelectElement>('method')
+for(const [value,label] of Object.entries(playingStyles))method.add(new Option(label,value))
+const indexed=new Map(Object.values(catalog).flat().map(item=>[item,stylesOf(item)]))
 const onlyFavorites = node<HTMLInputElement>('only-favorites')
 const favorite = node<HTMLButtonElement>('favorite')
 const launch = node<HTMLAnchorElement>('launch')
 const shelf = node('library')
+const exportPicks=node<HTMLButtonElement>('export-picks')
 const gearKey = (type: GearSlot, id: string) => type + '/' + id
+exportPicks.onclick=()=>savePickList('鸽谷装备留选',gearSlots.map(slot=>({
+  label:slotLabels[slot],entries:catalog[slot].filter(g=>picks.has(gearKey(slot,g.id))).map(g=>g.name+'  '+g.notes),
+})))
 
 function icon(canvas: HTMLCanvasElement, type: GearSlot, id: string, size: number) {
   const ctx = canvas.getContext('2d')
@@ -74,13 +84,16 @@ function paintSlots() {
 }
 
 function paintShelf() {
+  exportPicks.hidden=!picks.size
   const term = search.value.trim().toLowerCase()
   const ownedFocus = shelf.contains(document.activeElement)
   const scroll = shelf.scrollTop
   shelf.replaceChildren()
   for (const gear of catalog[slot]) {
     const kept = picks.has(gearKey(slot, gear.id))
-    if (onlyFavorites.checked && !kept || !(gear.name + gear.family + gear.notes).toLowerCase().includes(term)) continue
+    const styles=indexed.get(gear)!
+    if (onlyFavorites.checked && !kept || method.value && !styles.includes(method.value as PlayingStyle) ||
+        !(gear.name + gear.family + gear.notes + styles.map(s=>playingStyles[s]).join('')).toLowerCase().includes(term)) continue
     const entry = button()
     const canvas = document.createElement('canvas')
     const name = document.createElement('span')
@@ -95,6 +108,7 @@ function paintShelf() {
   shelf.scrollTop = scroll
   if (ownedFocus) shelf.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
   node('empty').hidden = !!shelf.childElementCount
+  node('matches').textContent=`${shelf.childElementCount} / ${catalog[slot].length} 件`
 }
 
 function paintDetail() {
@@ -173,6 +187,9 @@ function updateLink() {
     recitalById(room.id) ? room.hint : [room.hint, visitor ? fieldSpecies[visitor].hint : road ? roadHints[road] : region && deviceHints[region]].filter(Boolean).join(' ')
   const params = new URLSearchParams({ tap: loadout.tap, charge: loadout.charge, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
+  if(method.value)params.set('method',method.value)
+  if(search.value.trim())params.set('q',search.value.trim())
+  if(onlyFavorites.checked)params.set('kept','1')
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
   params.set('audition', '1')
   launch.href = './index.html?' + params
@@ -210,8 +227,13 @@ favorite.onclick = () => {
 stageOptions()
 arena.value = selection.room.id
 seed.value = String(selection.seed)
-search.oninput = paintShelf
-onlyFavorites.onchange = paintShelf
+const chosenMethod=request.get('method')??''
+if(Object.prototype.hasOwnProperty.call(playingStyles,chosenMethod))method.value=chosenMethod
+search.value=(request.get('q')??'').slice(0,60)
+onlyFavorites.checked=request.get('kept')==='1'
+const filterShelf=()=>{shelf.scrollTop=0;paintShelf();updateLink()}
+search.oninput=filterShelf
+onlyFavorites.onchange=method.onchange=filterShelf
 arena.onchange = updateLink
 seed.oninput = updateLink
 bindEnsembles(()=>{
@@ -222,6 +244,7 @@ bindEnsembles(()=>{
   arena.value=entry.room
   seed.value=String(entry.seed)
   search.value=''
+  method.value=''
   onlyFavorites.checked=false
   shelf.scrollTop=0
   refresh()

@@ -1,5 +1,6 @@
 import { recordingIds, recordingRegions, recordingPath, recordings, regionTitles, type RecordingId } from '../src/music-library.ts'
 import { musicChoiceKey,musicScenes,readMusicChoices,sceneForSong,type MusicScene } from './music-choices.ts'
+import {savePickList} from './pick-list.ts'
 
 const node = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const filters = node<HTMLElement>('#filters'), list = node<HTMLElement>('#tracks'), audio = node<HTMLAudioElement>('audio')
@@ -9,6 +10,11 @@ let stopAt:number|undefined
 let saved: Set<string>
 try { const raw = JSON.parse(localStorage.getItem(key) ?? '[]'); saved = new Set(Array.isArray(raw) ? raw : []) } catch { saved = new Set() }
 let filter = 'all', current: RecordingId | undefined
+const exportPicks=node<HTMLButtonElement>('#export-picks')
+exportPicks.onclick=()=>savePickList('鸽谷曲目留选',recordingRegions.map(pack=>({
+  label:regionTitles[pack],entries:recordingIds.filter(id=>saved.has(id)&&recordings[id].pack===pack)
+    .map(id=>recordings[id].title+'  '+recordings[id].style),
+})))
 const choices = readMusicChoices()
 const selection = node<HTMLSelectElement>('#scene')
 const apply = node<HTMLButtonElement>('#apply'), reset = node<HTMLButtonElement>('#reset')
@@ -43,6 +49,7 @@ function seekExcerpt(){
   stopAt=Math.min(audio.duration,start+15)
 }
 function markCurrent(){
+  exportPicks.hidden=!saved.size
   keepCurrent.disabled=!current
   const marked=current!==undefined && saved.has(current)
   keepCurrent.setAttribute('aria-pressed',String(marked))
@@ -114,4 +121,5 @@ audio.addEventListener('error',()=>{ status.textContent='这首录音暂时无�
 node<HTMLButtonElement>('#next').onclick=()=>advance()
 node<HTMLButtonElement>('#previous').onclick=()=>advance(-1)
 showChoice()
+markCurrent()
 render()
