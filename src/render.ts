@@ -9,7 +9,7 @@ import tideCourtArt from '../art/tide-court.jpg'
 import windValleyArt from '../art/wind-valley.jpg'
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
-import { chargeById, roomById, tapById, type AttackKind } from './content.ts'
+import { roomById, type AttackKind } from './content.ts'
 import { railColor, railReplyColor } from './enemy-patterns.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
@@ -18,11 +18,11 @@ import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button,
 import { equipmentCard, slotLabels } from './loot.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
 import { makeBirdPainter, type BirdPainter } from './aling-art.ts'
-import { PlayerAnimation } from './player-animation.ts'
+import { combatSpriteScale, hurtDiscs, selectCel } from './aling-pose.ts'
 import type { RoomCard } from './room-cards.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
-import { paintBoundaryResponse, paintJoinedTerrain, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
+import { paintJoinedTerrain, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
 import { paintRoomDepth } from './scene-depth.ts'
 import { TIDE_COURT_ID } from './tide-court.ts'
 
@@ -517,7 +517,6 @@ function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean
     const { layer, area } = art.shell
     ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
   } else terrainArt(ctx, battle, hollow)
-  paintBoundaryResponse(ctx, bounds, player, hollow, room.contour, room.attachedPlatforms, tidal)
 }
 
 function chest(ctx: Context, x: number, y: number, open: boolean) {
@@ -1153,7 +1152,7 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
   for (const effect of effects) {
     const t = clamp((now - effect.began) / effect.duration, 0, 1)
     const { x, y, direction = 0, kind, charged, critical } = effect
-    const color = effect.color ?? (kind === 'hurt' ? threat : gold)
+    const color = effect.color ?? gold
     if (kind === 'dry' || kind === 'windup') continue
     const completeness = 1 - t
     ctx.globalAlpha = completeness * (reduced ? .65 : 1)
@@ -1204,7 +1203,7 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
     } else {
       const r = effect.radius ? 10 + t * (effect.radius - 10) :
         kind === 'clear' || kind === 'phase' ? 11 + t * 34 : 6 + t * 18
-      ring(ctx, x, y, r, color, effect.radius || kind === 'hurt' ? 2 : 1)
+      if (kind !== 'death' || effect.hostile) ring(ctx, x, y, r, color, effect.radius ? 2 : 1)
       if (effect.radius && !reduced) ring(ctx, x, y, r * .75, color + '70')
       if (!reduced && (kind === 'hit' || kind === 'death' || kind === 'phase')) {
         for (let i = 0; i < 4; i++) {
@@ -1288,6 +1287,25 @@ function combatHeader(ctx: Context, game: Game, battle: Battle, view: Rect) {
   }
 }
 
+function arrowStock(ctx: Context, battle: Battle, x: number, bottom: number) {
+  for (let i = 0; i < battle.maxAmmo; i++) {
+    const y = bottom - i * 12
+    ctx.beginPath()
+    ctx.moveTo(x, y - 1)
+    ctx.lineTo(x + 3, y - 4)
+    ctx.quadraticCurveTo(x + 2, y - 8, x + 7, y - 10)
+    ctx.lineTo(x + 6, y - 7)
+    ctx.quadraticCurveTo(x + 8, y - 10.5, x + 12, y - 10.5)
+    ctx.quadraticCurveTo(x + 11.5, y - 7, x + 8, y - 5.5)
+    ctx.lineTo(x + 10, y - 5.5)
+    ctx.quadraticCurveTo(x + 7, y - 2, x + 4, y - 3)
+    ctx.lineTo(x + 1, y)
+    ctx.closePath()
+    ctx.fillStyle = i < battle.ammo ? '#b9f3dc' : '#8395a066'
+    ctx.fill()
+  }
+}
+
 function combatBossBar(ctx: Context, target: Target, name: string, center: number, top: number, practicing: boolean) {
   const { hp, data } = target
   const left = center - 86, y = top + 45, w = 172
@@ -1365,7 +1383,11 @@ function debugBodies(ctx: Context, battle: Battle) {
   for (const solid of battle.walls) ctx.strokeRect(solid.x, solid.y, solid.w, solid.h)
   for (const target of battle.targets) if (target.hp) ring(ctx, target.x, target.y, target.data.radius, '#76ffd2')
   for (const bullet of battle.bullets) ring(ctx, bullet.x, bullet.y, bullet.radius, '#76ffd2')
-  ring(ctx, battle.player.x, battle.player.y, battle.player.radius, '#76ffd2')
+  const { player, playerPose } = battle
+  const facing = Math.cos(playerPose.facing) < 0 ? -1 : 1
+  for (const [x, y, radius] of hurtDiscs[selectCel(playerPose)]) {
+    ring(ctx, player.x + x * facing * combatSpriteScale, player.y + y * combatSpriteScale, radius * combatSpriteScale, '#76ffd2')
+  }
 }
 
 function project(point: Point, camera: Point, view: Rect): Point {
@@ -1388,12 +1410,30 @@ function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect,
     x - dx * 5 + dy * 4, y - dy * 5 - dx * 4], threat)
 }
 
-function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect, animation: PlayerAnimation,
+const aimDial = { radius: 31, extendAfterDrag: 17, white: '#fffdf7', charged: '#ffac42' }
+
+function chargeDial(ctx: Context, battle: Battle) {
+  const { aimCenter, chargeLevel, maxCharge } = battle
+  const { radius, white, charged } = aimDial
+  const full = chargeLevel === maxCharge
+  ring(ctx, aimCenter.x, aimCenter.y, radius, full ? charged : white, .9)
+  const mark = (tier: number, color: string) => {
+    const angle = -Math.PI / 2 + 2 * Math.PI * tier / maxCharge
+    const dx = Math.cos(angle), dy = Math.sin(angle)
+    line(ctx, aimCenter.x + (radius - 4) * dx, aimCenter.y + (radius - 4) * dy,
+      aimCenter.x + (radius + 4) * dx, aimCenter.y + (radius + 4) * dy, color, 3)
+  }
+  if (!full) mark(chargeLevel + battle.nextChargeProgress, white)
+  // Draw reached nodes last so the crossing itself reads as a level-up.
+  for (let tier = 1; tier <= maxCharge; tier++) mark(tier, tier <= chargeLevel ? charged : white)
+}
+
+function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect,
     effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: BirdPainter) {
   const { player } = battle
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
-  const { safe, center } = game.hud
+  const { safe, center, confirm } = game.hud
   const visible = { ...camera, w: view.w / COMBAT_ZOOM, h: view.h / COMBAT_ZOOM }
   const nearView = pad(visible, 64)
   ctx.save()
@@ -1413,7 +1453,6 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
         line(ctx, player.x + (nearest.x - player.x) * from, player.y + (nearest.y - player.y) * from,
           player.x + (nearest.x - player.x) * to, player.y + (nearest.y - player.y) * to, tone + '8c')
       }
-      ring(ctx, nearest.x, nearest.y, 17, tone + '80')
     }
   } else if (battle.room.id === 'gate') chest(ctx, 176, 676, battle.result === 'clear')
   for (const target of battle.targets) {
@@ -1447,37 +1486,50 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const automatic = battle.isAiming && manualAim === undefined ? battle.automaticAim : undefined
   const face = manualAim ?? automatic?.angle ?? player.face
   if (battle.isAiming) {
+    const origin = battle.aimCenter
     const level = battle.chargeLevel, stages = battle.maxCharge
     const recovery = battle.chargeRecovery
-    const next = recovery > 0 ? 1 - recovery : battle.nextChargeProgress
     const full = level === stages
     const aimColor = recovery > 0 ? '#b4b4c5' : full ? gold : level > 0 ? battle.stats.charge.color : mint
     const unitX = Math.cos(face)
     const unitY = Math.sin(face)
-    const radius = full ? 23 : level > 0 ? 20 : 18
+    const rim = aimDial.radius
+    const base = rim + 18 + battle.charge * 25
+    let tip = base
+    if (manualAim !== undefined) {
+      // Gesture lengths are screen units. Stop the guide just inside the visible playfield.
+      const edgeX = unitX > 0 ? visible.x + visible.w : visible.x
+      const edgeY = unitY > 0 ? visible.y + visible.h : visible.y
+      const edge = Math.min(unitX ? (edgeX - origin.x) / unitX : Infinity, unitY ? (edgeY - origin.y) / unitY : Infinity)
+      const drag = Math.max(0, battle.aimDragDistance - aimDial.extendAfterDrag)
+      tip = Math.min(base + 1.8 * drag / COMBAT_ZOOM, edge - 6)
+    }
     const prediction = battle.ricochetAim
+    if (prediction) tip = Math.min(tip, distance(prediction[0], prediction[1]))
+    const tail = rim + .24 * Math.max(0, tip - base)
     if (prediction) {
       const [start, turn, end] = prediction
+      const firstLeg = distance(start, turn)
       ctx.save()
       ctx.setLineDash?.([8, 6])
-      line(ctx, start.x, start.y, turn.x, turn.y, '#b5dcff95', 1.45)
+      if (firstLeg > tail) line(ctx, origin.x + tail * unitX, origin.y + tail * unitY, turn.x, turn.y, '#b5dcff95', 1.45)
       line(ctx, turn.x, turn.y, end.x, end.y, '#9cd3ffb8', 1.65)
       ctx.restore()
-      diamond(ctx, turn.x, turn.y, 4.4, 4.4, '#dbeeff', '#294364')
     }
     if (manualAim !== undefined) {
       ctx.save()
-      ctx.translate(player.x - unitX * 32, player.y - unitY * 32)
+      const behind = rim + 13
+      ctx.translate(origin.x - unitX * behind, origin.y - unitY * behind)
       ctx.rotate(face + Math.PI)
       path(ctx, [-8, -6, -1, 0, -8, 6, -4, 6, 3, 0, -4, -6], '#a1dcce9e')
       path(ctx, [2, -5, 8, 0, 2, 5, 5, 5, 11, 0, 5, -5], '#d0efe1')
       ctx.restore()
     }
-    if (battle.stats.charge.mode !== 'guard' && (level > 0 || automatic?.target)) {
-      const marker = 31 + battle.charge * 27
-      const color = automatic?.target && !automatic.visible ? '#a7b3c59c' : level === 0 ? '#add98abb' : aimColor
-      line(ctx, player.x + 19 * unitX, player.y + 19 * unitY, player.x + marker * unitX, player.y + marker * unitY, color, level === 0 ? .95 : 1.5)
-      if (level) diamond(ctx, player.x + marker * unitX, player.y + marker * unitY, full ? 4 : 3, full ? 4 : 3, color, '#203445')
+    if (battle.stats.charge.mode !== 'guard') {
+      const color = automatic?.target && !automatic.visible ? '#a7b3c59c' : aimColor
+      if (tip > tail) {
+        line(ctx, origin.x + tail * unitX, origin.y + tail * unitY, origin.x + tip * unitX, origin.y + tip * unitY, color, 1.5)
+      }
       if (automatic?.target) {
         const { x, y, data } = automatic.target
         const reach = data.radius + 6
@@ -1492,28 +1544,13 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
         ctx.stroke()
       }
     }
-    const rim = recovery > 0 ? '#9395ae8e' : full ? '#f7d38dcd' : '#9fd9d574'
-    ring(ctx, player.x, player.y, radius, rim, full && recovery === 0 ? 1.9 : .9)
-    if (next > 0) {
-      ctx.beginPath()
-      ctx.arc(player.x, player.y, radius, -Math.PI / 2, Math.PI * (next * 2 - .5))
-      ctx.lineWidth = 2
-      ctx.strokeStyle = aimColor
-      ctx.stroke()
-    }
-    const spacing = Math.min(7, 38 / stages)
-    for (let i = 0; i < stages; i++) {
-      const x = player.x + (i - (stages - 1) / 2) * spacing
-      diamond(ctx, x, player.y + 29, Math.min(2.5, spacing / 2 - .2), 3,
-        i < level ? aimColor : '#172e43', i < level ? '#182d37' : '#9fd9d594')
-    }
   }
   if (player.hp > 0) {
     if (player.invulnerable && !battle.stompProtected && !reduced && battle.tick % 11 < 4) ctx.globalAlpha = .67
-    playerPainter(ctx, player.x, player.y, .87, animation.sample(battle, face, reduced))
+    playerPainter(ctx, player.x, player.y, combatSpriteScale, battle.playerPose, reduced)
     ctx.globalAlpha = 1
+    if (battle.isAiming) chargeDial(ctx, battle)
     if (battle.stompProtected) ring(ctx, player.x, player.y, 21, '#ffe39d9e')
-    else if (player.invulnerable > 0) ring(ctx, player.x, player.y, 12, '#f4bcc17e')
     if (battle.shieldActive) ring(ctx, player.x, player.y, 29, '#99e8ee', 2.5)
     if (battle.parryActive) ring(ctx, player.x, player.y, 30, '#d5a4ff', 2.5)
     if (battle.isAiming || reduced) rect(ctx, Math.round(player.x) - 1, Math.round(player.y) - 1, 2, 2, '#fff9ec')
@@ -1555,16 +1592,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     plate(ctx, center - 61, safe.y + 51, 122, 29, '#1d2e43ef', '#9cc9c28a', 5)
     text(ctx, battle.room.name, center, safe.y + 66, 13, mint, 'center', true)
   }
-  if (player.hp > 0 && (battle.ammo <= battle.stats.tap.ammoCost || effects.some(effect => effect.kind === 'dry'))) {
-    const point = project(player, camera, view)
-    const x = clamp(point.x, safe.x + 25, safe.x + safe.w - 25)
-    const y = Math.max(safe.y + (boss ? 94 : 51), point.y - 29)
-    const tone = battle.ammo >= battle.stats.tap.ammoCost ? gold : threat
-    plate(ctx, x - 19, y - 9, 38, 18, '#182134e5', '#d4b59e83', 4)
-    text(ctx, `♪ ${battle.ammo}/${battle.maxAmmo}`, x, y - 1, 10, tone, 'center', true)
-    rect(ctx, x - 12, y + 5, 24, 1, '#927c876b')
-    rect(ctx, x - 12, y + 5, clamp(battle.ammoRecharge, 0, 1) * 24, 1, tone)
-  }
+  if (player.hp > 0) arrowStock(ctx, battle, safe.x + 6, confirm.y - 50)
   if (game.debug) {
     text(ctx, `帧 ${battle.tick} · ${game.touchPhase} · 弹体 ${battle.bullets.length}`, safe.x + 18, safe.y + 72, 11, '#76ffd2')
     if (game.run) text(ctx, `种子 ${game.run.seed} · ${bounds.w}×${bounds.h}`, safe.x + 18, safe.y + 89, 11, '#76ffd2')
@@ -1825,16 +1853,17 @@ function equipmentPage(ctx: Context, game: Game, drawBird: BirdPainter, portrait
   sparkle(ctx, 312, 92, 3, '#e2bd7aaa')
   circle(ctx, 51, 89, 17, '#345269')
   const loadout = game.equipmentLoadout
-  const held = game.equipmentSlot === 'charge' ? chargeById(loadout.charge) : tapById(loadout.tap)
-  drawBird(ctx, 54, 102, .91, { pose: 'idle', facing: 0, frame: 0, voice: held?.voice })
+  const comparison = shop || decision || game.comparesEquipment ? game.rewardPreview : undefined
+  const compareStats = comparison && (!decision || game.gearChoice === 'incoming')
+  const shown = compareStats ? comparison.replacement : loadout
+  const weaponId = shown[game.equipmentSlot === 'charge' ? 'charge' : 'tap']
+  drawBird(ctx, 54, 102, .91, { pose: 'idle', facing: 0, frame: 0, weaponId })
   text(ctx, '阿翎', 85, 80, 16, ink, 'left', true)
   const hp = game.battle?.player.hp ?? game.run?.hp ?? game.maxHp
   for (let i = 0; i < game.maxHp; i++) heart(ctx, 90 + i * 13, 97, hp > i)
   if (loot) text(ctx, game.viewingFieldLoot ? '本房掉落' : '战利品对比', 325, 90, 12, gold, 'right', true)
   if (shop) text(ctx, `羽币 ${game.purse}`, 325, 90, 12, gold, 'right', true)
 
-  const comparison = shop || decision || game.comparesEquipment ? game.rewardPreview : undefined
-  const compareStats = comparison && (!decision || game.gearChoice === 'incoming')
   const potion = game.potionPreview
   if (decision) {
     const instruction = game.gearChoice === 'current' ? '再点上方装备，确认保留' : game.gearChoice === 'incoming' ?
@@ -1879,7 +1908,7 @@ function equipmentPage(ctx: Context, game: Game, drawBird: BirdPainter, portrait
     text(ctx, '换下的装备留在原处', 263, 606, 11, muted, 'center', false, 146)
 }
 
-function defeatArt(ctx: Context, drawBird: BirdPainter) {
+function defeatArt(ctx: Context, drawBird: BirdPainter, weaponId: string) {
   const glow = ctx.createRadialGradient(180, 177, 18, 180, 177, 119)
   glow.addColorStop(0, '#ad827260')
   glow.addColorStop(.54, '#4763666f')
@@ -1890,7 +1919,7 @@ function defeatArt(ctx: Context, drawBird: BirdPainter) {
   ring(ctx, 180, 177, 74, '#ddcb9a35')
   path(ctx, [119, 235, 134, 228, 233, 228, 242, 235, 228, 243, 145, 243], '#314e58', '#8ca19a')
   line(ctx, 147, 242, 224, 242, '#172738')
-  drawBird(ctx, 187, 211, 2.7, { pose: 'weary', frame: 0, facing: 0 })
+  drawBird(ctx, 187, 211, 2.7, { pose: 'weary', frame: 0, facing: 0, weaponId })
   feather(ctx, 216, 222, 15, '#e5bc89')
   sparkle(ctx, 120, 161, 3, '#d3daba87')
   sparkle(ctx, 249, 137, 4, '#c5d5b989')
@@ -1941,7 +1970,7 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     const { ending } = game
     const won = ending?.result === 'win'
     const tideCoda = game.journal.data.profile.tideEcho && ending?.trail.includes(TIDE_COURT_ID)
-    if (ending?.result === 'loss') defeatArt(ctx, drawBird)
+    if (ending?.result === 'loss') defeatArt(ctx, drawBird, ending.loadout.tap)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
     header(ctx, illustratedEnding ? '归音' : won ? '风门之外' : '挑战结束', 336,
       illustratedEnding ? tideCoda ? '回声绕过水门，候鸟循第二声归巢。' : '阿翎敲响风钟，候鸟循声翻过山脊。' :
@@ -2247,7 +2276,6 @@ export class Renderer {
   private viewport: CombatViewport = { screen: COMBAT_VIEW, safe: COMBAT_VIEW }
   private effects: Effect[] = []
   private camera: Point = { x: 0, y: 0 }
-  private readonly animation = new PlayerAnimation()
   private previousBattle?: Battle
   private renderedTick = -1
   private readonly backdrops = new Map<Backdrop, Layer>()
@@ -2324,7 +2352,7 @@ export class Renderer {
     const boss = game.scene === 'paused' && battle ? this.bossPortrait(battle.room.id) : undefined
     const trainingArt = game.scene === 'practice' ? game.practiceRooms.map(arena => this.bossPortrait(arena.id)) : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
-    if (battle) combat(ctx, game, battle, this.camera, view, this.animation, this.effects, now,
+    if (battle) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
@@ -2445,7 +2473,8 @@ export class Renderer {
     this.effects = this.effects.filter(effect => now - effect.began < effect.duration)
     if (!battle || battle.tick <= this.renderedTick) return
     for (const event of battle.visuals) {
-      if (event.tick <= this.renderedTick || event.kind === 'windup') continue
+      if (event.tick <= this.renderedTick || event.kind === 'windup' || event.kind === 'chargeLevel') continue
+      if (event.kind === 'hurt' || event.kind === 'guard') continue
       if (event.kind === 'hit' && event.amount && event.subject !== undefined) {
         const previous = this.effects.find(effect => effect.kind === 'hit' && effect.subject === event.subject && effect.amount)
         if (previous?.amount) {

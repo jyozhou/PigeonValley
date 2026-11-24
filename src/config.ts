@@ -7,22 +7,25 @@ export const TICK_MS = 1000 / 60
 export const MAX_HP = 5
 export const PLAYER_RADIUS = 7
 export const CHARGE_STAGES = [
-  { ms: 230, bonusDamage: 0 },
-  { ms: 530, bonusDamage: 1 },
-  { ms: 830, bonusDamage: 2 },
+  { ms: 600, bonusDamage: 0 },
+  { ms: 1350, bonusDamage: 1 },
+  { ms: 2100, bonusDamage: 2 },
 ] as const
 
+const jumpTempo = 0.63
+
 export const feel = {
-  aimDeadZone: 17,
-  holdPreviewMs: 75,
-  flightSpeed: 510,
-  flightTicks: 18,
-  tapHopSpeed: 124,
+  aimDeadZone: 8,
+  aimRecenterDistance: 4,
+  holdPreviewMs: 110,
+  flightSpeed: 345,
+  turnWindowTicks: 18,
+  tapHopSpeed: 114 * jumpTempo,
   aimDriftSpeed: 46,
-  gravity: 610,
-  maxFallSpeed: 385,
-  stompMinSpeed: 36,
-  stompBounceSpeed: 252,
+  gravity: 415,
+  groundFriction: 2000,
+  stompMinSpeed: 36 * jumpTempo,
+  stompBounceSpeed: 252 * jumpTempo,
   stompProtectionTicks: 27,
   stompBossDamage: 6,
   invulnerableTicks: 77,

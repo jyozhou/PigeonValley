@@ -1,4 +1,4 @@
-import { clamp, randomSource, type Point, type Rect } from './math.ts'
+import { randomSource, type Rect } from './math.ts'
 
 type Context = CanvasRenderingContext2D
 const sideDepth = 94
@@ -453,67 +453,5 @@ export function paintRoomShell(ctx: Context, bounds: Rect, platforms: readonly R
   if (!hollow) windCeiling(ctx, w, roll)
   ctx.translate(0, h)
   foundation(ctx, w, hollow, roll)
-  ctx.restore()
-}
-
-export function paintBoundaryResponse(ctx: Context, bounds: Rect, player: Point, hollow: boolean,
-    contour?: readonly Rect[], joined?: readonly Rect[], tidal = false) {
-  if (contour?.length) {
-    let closest: RimFace | undefined
-    let distance = 26
-    let anchor = 0
-    for (const face of rims(bounds, terrainUnion(contour, joined))) {
-      const across = face.axis === 'x' ? player.x : player.y
-      if ((across - face.at) * face.side < 0) continue
-      const along = face.axis === 'x' ? player.y : player.x
-      const contact = clamp(along, face.low, face.high)
-      const next = Math.hypot(across - face.at, along - contact)
-      if (next >= distance) continue
-      closest = face
-      distance = next
-      anchor = contact
-    }
-    if (!closest) return
-    const span = Math.min(18, (closest.high - closest.low) / 2)
-    anchor = clamp(anchor, closest.low + span, closest.high - span)
-    ctx.save()
-    attachToRim(ctx, closest, anchor)
-    ctx.globalAlpha = (26 - distance) / 26 * .47
-    ctx.beginPath()
-    ctx.moveTo(-span, -1)
-    ctx.quadraticCurveTo(0, -9, span, -1)
-    ctx.strokeStyle = tidal ? '#b4f8ed' : hollow ? '#ffc68d' : '#d2efd0'
-    ctx.lineWidth = 1.4
-    ctx.stroke()
-    ctx.restore()
-    return
-  }
-  const { x, y, w, h } = bounds
-  const left = player.x - x
-  const right = x + w - player.x
-  const top = player.y - y
-  const distance = Math.min(left, right, top)
-  if (distance > 28) return
-  ctx.save()
-  if (distance === top) {
-    ctx.translate(clamp(player.x, x + 30, x + w - 30), y)
-  } else {
-    ctx.translate(distance === left ? x : x + w, clamp(player.y, y + 30, y + h - 30))
-    ctx.rotate(distance === left ? -Math.PI / 2 : Math.PI / 2)
-  }
-  const power = Math.min(1, (28 - distance) / 21)
-  ctx.globalAlpha = power * .8
-  const glow = hollow ? '#f1b286' : '#ddf3d0'
-  for (let i = 0; i < 2; i++) {
-    const span = 16 + i * 11 + power * 5
-    const rise = 8 + i * 7
-    ctx.beginPath()
-    ctx.moveTo(-span, -2 - i * 3)
-    ctx.quadraticCurveTo(0, -rise * 2, span, -2 - i * 3)
-    ctx.strokeStyle = glow
-    ctx.lineWidth = 1.4 - i * .4
-    ctx.stroke()
-  }
-  polygon(ctx, glow, [-2, -7, 0, -13, 2, -7, 0, -3])
   ctx.restore()
 }

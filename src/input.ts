@@ -2,7 +2,7 @@ import { CHARGE_STAGES, feel } from './config.ts'
 import { angleTo, distance, type Point } from './math.ts'
 
 export type Contact = { kind: 'down' | 'move' | 'up' | 'cancel'; id: number; point: Point; ms: number }
-export interface AimInput { angle?: number; heldMs: number }
+export interface AimInput { angle?: number; heldMs: number; dragDistance?: number }
 export type Command =
   | { kind: 'tap' }
   | { kind: 'brace' }
@@ -14,8 +14,9 @@ interface ActiveTouch {
   start: Point
   since: number
   aiming: boolean
-  dragged: boolean
+  swiped: boolean
   angle?: number
+  dragDistance?: number
 }
 
 export class Gesture {
@@ -30,13 +31,13 @@ export class Gesture {
     const heldMs = Math.max(0, ms - touch.since)
     if (!touch.aiming && heldMs < feel.holdPreviewMs) return
     touch.aiming = true
-    this.emit({ kind: 'aim', angle: touch.angle, heldMs })
+    this.emit({ kind: 'aim', angle: touch.angle, heldMs, dragDistance: touch.dragDistance })
   }
 
   contact(event: Contact) {
     if (event.kind === 'down') {
       if (!this.touch) {
-        this.touch = { id: event.id, start: event.point, since: event.ms, aiming: false, dragged: false }
+        this.touch = { id: event.id, start: event.point, since: event.ms, aiming: false, swiped: false }
         this.emit({ kind: 'brace' })
       }
       return
@@ -48,20 +49,23 @@ export class Gesture {
       return
     }
     const heldMs = Math.max(0, event.ms - touch.since)
-    const angle = distance(touch.start, event.point) >= feel.aimDeadZone
-      ? angleTo(touch.start, event.point) : undefined
+    const span = distance(touch.start, event.point)
+    // Once steering starts, keep it active until the finger returns close to its origin.
+    const threshold = touch.angle === undefined ? feel.aimDeadZone : feel.aimRecenterDistance
+    const angle = span >= threshold ? angleTo(touch.start, event.point) : undefined
     touch.angle = angle
-    touch.dragged ||= angle !== undefined
+    touch.dragDistance = angle === undefined ? undefined : span
+    touch.swiped ||= angle !== undefined
     if (event.kind === 'up') {
       this.touch = undefined
-      if (touch.dragged || heldMs >= (this.firstChargeMs() ?? CHARGE_STAGES[0].ms)) this.emit({ kind: 'release', angle, heldMs })
+      if (touch.swiped || heldMs >= (this.firstChargeMs() ?? CHARGE_STAGES[0].ms)) this.emit({ kind: 'release', angle, heldMs })
       else {
         if (touch.aiming) this.emit({ kind: 'cancel' })
         this.emit({ kind: 'tap' })
       }
     } else {
-      touch.aiming ||= touch.dragged || heldMs >= feel.holdPreviewMs
-      if (touch.aiming) this.emit({ kind: 'aim', angle, heldMs })
+      touch.aiming ||= touch.swiped || heldMs >= feel.holdPreviewMs
+      if (touch.aiming) this.emit({ kind: 'aim', angle, heldMs, dragDistance: touch.dragDistance })
     }
   }
 

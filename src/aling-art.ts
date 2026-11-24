@@ -1,65 +1,26 @@
 import { ink, rows } from './aling-idle.ts'
-import type { ShotVoice } from './sound-cues.ts'
+import { heldInstrumentArt, paintInstrument } from './instrument-art.ts'
+import { cels, selectCel, type BirdPose, type Cel } from './aling-pose.ts'
 
 type Context = CanvasRenderingContext2D
-// Each cel has its own painted silhouette. Its registration point is shared by
-// the character, the costume and the instrument. Boot contact is y = 8.
-const cels = {
-  stand: 0, listen: 1, crouch: 2, spring: 3,
-  turn: 4, soar: 5, descend: 6, dive: 7,
-  pluck: 8, follow: 9, gather: 10, recoil: 11,
-  pipe: 12, shield: 13, flinch: 14, sit: 15,
-  airPluck: 16, airFollow: 17, airGather: 18, airReady: 19, airRecoil: 20,
-  airPipe: 21, pipeRecoil: 22, firstFoot: 23, plantedReady: 24,
-} as const
-type Cel = keyof typeof cels
-const actions = {
-  idle: ['stand'], hover: ['soar'], glide: ['soar'], fall: ['descend'], dive: ['dive'],
-  lift: ['spring', 'spring', 'spring', 'soar'], bank: ['turn', 'turn', 'turn', 'soar'],
-  land: ['firstFoot', 'crouch', 'crouch', 'stand'], rebound: ['crouch', 'spring', 'spring', 'soar'],
-  charge: ['gather'], ready: ['gather'], shot: ['pluck', 'follow', 'follow', 'pluck'],
-  release: ['recoil', 'recoil', 'follow', 'pluck'], guard: ['shield', 'shield', 'shield', 'stand'],
-  hurt: ['flinch', 'flinch', 'flinch', 'shield'], weary: ['sit'],
-} satisfies Record<string, Cel[]>
-
-export interface BirdPose {
-  pose: keyof typeof actions
-  frame: number
-  facing: number
-  voice?: ShotVoice
-  grounded?: boolean
-  diving?: boolean
-}
-export type BirdPainter = (ctx: Context, x: number, y: number, scale: number, pose: BirdPose) => void
-
-export function birdFrameAt(pose: BirdPose['pose'], elapsed: number, duration?: number) {
-  if (duration) return Math.min(3, Math.floor(elapsed / duration * 4))
-  return Math.floor(elapsed / (pose === 'idle' ? 115 : 80))
-}
+export type BirdPainter = (ctx: Context, x: number, y: number, scale: number, pose: BirdPose, reduced?: boolean) => void
 
 // The grip is measured on the painted glove. Pipe playing uses the mouthpiece
 // instead, so turning the barrel never moves it away from her lips.
 const grip: Record<Cel, readonly [number, number]> = {
-  stand: [3,-12], listen: [3,-13], crouch: [0,-6], spring: [-4,-14],
-  turn: [-2,-10], soar: [-5,-14], descend: [-5,-15], dive: [-8,-11],
-  pluck: [5,-14], follow: [-1,-15], gather: [5,-16], recoil: [14,-16],
-  pipe: [5,-28], shield: [8,-22], flinch: [4,-18], sit: [4,-5],
-  airPluck: [6,-13], airFollow: [10,-10], airGather: [5,-10], airReady: [7,-16], airRecoil: [10,-13],
-  airPipe: [4,-16], pipeRecoil: [2,-18], firstFoot: [1,-10], plantedReady: [7,-9],
+  stand: [4,-14], listen: [3,-15], crouch: [3,-7], spring: [10,-18],
+  turn: [-6,-10], soar: [16,-15], descend: [13,-17], dive: [-11,-11],
+  pluck: [8,-15], follow: [-1,-16], gather: [5,-15], recoil: [14,-16],
+  pipe: [9,-26], shield: [9,-22], flinch: [2,-18], sit: [3,-5],
+  airFollow: [9,-10], airGather: [6,-10], airRecoil: [9,-12],
+  airPipe: [7,-15], pipeRecoil: [5,-16], firstFoot: [8,-11],
 }
-const colors: Record<string,string> = {
-  a:'#694b52', w:'#aa7967', y:'#d3a469', g:'#f6d39a', f:'#faead2',
-  t:'#558681', m:'#96c8af', l:'#ac9cc9', d:'#ab695c',
+const lips = { pipe: [5,-28], airPipe: [4,-16], pipeRecoil: [2,-18] } as const
+// The second hand carries the beater while the first hand supports the stone or drum.
+const beaterHand: Partial<Record<Cel, readonly [number, number]>> = {
+  pluck: [-1,-21], follow: [16,-23], recoil: [14,-24],
+  airGather: [8,-11], airFollow: [15,-15], airRecoil: [8,-17],
 }
-const instruments = {
-  harp: ['.........gy','........yfg','......gg..y','..y..gy.g.y','..g.yy.g..y',
-    '..yyyy.g.gg','..y.y.g.gfy','...g.y.gffy','...yfggffw','....yffyw','.....yyw'],
-  zither: ['..........yl','.......gylly','....gyllllly','.gllllllllgy','ywggyyyyyya','awwyywwaaa'],
-  chime: ['..g','..y','..y','..gy','..ygg','.ygfgy','ygggggy','.wwwww','...g'],
-  drum: ['.yggggy','yffffffy','wdydydyw','wdyydydw','.yyyyyy','.awwwwa'],
-  reed: ['.........m..m','gttmttmttmttmg','.mttmttmttmtt'],
-  horn: ['..........yg','.........ygf','......yyyffg','gyyyygfffggg','.wwyyyyyyayg','..........ww'],
-} satisfies Record<ShotVoice, string[]>
 
 function strips(lines: readonly string[], palette: (ch: string) => string | undefined) {
   return lines.flatMap((line, y) => {
@@ -75,8 +36,6 @@ function strips(lines: readonly string[], palette: (ch: string) => string | unde
   })
 }
 const idlePixels = strips(rows, ch => ch === ' ' ? undefined : ink['ABCDEFGHIJKLMNOPQRSTUVWXYZab'.indexOf(ch)])
-const gearPixels = Object.fromEntries(Object.entries(instruments).map(([voice, lines]) =>
-  [voice, strips(lines, ch => colors[ch])])) as Record<ShotVoice, typeof idlePixels>
 
 function paintStrips(ctx: Context, pixels: typeof idlePixels, dx: number, dy: number) {
   for (const [x, y, length, color] of pixels) {
@@ -85,38 +44,19 @@ function paintStrips(ctx: Context, pixels: typeof idlePixels, dx: number, dy: nu
   }
 }
 
-function selectCel({pose, frame, grounded, voice = 'harp'}: BirdPose): Cel {
-  const winding = voice === 'horn' || voice === 'reed'
-  if (winding && (pose === 'shot' || pose === 'charge' || pose === 'ready' || pose === 'release')) {
-    if (grounded) return 'pipe'
-    return pose === 'release' || pose === 'shot' && frame === 1 ? 'pipeRecoil' : 'airPipe'
-  }
-  if (pose === 'idle') return frame % 44 >= 32 && frame % 44 < 38 ? 'listen' : 'stand'
-  if (pose === 'hover' && grounded) return 'stand'
-  if (pose === 'ready' && grounded && voice === 'harp') return 'plantedReady'
-  if (!grounded) {
-    if (pose === 'charge') return 'airGather'
-    if (pose === 'ready') return 'airReady'
-    if (pose === 'release') return frame < 3 ? 'airRecoil' : 'airFollow'
-    if (pose === 'shot') return voice === 'harp' && frame === 0 ? 'airPluck' : 'airFollow'
-  }
-  const sequence = actions[pose]
-  return sequence[Math.min(frame, sequence.length - 1)]
-}
 
 export function makeBirdPainter(getSheet: () => CanvasImageSource | undefined): BirdPainter {
-  return (ctx, x, y, scale, state) => {
-    const { pose, frame, facing, grounded, voice = 'harp' } = state
-    const wind = voice === 'reed' || voice === 'horn'
+  return (ctx, x, y, scale, state, reduced = false) => {
+    const { pose, frame, facing, grounded } = state
+    const weapon = heldInstrumentArt(state.weaponId, state.voice)
     const sheet = getSheet()
     const cel = sheet ? selectCel(state) : 'stand'
     const playing = cel === 'pipe' || cel === 'airPipe' || cel === 'pipeRecoil'
-    const integratedLyre = cel === 'airPluck' || cel === 'plantedReady'
     const index = cels[cel], sx = index % 5 * 72, sy = Math.floor(index / 5) * 64
-    const breath = [0, .5, 1, .5, 0, -.5, -1, -.5][frame % 8]
+    const breath = reduced ? 0 : [0, .5, 1, .5, 0, -.5, -1, -.5][frame % 8]
     let stretch = 1, tilt = 0, drift = 0
     if (pose === 'idle' || pose === 'hover' && grounded) stretch += breath * .018
-    if (pose === 'charge' || pose === 'ready') stretch -= (1 + breath) * (pose === 'ready' ? .02 : .012)
+    if (pose === 'charge' || pose === 'ready') stretch -= (1 + breath) * .012
     if (pose === 'hover' && !grounded || pose === 'glide' || pose === 'fall') {
       drift = breath
       tilt = breath * .025
@@ -137,26 +77,31 @@ export function makeBirdPainter(getSheet: () => CanvasImageSource | undefined): 
     else paintStrips(ctx, idlePixels, -36, -46)
     const [hx, hy] = grip[cel]
     ctx.save()
-    ctx.translate(hx, hy)
-    if (wind) {
-      const angle = playing ? Math.atan2(Math.sin(facing), Math.abs(Math.cos(facing))) : .95
-      ctx.rotate(angle)
-      paintStrips(ctx, gearPixels[voice], 0, voice === 'horn' ? -3 : -1)
-    } else if (!integratedLyre) {
-      const tucked = cel === 'flinch' || cel === 'shield' || cel === 'sit'
-      if (tucked) ctx.rotate(.32)
-      paintStrips(ctx, gearPixels[voice], -2, voice === 'harp' ? -6 : -3)
-      if ((voice === 'drum' || voice === 'chime') && (pose === 'shot' || pose === 'release')) {
-        const raised = frame > 1
-        ctx.fillStyle = colors.w
-        for (let i = 0; i < 4; i++) ctx.fillRect(i, -3 + (raised ? -i : i), 2, 1)
-        ctx.fillStyle = colors.g
-        ctx.fillRect(4, raised ? -7 : 0, 2, 2)
-      }
-    }
+    const contact = playing ? lips[cel] : grip[cel]
+    const pivot = playing ? weapon.mouth! : weapon.grip
+    ctx.translate(contact[0], contact[1])
+    if (playing) ctx.rotate(Math.sin(facing) * .26)
+    else if (weapon.playing === 'blow') ctx.rotate(.55)
+    else if (weapon.playing === 'shake' && (pose === 'shot' || pose === 'release')) ctx.rotate(frame < 2 ? -.4 : .22)
+    paintInstrument(ctx, weapon, -pivot[0], -pivot[1])
     ctx.restore()
-    // Put the gripping fingers in front of the instrument at close range.
-    if (sheet && !playing && !integratedLyre) ctx.drawImage(sheet, sx + 36 + hx, sy + 46 + hy, 2, 2, hx, hy, 2, 2)
+
+    const hand = beaterHand[cel]
+    if (weapon.playing === 'strike' && hand && (pose === 'shot' || pose === 'release')) {
+      const dx = hx + weapon.width / 2 - weapon.grip[0] - hand[0]
+      const dy = hy + weapon.height / 2 - weapon.grip[1] - hand[1]
+      const reach = Math.min(13, Math.hypot(dx, dy))
+      ctx.save()
+      ctx.translate(hand[0], hand[1])
+      ctx.rotate(Math.atan2(dy, dx) + (frame > 1 ? .65 : 0))
+      ctx.fillStyle = '#bb8a65'
+      ctx.fillRect(0, 0, reach, 1)
+      ctx.fillStyle = '#f4d9a5'
+      ctx.fillRect(reach - 1, -1, 3, 3)
+      ctx.restore()
+    }
+    // Restore the painted fingers in front of the grip, including the supporting hand on a wind instrument.
+    if (sheet) ctx.drawImage(sheet, sx + 35 + hx, sy + 45 + hy, 3, 2, hx - 1, hy - 1, 3, 2)
     if (state.diving) {
       ctx.fillStyle = '#ffe2a0'
       ctx.fillRect(-6, 13, 12, 1)

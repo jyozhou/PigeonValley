@@ -7,7 +7,7 @@ import { expeditionStories } from './expedition-rooms.ts'
 import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
-export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24 }
+export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
 export const ROOM_LAYOUT = TIDE_APPROACH_LAYOUT
 const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
@@ -450,6 +450,48 @@ function restingPoint(room: Room, solids: readonly Rect[], preferred: number, fr
   return { ...room.start }
 }
 
+// Prefer the authored part of the room. Compare final supported positions:
+// several nominal x coordinates can otherwise settle against the very same cliff.
+function placeFacilities(bounds: Rect, walls: readonly Rect[], preferred: Prop[]): Prop[] {
+  if (!preferred.length) return []
+  const floor = { x: bounds.x, y: bounds.y + bounds.h, w: bounds.w, h: 0 }
+  const surfaces = [floor, ...walls]
+  const clear = (p: Point) => p.x >= bounds.x + 30 && p.x <= bounds.x + bounds.w - 30 && p.y - 40 >= bounds.y &&
+    !walls.some(w => p.x + 29 > w.x && p.x - 29 < w.x + w.w && p.y + 16 > w.y && p.y - 40 < w.y + w.h)
+  const supported = (p: Point) => surfaces.some(s => s.y === p.y + 16 && p.x >= s.x && p.x <= s.x + s.w)
+  const fits = (p: Point, other: Point) => distance(p, other) >= travel.facilitySpacing
+  if (preferred.every((p, i) => clear(p) && supported(p) && preferred.slice(0, i).every(q => fits(p, q)))) return preferred
+
+  const sites: Point[] = []
+  for (const s of surfaces) {
+    const left = Math.max(s.x, bounds.x + 30), right = Math.min(s.x + s.w, bounds.x + bounds.w - 30)
+    if (left > right || s.y - 56 < bounds.y) continue
+    const steps = Math.max(1, Math.ceil((right - left) / 12))
+    for (let i = 0; i <= steps; i++) {
+      const p = { x: left + (right - left) * i / steps, y: s.y - 16 }
+      if (clear(p)) sites.push(p)
+    }
+  }
+  const choices = preferred.map(p => {
+    const nearest = [...sites].sort((a, b) => distance(a, p) - distance(b, p))
+    if (clear(p) && supported(p)) nearest.unshift(p)
+    return nearest
+  })
+  const placed: Prop[] = []
+  function place(i: number): boolean {
+    if (i === preferred.length) return true
+    for (const p of choices[i]) {
+      if (!placed.every(q => fits(p, q))) continue
+      placed.push({ kind: preferred[i].kind, x: p.x, y: p.y })
+      if (place(i + 1)) return true
+      placed.pop()
+    }
+    return false
+  }
+  if (!place(0)) throw new Error('Room has insufficient accessible surfaces for its facilities')
+  return placed
+}
+
 export function propsIn(room: Room, seed: number, depth: number, final: boolean): Prop[] {
   const bounds = room.bounds ?? FIELD
   const solids = solidTerrain(room)
@@ -460,14 +502,14 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
     return { kind, ...restingPoint(room, solids, x, room.start.y - 54, 16) }
   }
   const rng = randomSource(seed ^ Math.imul(depth + 7, 0xc2b2ae35))
-  const props = final ? [] : [prop('chest', 48), prop('portal', 146)]
+  const props = final ? [] : [prop('portal', 146), prop('chest', 48)]
   if (room.id === TIDE_COURT_ID) {
     if (!final) props.push(prop('echo', -59))
-    return props
+  } else {
+    if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
+    if (room.id === 'gate' || room.id === 'kiln' || expeditionStories[room.id]) props.push(prop('echo', -59))
   }
-  if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
-  if (room.id === 'gate' || room.id === 'kiln' || expeditionStories[room.id]) props.push(prop('echo', -59))
-  return props
+  return placeFacilities(bounds, solids, props)
 }
 
 export class FieldActivity {
@@ -548,6 +590,8 @@ export class FieldActivity {
     let reach = travel.reach
     for (const option of options) {
       const d = distance(player, option)
+      // A restored potion can share the doorway. Standing in the cleared gate always selects it.
+      if (cleared && option.kind === 'portal' && d <= 16 && this.clearPath(player, option)) return option
       if (d <= reach && this.clearPath(player, option)) { nearest = option; reach = d }
     }
     return nearest
