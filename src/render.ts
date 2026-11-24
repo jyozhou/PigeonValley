@@ -2,6 +2,8 @@ import alingPortrait from '../art/aling-display.png'
 import alingCombat from '../art/aling-combat.png'
 import chorusPortrait from '../art/boss-chorus.png'
 import { paintManeuver } from './encounter-art.ts'
+import { paintDevice } from './habitat-device-art.ts'
+import { arrivalCues } from './habitat-devices.ts'
 import { chapters, habitats, migrationRegion } from './migration-chapters.ts'
 import { paintHabitat, paintHabitatPlatforms, paintMigrationFoe } from './migration-art.ts'
 import keeperPortrait from '../art/boss-keeper.png'
@@ -1455,6 +1457,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   ctx.scale(COMBAT_ZOOM, COMBAT_ZOOM)
   ctx.translate(-camera.x, -camera.y)
   roomLayers(ctx, battle, visible, hollow, reduced, art)
+  if (battle.device) paintDevice(ctx, battle.device, battle.tick, reduced)
   const world = game.world
   if (world) {
     for (const prop of world.props) if (inside(prop, nearView)) roomProp(ctx, prop, game, now)
@@ -1591,16 +1594,22 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const boss = battle.targets.find(target => target.hp && target.data.behavior === 'boss')
   if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y, game.isBossPractice)
   const regionArrival = battle.room.id === 'gate' || battle.room.id === 'kiln' || chapters.some(chapter => chapter.sites[0].id === battle.room.id)
+  const local = migrationRegion(battle.room.region)
+  const arrivalCue = regionArrival && local && battle.device ? arrivalCues[local] : undefined
+  const arrivalDuration = arrivalCue ? 207 : 105
   const card = battle.room.card
-  if ((regionArrival || card) && game.scene === 'battle' && battle.tick < 105) {
+  if ((regionArrival || card) && game.scene === 'battle' && battle.tick < arrivalDuration) {
     const y = safe.y + 68
     const tidal = battle.room.region === 'tidal'
-    const local = migrationRegion(battle.room.region)
     const title = local ? habitats[local].title : tidal ? '潮镜' : hollow ? '星窑' : '风谷'
-    ctx.globalAlpha = clamp((105 - battle.tick) / 25, 0, 1)
+    ctx.globalAlpha = clamp((arrivalDuration - battle.tick) / 25, 0, 1)
     plate(ctx, center - 64, y - 17, 128, 34, '#1c2436ed', '#ac94a880', 5)
     sparkle(ctx, center - 49, y, 4, card?.color ?? (tidal ? '#80dcca' : hollow ? '#edbba1' : mint))
     text(ctx, (!regionArrival && card?.title) || title + ' · ' + battle.room.name, center + 7, y, 12, '#f9dfcc', 'center', true, 95)
+    if (arrivalCue) {
+      plate(ctx, center - 118, y + 20, 236, 21, '#162632de', '#92b6ac72', 4)
+      text(ctx, arrivalCue, center, y + 31, 11, '#ebe8d5', 'center', false, 226)
+    }
     ctx.globalAlpha = 1
   }
   if (game.isGearTrial && battle.tick < 155) {

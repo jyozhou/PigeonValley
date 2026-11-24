@@ -9,6 +9,7 @@ import { chargeCue, shotCue, type EffectSound, type ShotVoice } from './sound-cu
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 import { echoBeat, makeMove, moveColors, pendulumPoint, waveRadius, type EncounterMove } from './encounter-motion.ts'
+import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67 }
@@ -84,6 +85,7 @@ interface Bullet extends Point {
   phrase?: { at: number; kind: NonNullable<Shot['phrase']>['kind'] }
   payload?: Payload
   orbit?: { angle: number; speed: number; life: number }
+  posted?: true
 }
 
 function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: readonly Rect[], field: Rect) {
@@ -170,6 +172,7 @@ export class Battle {
   playerPose: BirdPose
   readonly bounds: Rect
   readonly walls: readonly Rect[]
+  readonly device?: HabitatDevice
   // x/y register the sprite and terrain collider near the boots. Use bodyCenter to locate the character.
   readonly player = { x: 0, y: 0, vx: 0, vy: 0, hp: MAX_HP, radius: PLAYER_RADIUS, face: -0.5, invulnerable: 0 }
   readonly targets: Target[] = []
@@ -210,6 +213,7 @@ export class Battle {
   constructor(readonly room: Room, gear: Instrument | Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0) {
     this.bounds = room.bounds ?? FIELD
     this.walls = solidTerrain(room)
+    this.device = habitatDevice(room, this.walls)
     const legacy = 'id' in gear
     this.loadout = legacy ? loadoutFromInstrument(gear.id) : { ...gear }
     const stats = resolveLoadout(legacy ? STARTER_LOADOUT : this.loadout)
@@ -371,6 +375,7 @@ export class Battle {
       this.spawnBullet(this.reachableBodyCenter, note.angle, note.shot, false, note.charged, note.color).payload = note.payload
     }
     this.playerPose = this.animation.sample(this)
+    if (!freeRoam) this.updateIceChime()
     this.updateBullets()
     while (this.effects.length && this.effects[0].expires <= this.tick) this.effects.shift()
     if (this.result) return
@@ -539,6 +544,14 @@ export class Battle {
     if (landed) {
       this.show('land', { x: player.x, y: player.y + player.radius })
       if (this.stats.accessory.refrain === 'landing-reload') this.restoreAmmo(1)
+      const leaf = this.device
+      if (leaf?.kind === 'reed' && player.y + player.radius === leaf.y && Math.abs(player.x - leaf.x) <= leaf.halfWidth &&
+          this.tick - leaf.lastBounce > 17) {
+        leaf.lastBounce = this.tick
+        player.vy = -feel.flightSpeed * 1.13
+        this.grounded = false
+        this.sounds.push('shot-harp-reply')
+      }
     }
     return diving && player.y > this.previousPlayer.y
   }
@@ -1021,7 +1034,9 @@ export class Battle {
         next = orbitPosition(this.bodyCenter, angle)
       }
       let normal = bullet.ricochet && !bullet.orbit ? { x: 0, y: 0 } : undefined
-      let blockedAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
+      const wallAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
+      const contact = deviceContact(this.device, bullet, next, this.tick)
+      let blockedAt = Math.min(wallAt, contact?.at ?? Infinity)
       if (bullet.hostile) {
         const hit = this.bodyHit(bullet, next, pose)
         if (hit < blockedAt) {
@@ -1051,6 +1066,25 @@ export class Battle {
           }
         }
       }
+      if (contact && contact.at === blockedAt && contact.at < wallAt) {
+        const device = this.device!
+        if (device.kind === 'ice') {
+          device.struck = this.tick
+          device.touched.clear()
+          device.struckPlayer = false
+          this.sounds.push('shot-chime-1')
+        } else if (device.kind === 'post' && contact.exit) {
+          this.show('gear', contact.exit, { color: '#bcf4e2', level: 1 })
+          device.lastPass = this.tick
+          bullet.posted = true
+          bullet.x = contact.exit.x
+          bullet.y = contact.exit.y
+          this.bullets[remaining++] = bullet
+        } else if (device.kind === 'curtain') {
+          this.show('ricochet', pointAt(bullet, next, contact.at), { color: '#ebc98b', form: 'chime' })
+        }
+        continue
+      }
       if (blockedAt !== Infinity) {
         if (!normal || !normal.x && !normal.y) continue
         if (blockedAt > this.noteEdge(bullet, next)) continue
@@ -1071,6 +1105,32 @@ export class Battle {
     }
     this.bullets.length = remaining
     for (const child of fragments) this.bullets.push(child)
+  }
+
+  private updateIceChime() {
+    const ice = this.device
+    if (ice?.kind !== 'ice' || this.tick <= ice.struck + iceWarning || this.tick > iceImpact(ice)) return
+    const from = icePosition(ice, this.tick - 1), to = icePosition(ice, this.tick)
+    const impact = this.tick === iceImpact(ice)
+    const color = '#b6edfa'
+    if (impact) {
+      this.show('element', to, { element: 'ice', color, radius: 49 })
+      this.sounds.push('shot-chime-2')
+    }
+    for (const enemy of this.targets) {
+      if (enemy.hp <= 0 || ice.touched.has(enemy.id)) continue
+      const direct = movingHit(from, to, enemy, enemy.previous, enemy.data.radius + 8) !== Infinity
+      if (!direct && !(impact && distance(enemy, to) <= 49)) continue
+      if (!this.clearPath(to, enemy)) continue
+      ice.touched.add(enemy.id)
+      this.damageTarget(enemy, direct ? 6 : 3, color, false)
+      if (enemy.hp > 0) this.applyElement(enemy, 'ice')
+    }
+    if (!ice.struckPlayer && !this.player.invulnerable && this.player.hp > 0 &&
+        this.bodyHit({ ...from, radius: 8 }, to, this.playerPose) !== Infinity) {
+      ice.struckPlayer = true
+      this.receiveHit({ vx: 0, vy: 1, damage: 1, color })
+    }
   }
 
   private bodyHit(bullet: Point & { radius: number }, next: Point, pose: BirdPose) {

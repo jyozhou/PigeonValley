@@ -1,5 +1,6 @@
 import { accessories, chargeAttacks, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
 import { drawGearGlyph } from '../src/gear-art.ts'
+import { deviceHints } from '../src/habitat-devices.ts'
 import { equipmentCard, slotLabels } from '../src/loot.ts'
 import { parseRunSeed } from '../src/math.ts'
 import { bossChapters, habitats, migrationRegion } from '../src/migration-chapters.ts'
@@ -141,7 +142,9 @@ function updateLink() {
   }
   seed.removeAttribute('aria-invalid')
   launch.removeAttribute('aria-disabled')
-  hint.textContent = room.id === trialRoom.id ? '两座风铃靶和一名哨兵，适合比较弹道。' : room.hint
+  const region = migrationRegion(room.region)
+  hint.textContent = room.id === trialRoom.id ? '两座风铃靶和一名哨兵，适合比较弹道。' :
+    [room.hint, region && deviceHints[region]].filter(Boolean).join(' ')
   const params = new URLSearchParams({ tap: loadout.tap, charge: loadout.charge, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
