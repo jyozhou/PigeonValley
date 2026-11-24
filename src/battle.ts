@@ -58,6 +58,7 @@ interface Target extends Point {
   phaseStartedAt: number
   attackIndex: number
   attackAt: number
+  lastShotAt?: number
   telegraph?: Telegraph
   firePlan?: { telegraph: Telegraph; notes: readonly ScheduledEnemyNote[]; next: number }
   elements?: Partial<Record<Element, number>>
@@ -1091,6 +1092,7 @@ export class Battle {
     if (this.tick < plan.telegraph.endsAt) return true
     while (plan.next < plan.notes.length && this.tick >= plan.telegraph.endsAt + plan.notes[plan.next].delay) {
       const { origin, heading, wave } = plan.notes[plan.next++]
+      target.lastShotAt=this.tick
       if (wave === 1 && plan.notes[plan.next - 2]?.wave !== 1) this.sounds.push('warn-reply')
       const color = kind === 'rails' ? interleaveReply && wave === 1 ? railReplyColor : railColor : '#ff927f'
       if (plan.next === 1 || shot.gap > 0 || extendedWarning) {

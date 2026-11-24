@@ -7,17 +7,32 @@ import sower from '../art/gallery/flight-basket-sower.png'
 import gull from '../art/gallery/flight-shear-gull.png'
 import luthier from '../art/gallery/flight-brass-luthier.png'
 import swift from '../art/gallery/flight-lantern-swift.png'
+import bee from '../art/gallery/flight-wax-bee.png'
+import wren from '../art/gallery/flight-seed-wren.png'
+import moth from '../art/gallery/flight-gall-moth.png'
+import piper from '../art/gallery/flight-sleet-piper.png'
+import skate from '../art/gallery/flight-ice-skate.png'
+import shard from '../art/gallery/flight-shard-fly.png'
+import escapement from '../art/gallery/flight-escapement.png'
+import martin from '../art/gallery/flight-wheel-martin.png'
+import gauge from '../art/gallery/flight-reed-gauge.png'
+import pipit from '../art/gallery/flight-prism-pipit.png'
+import kite from '../art/gallery/flight-ribbon-kite.png'
+import ray from '../art/gallery/flight-dusk-ray.png'
 import type { Battle } from './battle.ts'
 
 export const flightSheets = { 'comb-queen':queen, 'keel-crane':crane, 'dial-heron':heron, 'eclipse-twin':twins, 'north-albatross':albatross,
-  'basket-sower':sower, 'shear-gull':gull, 'brass-luthier':luthier, 'lantern-swift':swift }
+  'basket-sower':sower, 'shear-gull':gull, 'brass-luthier':luthier, 'lantern-swift':swift,
+  'wax-bee':bee, 'seed-wren':wren, 'gall-moth':moth, 'sleet-piper':piper, 'ice-skate':skate, 'shard-fly':shard,
+  escapement, 'wheel-martin':martin, 'reed-gauge':gauge, 'prism-pipit':pipit, 'ribbon-kite':kite, 'dusk-ray':ray }
 export type FlightId = keyof typeof flightSheets
 export function hasFlight(id:string): id is FlightId {
   return Object.prototype.hasOwnProperty.call(flightSheets,id)
 }
 
 // Registration stays on the breast in all three cels; the raised wing and hanging weight may travel independently.
-const registration = {
+type Registration = {y:readonly number[];right:readonly boolean[];size:number}
+const registration: Partial<Record<FlightId,Registration>> = {
   'comb-queen':    { y:[37,36,39], right:[true,true,true],    size:47 },
   'keel-crane':    { y:[37,38,40], right:[false,false,false], size:49 },
   'dial-heron':    { y:[35,35,39], right:[false,true,false],  size:49 },
@@ -36,16 +51,18 @@ export function paintFlight(ctx:CanvasRenderingContext2D,image:CanvasImageSource
   if(target.call) cel=tick>=target.call.release ? 2 : tick>=target.call.start+4 ? 1 : 0
   else if(move && tick<move.end) cel=tick>=move.release ? 2 : tick>=move.start+7 ? 1 : 0
   else if(tell) cel=tick>=tell.endsAt ? 2 : tick>=tell.startedAt+6 ? 1 : 0
-  else if(target.firePlan?.next)cel=2
+  else if(target.firePlan?.next || tick-(target.lastShotAt??-Infinity)<8)cel=2
   if(tick<(target.exposedUntil??0))cel=0
   const pose=registration[id], side=move?.kind==='dive' ? Math.cos(move.heading) :
     target.call?.kind==='letter' ? target.call.destination.x-target.call.origin.x : playerX-target.x
-  const mirror=(side>=0)!==pose.right[cel]
+  const mirror=(side>=0)!==(pose?.right[cel] ?? true)
   const breath=reduced || cel!==0 ? 0 : Math.sin((tick+target.id*17)/17)*.65
   ctx.save()
   ctx.imageSmoothingEnabled=false
   ctx.scale(mirror ? -1 : 1,1)
   const cell=target.data.behavior==='boss'?72:48
-  ctx.drawImage(image,cel*cell,target.flash>tick?cell:0,cell,cell,-pose.size/2,-pose.y[cel]*pose.size/72+breath,pose.size,pose.size)
+  const size=pose?.size ?? 40
+  const anchorY=pose ? pose.y[cel]/72 : .5
+  ctx.drawImage(image,cel*cell,target.flash>tick?cell:0,cell,cell,-size/2,-anchorY*size+breath,size,size)
   ctx.restore()
 }

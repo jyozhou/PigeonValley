@@ -661,9 +661,7 @@ function telegraph(ctx: Context, battle: Battle, target: Target) {
 
 function foeRecovering(target: Target, tick: number) {
   if (target.firePlan) return tick >= target.firePlan.telegraph.endsAt
-  const next = target.data.phases[target.phase - 1].attacks[target.attackIndex]
-  const sinceAttack = tick - target.attackAt + next.cycle
-  return sinceAttack >= 0 && sinceAttack < 13 && tick - target.phaseStartedAt > 13
+  return tick-(target.lastShotAt??-Infinity)<13
 }
 
 function wingedFoe(ctx: Context, target: Target, color: string, core: string, tick: number, reduced: boolean) {
