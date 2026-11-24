@@ -1,0 +1,48 @@
+import type { Loadout, Room } from '../src/content.ts'
+import { trialRoom } from '../src/trial-room.ts'
+
+const deck=(x:number,y:number,w:number,h:number)=>({x,y,w,h})
+const at=(enemy:string,x:number,y:number)=>({enemy,x,y})
+
+export const recitalRooms:readonly Room[]=[
+  trialRoom,
+  {
+    id:'recital-quay',name:'两岸织弦渡',kind:'combat',region:'canopy',form:'wide',
+    hint:'两侧苇桥一高一低。把针钉在两岸，飞过中央引追兵碰弦。',
+    bounds:deck(10,130,550,435),start:{x:98,y:400},
+    platforms:[deck(10,424,145,16),deck(357,376,203,18),deck(213,268,85,14),deck(102,516,121,14)],
+    spawns:[at('skimmer',272,423),at('wax-bee',427,328),at('skimmer',240,486)],rewardIds:[],
+  },
+  {
+    id:'recital-bow',name:'窑背月窗',kind:'combat',region:'hollow',form:'compact',
+    hint:'矮墙挡着第一只守卫。向上抛音越墙，或从窗底借壁反射；上层通道也能飞过去。',
+    bounds:deck(10,150,495,420),start:{x:123,y:466},
+    platforms:[deck(10,491,170,16),deck(212,444,27,126),deck(307,492,170,18),deck(248,329,80,14)],
+    spawns:[at('sentry',289,464),at('practice',378,454),at('drummer',420,362)],rewardIds:[],
+  },
+  {
+    id:'recital-lantern',name:'铜灯对吹台',kind:'combat',region:'belfry',form:'flat',
+    hint:'两位守卫从正面接力吹奏。等亮音靠近再吹回，或穿过铜帘，从背后点射。',
+    bounds:deck(10,145,555,420),start:{x:121,y:405},
+    platforms:[deck(35,430,144,16),deck(225,286,92,14),deck(380,431,148,16)],
+    spawns:[at('needle',380,385),at('sentry',459,393)],rewardIds:[],
+  },
+  {
+    id:'recital-return',name:'绕灯返航道',kind:'combat',region:'aurora',form:'wide',
+    hint:'两座泊台夹着追兵。先横穿灯间空隙，再让刚飞过的航迹倒奏。',
+    bounds:deck(10,127,570,452),start:{x:109,y:428},
+    platforms:[deck(39,452,131,14),deck(393,371,130,16),deck(214,507,110,17),deck(262,249,71,12)],
+    spawns:[at('skimmer',265,385),at('sail-ray',353,410),at('practice',457,326)],rewardIds:[],
+  },
+]
+export const recitalById=(id:string)=>recitalRooms.find(r=>r.id===id)
+
+export interface Recital { name:string;room:string;seed:number;loadout:Loadout }
+export const writtenParts:readonly Recital[]=[
+  {name:'往返两岸织弦',room:'recital-quay',seed:350,loadout:{tap:'tailor-spool',charge:'quill-loom',accessory:'needle-apron'}},
+  {name:'隔墙落下伏音',room:'recital-bow',seed:350,loadout:{tap:'scree-ocarina',charge:'nest-harp',accessory:'loft-lens'}},
+  {name:'迎面把来弹吹还',room:'recital-lantern',seed:350,loadout:{tap:'odd-fife',charge:'swallow-bellows',accessory:'swifts-whisker'}},
+  {name:'沿自己的航迹倒奏',room:'recital-return',seed:350,loadout:{tap:'feather-rebec',charge:'yester-lyre',accessory:'molt-tassel'}},
+  {name:'借墙把第二声送远',room:'recital-bow',seed:350,loadout:{tap:'mirror-crotharp',charge:'wake-chime',accessory:'silver-thimble'}},
+  {name:'吹火再换弦收尾',room:'trial-bells',seed:350,loadout:{tap:'citrine-pipe',charge:'orange-fanfare',accessory:'ember-eye'}},
+]

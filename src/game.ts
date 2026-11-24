@@ -39,6 +39,8 @@ interface GearTrial {
   room: Room
   returnLabel: string
   leave: () => void
+  seed:number
+  wounds:number
 }
 type Attributes = ReturnType<typeof loadoutAttributes>
 interface AttributeView {
@@ -183,6 +185,12 @@ export class Game {
   get run() { return this.journal.data.run }
   get inBattle() { return (this.scene === 'training' || this.scene === 'battle' || this.scene === 'field') && !this.error }
   get isGearTrial() { return this.gearTrial !== undefined }
+  get trialResultLine() {
+    if(!this.gearTrial || !this.battle)return ''
+    const {targets,tick}=this.battle
+    const defeated=targets.filter(t=>t.hp<=0).length
+    return `${(tick*TICK_MS/1000).toFixed(1)} 秒　·　击破 ${defeated}/${targets.length}　·　受击 ${this.gearTrial.wounds} 次`
+  }
   get trialReturnLabel() { return this.gearTrial?.returnLabel }
   get isBossPractice() { return this.practiceRoom !== undefined }
   get purse() { return this.world ? this.fieldCoins : this.run?.coins ?? 0 }
@@ -625,15 +633,16 @@ export class Game {
     })
   }
 
-  audition(room: Room, loadout: Loadout, returnLabel: string, leave: () => void) {
-    this.gearTrial = { room, loadout, returnLabel, leave }
+  audition(room: Room, loadout: Loadout, returnLabel: string, leave: () => void, seed=0) {
+    this.gearTrial = { room, loadout, returnLabel, leave,seed,wounds:0 }
     this.retryGearTrial()
   }
 
   private retryGearTrial() {
     if (!this.gearTrial) return
     this.world = undefined
-    this.battle = new Battle(this.gearTrial.room, this.gearTrial.loadout)
+    this.gearTrial.wounds=0
+    this.battle = new Battle(this.gearTrial.room, this.gearTrial.loadout,undefined,MAX_HP,this.gearTrial.seed)
     this.open('training')
   }
 
@@ -681,6 +690,8 @@ export class Game {
     this.commands = []
     const field = this.scene === 'field'
     this.battle.step(commands, field)
+    if (this.gearTrial && this.battle.visuals.some(e=>e.tick===this.battle!.tick && e.kind==='hurt'))
+      this.gearTrial.wounds++
     if (this.battle.sounds.length && !this.journal.data.profile.muted) {
       for (const id of new Set(this.battle.sounds)) this.sound(id)
     }

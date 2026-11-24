@@ -68,6 +68,13 @@
     #empty { text-align:center; color:var(--quiet); font-size:14px }
     .visit { display:block; margin-top:10px; text-align:center; font-size:13px; color:#cfe1c1 }
     .visit[hidden] { display:none }
+    .book { border-top:1px solid var(--line);color:var(--quiet);font-size:13px;padding:10px 21px 13px }
+    .book summary { color:var(--paper);cursor:pointer }
+    .book-row { display:flex;gap:7px;margin:8px 0 0 }
+    .book-row select,.book-row input { flex:1;min-width:0;width:0;margin:0;padding:5px 7px }
+    .book-row button { padding:5px 10px }
+    #ensemble-status:empty { display:none }
+    #ensemble-status { display:block;color:var(--gold);margin-top:7px }
     @media(max-width:730px) {
       main { width:min(96%,520px); padding:14px 0 28px }
       header { padding:0 6px 12px } header h1 { margin-top:15px }
@@ -100,6 +107,13 @@
           <a class="start" id="launch" href="./index.html">带上这套装备试奏</a>
           <a class="visit" id="quiet-study" hidden>直接练习本房回声谱</a>
           <a class="visit" id="market-visit" hidden>带 12 枚试用羽币逛本房商店</a></div>
+        <details class="book"><summary>推荐打法与我的配装</summary>
+          <div class="book-row"><select id="ensemble-list" aria-label="选择试奏曲谱或已存配装"></select>
+            <button type="button" id="ensemble-play">装上</button>
+            <button type="button" id="ensemble-remove" hidden>移除</button></div>
+          <div class="book-row"><input id="ensemble-name" maxlength="32" aria-label="配装名称" placeholder="给当前配装命名">
+            <button type="button" id="ensemble-save">保存当前配装</button></div>
+          <output id="ensemble-status" aria-live="polite"></output></details>
       </section>
     </div>
   </main>

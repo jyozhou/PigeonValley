@@ -2252,8 +2252,10 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     if (paused && game.battle?.room.kind === 'combat' && game.world) pausedRoomMap(ctx, game, game.battle)
     const hasFlight = paused && game.run && !game.isBossPractice && !game.isGearTrial && game.battle?.room.kind !== 'training'
     plate(ctx, 25, 234, 310, hasFlight ? 387 : paused ? 339 : 314, surface, stroke, 8)
-    if (game.isGearTrial) header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 276,
-      paused ? game.battle?.room.name : undefined)
+    if (game.isGearTrial) {
+      header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 268,game.battle?.room.name)
+      text(ctx,game.trialResultLine,180,321,12,mint,'center')
+    }
     else header(ctx, paused ? '暂停' : '练习完成', 276, paused ? game.battle?.room.name : '可以前往风门挑战。')
   }
 }

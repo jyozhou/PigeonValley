@@ -10,6 +10,8 @@ import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
 import { canVisitMarket,rehearsalSelection } from './rehearsal.ts'
 import { echoStudies } from '../src/echo-score.ts'
+import {recitalById,recitalRooms} from './recital-rooms.ts'
+import {bindEnsembles} from './ensemble-book.ts'
 
 const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
 const selection = rehearsalSelection(new URLSearchParams(location.search))
@@ -111,7 +113,10 @@ function paintDetail() {
 }
 
 function stageOptions() {
-  arena.add(new Option(trialRoom.name, trialRoom.id))
+  const practice=document.createElement('optgroup')
+  practice.label='乐器试奏场'
+  recitalRooms.forEach(room=>practice.append(new Option(room.name,room.id)))
+  arena.append(practice)
   const groups = new Map<string, HTMLOptGroupElement>()
   for (const room of rooms) {
     if (room.kind === 'training') continue
@@ -134,7 +139,7 @@ function stageOptions() {
 
 let previousMarket:{room:Room;seed:number;available:boolean}|undefined
 function updateLink() {
-  const room: Room = rooms.find(room => room.id === arena.value) ?? trialRoom
+  const room: Room = recitalById(arena.value) ?? rooms.find(room => room.id === arena.value) ?? trialRoom
   const validSeed = parseRunSeed(seed.value)
   const hint = node('hint')
   const face = node<HTMLImageElement>('foe-portrait')
@@ -157,7 +162,7 @@ function updateLink() {
   const region = migrationRegion(room.region)
   const visitor = flywayFlocks[room.id]
   hint.textContent = room.id === trialRoom.id ? '两座风铃靶和一名哨兵，适合比较弹道。' :
-    [room.hint, visitor ? fieldSpecies[visitor].hint : region && deviceHints[region]].filter(Boolean).join(' ')
+    recitalById(room.id) ? room.hint : [room.hint, visitor ? fieldSpecies[visitor].hint : region && deviceHints[region]].filter(Boolean).join(' ')
   const params = new URLSearchParams({ tap: loadout.tap, charge: loadout.charge, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
@@ -196,4 +201,16 @@ search.oninput = paintShelf
 onlyFavorites.onchange = paintShelf
 arena.onchange = updateLink
 seed.oninput = updateLink
+bindEnsembles(()=>{
+  const validSeed=parseRunSeed(seed.value)
+  if(validSeed!==undefined)return {room:arena.value,seed:validSeed,loadout:{...loadout}}
+},entry=>{
+  for(const type of gearSlots)loadout[type]=entry.loadout[type]
+  arena.value=entry.room
+  seed.value=String(entry.seed)
+  search.value=''
+  onlyFavorites.checked=false
+  shelf.scrollTop=0
+  refresh()
+})
 refresh()
