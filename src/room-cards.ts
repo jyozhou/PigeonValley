@@ -14,6 +14,7 @@ export const FLOCK_LAYOUT = 15
 export const WAYFARER_LAYOUT = 16
 export const MARKET_LAYOUT = 17
 export const ECHO_LAYOUT = 18
+export const SHORE_LAYOUT = 19
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`

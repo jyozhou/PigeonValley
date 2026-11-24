@@ -5,6 +5,7 @@ import { wayfarerCharms, wayfarerCharges, wayfarerTaps } from './wayfarer-gear.t
 import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationRegion } from './migration-chapters.ts'
 import type { Element } from './gear-effects.ts'
 import type { StringNeedle } from './flight-strings.ts'
+import type { HabitatDeck } from './habitat-contours.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { affixes, defense, resolveModifiers, validAffixes, type GearSlot, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
@@ -346,6 +347,7 @@ export interface Room {
   bounds?: Rect
   contour?: Rect[]
   attachedPlatforms?: Rect[]
+  decks?: HabitatDeck[]
   start: Point
   platforms: Rect[]
   spawns: (Point & { enemy: string })[]

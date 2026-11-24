@@ -18,6 +18,7 @@ import canopyArt from '../art/gallery/canopy.jpg'
 import rimeArt from '../art/gallery/rime.jpg'
 import belfryArt from '../art/gallery/belfry.jpg'
 import auroraArt from '../art/gallery/aurora.jpg'
+import shoreMaterials from '../art/gallery/shore-materials.jpg'
 import { paintHabitatShell, habitatStone } from './habitat-material.ts'
 import type { MigrationRegion } from './migration-chapters.ts'
 import type { BattleVisual } from './battle.ts'
@@ -49,12 +50,12 @@ export interface Viewport {
 
 type Context = CanvasRenderingContext2D
 type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
-type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer }
+type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer; material?: Artwork }
 type Backdrop = keyof typeof environment | MigrationRegion
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void, failed: () => void) => void
 const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait, combat: alingCombat,
-  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, ...guardianPortraits, ...flightSheets }
+  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, coast:shoreMaterials, ...guardianPortraits, ...flightSheets }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 
@@ -481,11 +482,11 @@ function potionIcon(ctx: Context, x: number, y: number) {
   rect(ctx, x - 3, y, 6, 2, '#ffdfd5')
 }
 
-function terrainArt(ctx: Context, battle: Battle, hollow: boolean) {
+function terrainArt(ctx: Context, battle: Battle, hollow: boolean, material?:Artwork) {
   const { bounds, room } = battle
   const local = migrationRegion(room.region)
   if (local) {
-    paintHabitatShell(ctx, room, bounds, local)
+    paintHabitatShell(ctx, room, bounds, local,material)
     paintHabitatPlatforms(ctx, room, local)
     return
   }
@@ -583,7 +584,7 @@ function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean
   if (art.shell) {
     const { layer, area } = art.shell
     ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
-  } else terrainArt(ctx, battle, hollow)
+  } else terrainArt(ctx, battle, hollow,art.material)
 }
 
 function chest(ctx: Context, x: number, y: number, open: boolean) {
@@ -2652,14 +2653,16 @@ export class Renderer {
   private terrainResolution() { return clamp(this.ratio * this.scale * COMBAT_ZOOM, 1, 1.6) }
 
   private roomArtwork(battle: Battle, hollow: boolean): RoomArtwork {
-    if (this.scenery?.room === battle.room) return this.scenery.art
+    const region = migrationRegion(battle.room.region)
+    const material = region ? this.image('coast') : undefined
+    const previous = this.scenery?.room===battle.room ? this.scenery.art : undefined
+    if (previous && previous.material===material) return previous
     const area = shellArea(battle.bounds)
     const resolution = this.terrainResolution()
-    const shell = this.rasterize(area, resolution, ctx => terrainArt(ctx, battle, hollow))
-    const region = migrationRegion(battle.room.region)
-    const depth = this.rasterize(battle.bounds, .84, ctx => region ? paintHabitat(ctx,battle.bounds,region) :
+    const shell = this.rasterize(area, resolution, ctx => terrainArt(ctx, battle, hollow,material))
+    const depth = previous?.depth ?? this.rasterize(battle.bounds, .84, ctx => region ? paintHabitat(ctx,battle.bounds,region) :
       paintRoomDepth(ctx, battle.room, battle.bounds, hollow, battle.room.region === 'tidal'))
-    const art = { shell: shell ? { layer: shell, area } : undefined, depth }
+    const art = { shell: shell ? { layer: shell, area } : undefined, depth,material }
     this.scenery = { room: battle.room, art }
     return art
   }

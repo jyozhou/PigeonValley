@@ -1,19 +1,20 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, SHORE_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { createEchoScore, echoParcel, echoStudies, type EchoScore } from './echo-score.ts'
 import { flywayFlocks } from './field-calls.ts'
 import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
 import { flywayById, guardianArena } from './flyway-sites.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
+import { habitatDeck } from './habitat-contours.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = ECHO_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = SHORE_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -426,10 +427,15 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
   const room = interiorRoom(template, seed, depth, layout, card)
   if (layout < 5) return room
   const bounds = room.bounds ?? FIELD
+  const coast=layout>=SHORE_LAYOUT ? migrationRegion(room.region) : undefined
   const contour = roomContour(bounds, room.kind, room.region === 'hollow' || room.region === 'tidal', seed ^ Math.imul(depth + 1, 0x77eb5421),
-    room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form)
-  const shaped = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
+    room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form,coast)
+  const shaped:Room = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }
+  if(coast){
+    shaped.decks=shaped.platforms.map(p=>habitatDeck(p,coast))
+    shaped.platforms=shaped.decks.flatMap(deck=>deck.pieces)
+  }
   const populated = card ? populateCardRoom(shaped, seed, depth, layout) : shaped
   if (layout >= WAYFARER_LAYOUT && room.id === 'black-hour') {
     return { ...populated,enemyEnergy:29,chestGear:{slot:'charge',id:'yester-lyre'} }

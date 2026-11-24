@@ -1,5 +1,7 @@
 import { randomSource, type Rect } from './math.ts'
 import type { RoomForm } from './room-cards.ts'
+import { habitatContour } from './habitat-contours.ts'
+import type { MigrationRegion } from './migration-chapters.ts'
 
 type Step = readonly [end: number, depth: number]
 type Shape = RoomForm | 'boss'
@@ -125,10 +127,11 @@ const arch: Record<Shape, readonly Step[]> = {
 }
 
 export function roomContour(bounds: Rect, kind: 'training' | 'combat' | 'boss', hollow: boolean,
-    seed: number, entryOnRight: boolean, rounded = false, form?: RoomForm): Rect[] {
+    seed: number, entryOnRight: boolean, rounded = false, form?: RoomForm, region?: MigrationRegion): Rect[] {
   const { x, y, w, h } = bounds
   const shape = kind === 'boss' ? 'boss' : form ?? (w >= 700 ? 'wide' : h >= 790 ? 'shaft' : 'compact')
-  const outline = (hollow ? furnaceWalls : cliffs)[shape]
+  const habitat=region && habitatContour(region,shape)
+  const outline = habitat || (hollow ? furnaceWalls : cliffs)[shape]
   const roll = randomSource(seed ^ Math.imul(w, 73856093) ^ Math.imul(h, 19349663))
   const solids: Rect[] = []
   // Author all terrain with the entrance on the left, then mirror the room together.
@@ -152,7 +155,11 @@ export function roomContour(bounds: Rect, kind: 'training' | 'combat' | 'boss', 
     const height = Math.round(depth * floorScale)
     place(left, h - height, width, height)
   })
-  if (hollow) {
+  if (habitat) {
+    const scale=.92+roll()*.16
+    profileBands(w,habitat.roof,region==='belfry'?'arch':'rounded',(left,width,depth)=>
+      place(left,0,width,Math.round(depth*scale)))
+  } else if (hollow) {
     const riseScale = .95 + roll() * .12
     profileBands(w, arch[shape], rounded ? 'arch' : 'stepped', (left, width, depth) => {
       place(left, 0, width, Math.round(depth * riseScale))

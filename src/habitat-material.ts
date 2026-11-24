@@ -11,6 +11,7 @@ export const habitatStone = {
 } as const
 
 type Context = CanvasRenderingContext2D
+export interface MaterialAtlas { image:CanvasImageSource; width:number; height:number }
 function trace(ctx: Context, points: readonly number[], color: string, width: number, close = false) {
   ctx.beginPath()
   ctx.moveTo(points[0],points[1])
@@ -19,17 +20,54 @@ function trace(ctx: Context, points: readonly number[], color: string, width: nu
   else { ctx.strokeStyle=color; ctx.lineWidth=width; ctx.stroke() }
 }
 
-export function paintHabitatShell(ctx: Context, room: Room, bounds: Rect, region: MigrationRegion) {
+function paintGrain(ctx:Context,area:Rect,region:MigrationRegion,art:MaterialAtlas){
+  const column=region==='rime'||region==='aurora'?1:0
+  const row=region==='belfry'||region==='aurora'?1:0
+  const halfW=art.width/2,halfH=art.height/2
+  const size=region==='rime'?285:region==='belfry'?188:228
+  for(let j=0;j*size<area.h;j++)for(let i=0;i*size<area.w;i++){
+    // Mirror adjoining samples at the cut. The roots, mortar and timber grain continue across each edge.
+    const flipX=i%2,flipY=j%2
+    ctx.save()
+    ctx.translate(area.x+(i+flipX)*size,area.y+(j+flipY)*size)
+    ctx.scale(flipX?-1:1,flipY?-1:1)
+    ctx.drawImage(art.image,column*halfW+2,row*halfH+2,halfW-4,halfH-4,0,0,size+.25,size+.25)
+    ctx.restore()
+  }
+}
+
+function traceBankTops(ctx:Context,room:Room,bounds:Rect,region:MigrationRegion){
+  if(region==='belfry')return
+  const runs:{left:number;right:number}[]=[]
+  for(const face of (room.contour??[]).filter(p=>p.y===bounds.y).sort((a,b)=>a.x-b.x)){
+    const last=runs[runs.length-1]
+    if(last && face.x<=last.right)last.right=Math.max(last.right,face.x+face.w)
+    else runs.push({left:face.x,right:face.x+face.w})
+  }
+  // Beyond the upper playable limit, finish each bank against the sky with its own crest.
+  for(const {left,right} of runs){
+    const w=right-left,y=bounds.y,rise=Math.min(region==='rime'?47:33,w*.24)
+    ctx.moveTo(left,y)
+    ctx.bezierCurveTo(left+w*.13,y-1,left+w*.18,y-rise*.48,left+w*.34,y-rise*.58)
+    ctx.bezierCurveTo(left+w*.50,y-rise*.75,left+w*.50,y-rise,left+w*.62,y-rise*.89)
+    ctx.bezierCurveTo(left+w*.75,y-rise*.96,left+w*.83,y-3,right,y)
+    ctx.closePath()
+  }
+}
+
+export function paintHabitatShell(ctx: Context, room: Room, bounds: Rect, region: MigrationRegion, atlas?:MaterialAtlas) {
   const stone = habitatStone[region], area = shellArea(bounds)
   const solids = solidTerrain(room)
   const rand = randomSource(Math.imul(bounds.w,2671) ^ Math.imul(bounds.h,1471))
   ctx.save()
   contourSilhouette(ctx,bounds,solids,region==='belfry')
+  traceBankTops(ctx,room,bounds,region)
   ctx.clip()
   ctx.fillStyle=stone.body
   ctx.fillRect(area.x,area.y,area.w,area.h)
   // Texture is continuous across joins and clipped to the same union used by collision.
-  for (let row=0,y=area.y-17; y<area.y+area.h; row++) {
+  if(atlas)paintGrain(ctx,area,region,atlas)
+  else for (let row=0,y=area.y-17; y<area.y+area.h; row++) {
     const height = region==='belfry' ? 23 : 28+rand()*26
     for (let x=area.x-60+(row%2)*21; x<area.x+area.w;) {
       const width=38+rand()*43

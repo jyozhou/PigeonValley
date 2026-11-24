@@ -27,7 +27,8 @@ export const arrivalCues = {
 export function habitatDevice(room: Room, walls: readonly Rect[]): HabitatDevice | undefined {
   const { bounds, region } = room
   if (!bounds || !region || !(region in deviceHints)) return
-  const shelves = room.platforms.filter(shelf => shelf.w >= 38 && shelf.w > shelf.h * 1.5)
+  const decks=room.decks?.map(deck=>deck.bounds) ?? room.platforms
+  const shelves = decks.filter(shelf => shelf.w >= 38 && shelf.w > shelf.h * 1.5)
   const inAir = (p: Point, clearance: number) => inside(p, pad(bounds, -clearance)) &&
     walls.every(wall => !inside(p, pad(wall, clearance)))
   const centerX = (r: Rect) => r.x + r.w / 2
@@ -36,7 +37,7 @@ export function habitatDevice(room: Room, walls: readonly Rect[]): HabitatDevice
     distance({ x: centerX(a), y: a.y }, anchor) - distance({ x: centerX(b), y: b.y }, anchor))
   const floatingCount = candidates.length
   // A tall room can join almost every shelf to its wall. Those ledges still have usable tops and undersides.
-  candidates.push(...room.platforms.filter(shelf => !shelves.includes(shelf) && shelf.w >= 42),
+  candidates.push(...decks.filter(shelf => !shelves.includes(shelf) && shelf.w >= 42),
     ...(room.attachedPlatforms ?? []).filter(shelf => shelf.w >= 46))
   if (region === 'canopy') {
     for (const shelf of candidates) {
