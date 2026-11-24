@@ -2056,6 +2056,41 @@ function defeatArt(ctx: Context, drawBird: BirdPainter, weaponId: string) {
   sparkle(ctx, 249, 137, 4, '#c5d5b989')
 }
 
+function flightJournal(ctx: Context, book: NonNullable<Game['flightBook']>) {
+  const chapter = book.pages[book.page]
+  const { color } = chapter
+  plate(ctx,24,35,312,135,'#152637e9',color+'93',7)
+  feather(ctx,43,65,12,color)
+  text(ctx,'航路手记',63,60,13,ink,'left',true)
+  text(ctx,'种子 '+book.seed,315,60,11,muted,'right')
+  text(ctx,chapter.title,44,103,26,'#fff1d7','left',true)
+  text(ctx,(book.page+1)+' / '+book.pages.length,315,104,14,color,'right',true)
+  const breakAt = chapter.line.indexOf('，') + 1
+  text(ctx,chapter.line.slice(0,breakAt),45,135,12,'#ccddd9')
+  text(ctx,chapter.line.slice(breakAt),45,153,12,'#ccddd9')
+  plate(ctx,24,184,312,301,'#142536ee','#647783aa',7)
+  const rowY = (i: number) => 217+i*69
+  const lastRow = rowY(chapter.entries.length-1)
+  line(ctx,53,217,53,lastRow,color+'88',1.6)
+  chapter.entries.forEach((entry,i)=>{
+    const y = rowY(i), secret = entry.kind === 'secret'
+    if (i) line(ctx,77,y-25,312,y-25,'#78909336')
+    if (entry.kind === 'room') {
+      circle(ctx,53,y,5.4,'#213747')
+      ring(ctx,53,y,5.2,color,1.5)
+    } else {
+      diamond(ctx,53,y,7,9,secret ? '#dfbce9' : color)
+      diamond(ctx,53,y,2.6,4,'#233245')
+    }
+    text(ctx,entry.name,78,y,17,ink,'left',true,158)
+    text(ctx,entry.detail,79,y+21,11,secret ? '#efcce8' : muted,'left',false,164)
+    const latest = entry.depth === book.depth
+    const stage = latest ? ({win:'归巢',loss:'止步',active:'所在房间'} as const)[book.state] : undefined
+    text(ctx,'第 '+(entry.depth+1)+' 间',312,y,12,color,'right')
+    if (stage) text(ctx,stage,312,y+20,11,book.state==='loss' ? '#e8b3a6' : color,'right')
+  })
+}
+
 function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, drawBird: BirdPainter, portrait?: Artwork, boss?: Artwork) {
   if (illustratedEnding) {
     const top = view.y + view.h * .37
@@ -2065,13 +2100,15 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     shade.addColorStop(1, '#111b33dc')
     ctx.fillStyle = shade
     ctx.fillRect(view.x, top, view.w, view.y + view.h - top)
-  } else rect(ctx, view.x, view.y, view.w, view.h, '#101a2bd9')
+  } else rect(ctx, view.x, view.y, view.w, view.h, game.scene==='flightBook' ? '#101a2b55' : '#101a2bd9')
   const run = game.run
   if (game.error) {
     plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
     header(ctx, game.error, 284, game.checkpointHint)
   } else if (game.scene === 'equipment' || game.scene === 'reward' || game.scene === 'gearDecision' || game.scene === 'shopPreview') {
     equipmentPage(ctx, game, drawBird, portrait)
+  } else if (game.scene === 'flightBook' && game.flightBook) {
+    flightJournal(ctx,game.flightBook)
   } else if (game.scene === 'route') {
     plate(ctx, 25, 323, 310, 307, surface, stroke, 8)
     header(ctx, '选择下一间房', 358)
@@ -2110,12 +2147,6 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
       const progress = ending.challenge ? '单生命 · ' : ''
       const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
       text(ctx, `种子 ${ending.seed} · ${reached} · 回声 +${ending.feathers}`, 180, 395, 12, won ? gold : mint, 'center', false, 275)
-      const names = ending.trail.map(id => roomById(id)?.name ?? id)
-      const split = names.length > 4 ? Math.ceil(names.length / 2) : names.length
-      const route = [names.slice(0, split), names.slice(split)]
-      for (const [index, rooms] of route.entries()) if (rooms.length) {
-        text(ctx, rooms.join(' › '), 180, 422 + index * 17, 11, ink, 'center', false, 273)
-      }
       const kit = (['tap', 'charge', 'accessory'] as const).map(slot => equipment(slot, ending.loadout[slot])?.name)
       text(ctx, kit.filter(Boolean).join(' · '), 180, 468, 11, '#add5ce', 'center', false, 275)
     }
@@ -2151,7 +2182,8 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
     }
     const paused = game.scene === 'paused'
     if (paused && game.battle?.room.kind === 'combat' && game.world) pausedRoomMap(ctx, game, game.battle)
-    plate(ctx, 25, 234, 310, paused ? 339 : 314, surface, stroke, 8)
+    const hasFlight = paused && game.run && !game.isBossPractice && !game.isGearTrial && game.battle?.room.kind !== 'training'
+    plate(ctx, 25, 234, 310, hasFlight ? 387 : paused ? 339 : 314, surface, stroke, 8)
     if (game.isGearTrial) header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 276,
       paused ? game.battle?.room.name : undefined)
     else header(ctx, paused ? '暂停' : '练习完成', 276, paused ? game.battle?.room.name : '可以前往风门挑战。')
@@ -2455,7 +2487,9 @@ export class Renderer {
     const illustratedEnding = game.scene === 'ending' && game.ending?.result === 'win' && game.ending.campaign !== 'prototype'
     const battle = illustratedEnding ? undefined : game.battle
     const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
-    const key = illustratedEnding ? 'dawn' : room?.region === 'hollow' || room?.region === 'tidal' ? room.region :
+    const book = game.flightBook
+    const place = book?.pages[book.page].place
+    const key = place ? place === 'wind' ? 'valley' : place : illustratedEnding ? 'dawn' : room?.region === 'hollow' || room?.region === 'tidal' ? room.region :
       migrationRegion(room?.region) ?? (room ? 'valley' : 'title')
     if (battle) this.follow(battle, battle !== this.previousBattle)
     else this.scenery = undefined
@@ -2467,7 +2501,7 @@ export class Renderer {
     ctx.setTransform(this.ratio * cover, 0, 0, this.ratio * cover,
       this.ratio * (this.width - WIDTH * cover) / 2, this.ratio * (this.height - HEIGHT * cover) / 2)
     ctx.imageSmoothingEnabled = false
-    if (battle && !game.settings.reducedMotion) {
+    if (battle && !book && !game.settings.reducedMotion) {
       const { x, y, w, h } = battle.bounds
       const dx = (this.camera.x + view.w / (2 * COMBAT_ZOOM) - x) / w - .5
       const dy = (this.camera.y + view.h / (2 * COMBAT_ZOOM) - y) / h - .5
@@ -2485,7 +2519,7 @@ export class Renderer {
     const boss = game.scene === 'paused' && battle ? this.bossPortrait(battle.room.id) : undefined
     const trainingArt = game.scene === 'practice' ? game.practicePageRooms.map(arena => this.bossPortrait(arena.id)) : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
-    if (battle) combat(ctx, game, battle, this.camera, view, this.effects, now,
+    if (battle && !book) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)

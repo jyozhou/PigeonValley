@@ -49,10 +49,14 @@ export function musicForRoom(room: Room): Music {
 
 export function musicFor(game: Game): Music | undefined {
   if (!game.settings.music || game.battlePaused) return
-  if (game.scene === 'ending') return game.ending?.result === 'win' && game.ending.trail.includes('return-beacon') ? 'roost-reprise' : 'title'
+  if (game.scene === 'ending' || game.scene === 'flightBook' && game.flightBook?.from === 'ending') {
+    return game.ending?.result === 'win' && game.ending.trail.includes('return-beacon') ? 'roost-reprise' : 'title'
+  }
+  if (game.scene === 'flightBook') return 'title'
   const room = game.battle?.room ??
     ((game.scene === 'route' || game.scene === 'reward') && game.run ? roomById(game.run.room) : undefined)
-  if (room?.kind === 'boss' && secondThemes[room.id] && game.battle?.targets.some(t => t.phase > 1 && t.data.behavior === 'boss')) {
+  if (room?.kind === 'boss' && secondThemes[room.id] && (game.battle?.result === 'clear' ||
+      game.scene === 'route' || game.scene === 'reward' || game.battle?.targets.some(t => t.phase > 1 && t.data.behavior === 'boss'))) {
     return secondThemes[room.id]
   }
   return room ? musicForRoom(room) : 'title'

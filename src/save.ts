@@ -13,6 +13,18 @@ export type StoragePort = { get(key: string): string | undefined } & (
 
 export class CheckpointConflict extends Error {}
 
+export interface FlightRecord {
+  result: 'win' | 'loss'
+  seed: number
+  depth: number
+  campaign: Campaign
+  layout?: RoomLayout
+  trail: readonly string[]
+  loadout: Readonly<Loadout>
+  feathers: number
+  challenge: boolean
+}
+
 export interface Profile {
   muted: boolean
   music: boolean
@@ -27,6 +39,7 @@ export interface Profile {
   lifeBonus: number
   bosses: string[]
   tideEcho?: true
+  lastFlight?: FlightRecord
 }
 
 export const MAX_LIFE_BONUS = 2
@@ -140,6 +153,14 @@ function validRun(value: unknown): value is Run | null {
         JSON.stringify(drop.offer.affixes ?? []) === JSON.stringify(offers[index].affixes ?? []))))
 }
 
+function validFlight(value: unknown): value is FlightRecord {
+  if (!object(value) || (value.result !== 'win' && value.result !== 'loss') || !count(value.feathers) ||
+      value.feathers > PURSE_LIMIT || typeof value.challenge !== 'boolean' ||
+      !Array.isArray(value.trail) || !value.trail.length) return false
+  const position = { ...value,room:value.trail[value.trail.length-1],phase:'battle',hp:1,maxHp:MAX_HP,coins:0 }
+  return validRun(position) && (value.result === 'loss' || isFinal(position))
+}
+
 function migrateRun(raw: unknown, version: number): unknown {
   if (version === 1 && raw === undefined) return null
   if (version >= 4 || !object(raw)) return raw
@@ -174,6 +195,7 @@ function decode(raw: string | undefined): Envelope | undefined {
         profile.lifeBonus > MAX_LIFE_BONUS || !Array.isArray(profile.bosses) ||
         new Set(profile.bosses).size !== profile.bosses.length ||
         !profile.bosses.every(id => typeof id === 'string' && roomById(id)?.kind === 'boss')) return undefined
+    if (profile.lastFlight !== undefined && !validFlight(profile.lastFlight)) delete profile.lastFlight
     const run = migrateRun(value.run, value.version)
     if (!validRun(run)) return undefined
     if (value.version < 4 && run && roomById(run.room)?.kind === 'boss') profile.bosses = [run.room]
@@ -238,7 +260,7 @@ export class SaveJournal {
           // The primary write already takes precedence on reload.
         }
       }
-      this.current = next
+      this.current = validated
       this.slot = slot
     } finally {
       this.writing = false

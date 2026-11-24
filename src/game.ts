@@ -1,6 +1,7 @@
 import { Battle } from './battle.ts'
 import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
-import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN, type Campaign } from './campaign.ts'
+import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN } from './campaign.ts'
+import { flightPages, type FlightPage } from './flight-journal.ts'
 import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot, type Loadout, type Room } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
@@ -9,14 +10,14 @@ import { applyOffer, buildOffers, loadoutAttributes, previewOffer, slotLabels } 
 import { cardBenefit, formLabels, TIDE_LAYOUT, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
 import { bossChapters, habitats, migrationRegion } from './migration-chapters.ts'
-import { CheckpointConflict, equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
+import { CheckpointConflict, equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type FlightRecord, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
 import { deviceHints } from './habitat-devices.ts'
 import { fieldSpeciesFor } from './field-calls.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice'
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
 export interface CombatViewport { screen: Rect; safe: Rect }
 interface RoutePreview {
@@ -96,17 +97,8 @@ export class Game {
   private gainedResources?: { tick: number; coins: number; energy: number }
   private notification?: { text: string; until: number }
   debug = false
-  ending?: {
-    result: 'win' | 'loss'
-    seed: number
-    depth: number
-    campaign: Campaign
-    layout?: RunBase['layout']
-    trail: readonly string[]
-    loadout: Readonly<Pick<Loadout, GearSlot>>
-    feathers: number
-    challenge: boolean
-  }
+  ending?: FlightRecord
+  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings' }
   rewardSelection = 0
   lootScroll = 0
   equipmentSlot: GearSlot = 'tap'
@@ -173,7 +165,8 @@ export class Game {
   get checkpointHint() { return this.pending?.hint }
   get battlePaused() {
     return this.scene === 'paused' || this.scene === 'restart' || this.scene === 'equipment' && this.equipmentReturn === 'paused' ||
-      this.scene === 'settings' && this.settingsReturn === 'paused'
+      this.scene === 'settings' && this.settingsReturn === 'paused' || this.scene === 'flightBook' &&
+      (this.flightBook?.from === 'paused' || this.flightBook?.from === 'settings' && this.settingsReturn === 'paused')
   }
   get pressedButton() { return this.heldButton?.button.title }
   get confirmProgress() {
@@ -404,6 +397,7 @@ export class Game {
         const bottom = this.run && !this.practiceRoom && this.pausedScene !== 'training' ? [
           { ...settings, bounds: { ...settings.bounds, w: 173 } },
           { title: '开新局', bounds: { x: 219, y: 508, w: 103, h: 48 }, act: () => this.open('restart') },
+          { title: '本局航路', bounds: { x: 38, y: 567, w: 284, h: 39 }, act: () => this.showFlightBook('paused') },
         ] : [settings]
         return [button('继续', 334, () => this.open(this.pausedScene), undefined, true),
           button(this.pausedScene === 'training' ? '重开训练房' : this.pausedScene === 'field' ? '回到检查点' : '重进当前房间', 393,
@@ -456,7 +450,8 @@ export class Game {
         const { ending } = this
         if (!ending) return [button('返回标题', 548, () => this.open('title'))]
         const replay = ending.campaign === SHOWCASE_CAMPAIGN && ending.layout === ROOM_LAYOUT ? '重玩此种子' : '用此种子开局'
-        return [button('再次挑战', 492, () => this.start(ending.challenge), undefined, true),
+        return [{title:'翻开航路手记',bounds:{x:52,y:414,w:256,h:34},act:()=>this.showFlightBook('ending')},
+          button('再次挑战', 492, () => this.start(ending.challenge), undefined, true),
           halfButton(replay, 548, 0, () => this.start(ending.challenge, ending.seed)),
           halfButton('返回标题', 548, 1, () => this.open('title'))]
       }
@@ -469,7 +464,16 @@ export class Game {
           button('减弱动效 · ' + on(reducedMotion), 428, () => this.toggle('reducedMotion')),
           button(leftHanded ? '左手布局' : '右手布局', 482, () => this.toggle('leftHanded')),
           button(this.settingsReturn === 'paused' ? '返回暂停' : '返回标题', 536, () => this.open(this.settingsReturn)),
+          ...(this.journal.data.profile.lastFlight ? [{title:'上次航路',bounds:{x:38,y:590,w:284,h:34},act:()=>this.showFlightBook('settings')}] : []),
         ]
+      }
+      case 'flightBook': {
+        const book = this.flightBook
+        if (!book) return []
+        const controls = [button(book.from === 'paused' ? '返回暂停' : book.from === 'ending' ? '返回结算' : '返回战绩',565,()=>this.open(book.from))]
+        if (book.page > 0) controls.push(halfButton('上一章',505,0,()=>{book.page--}))
+        if (book.page+1 < book.pages.length) controls.push(halfButton('下一章',505,1,()=>{book.page++}))
+        return controls
       }
       case 'practice': {
         const { feathers, lifeBonus, wins } = this.journal.data.profile
@@ -800,6 +804,16 @@ export class Game {
     this.startRun(challenge, replaySeed)
   }
 
+  private showFlightBook(from: 'ending'|'paused'|'settings') {
+    const source = from === 'paused' ? this.run : from === 'ending' ? this.ending : this.journal.data.profile.lastFlight
+    if (!source) return
+    const trail = 'room' in source ? source.trail ?? [source.room] : source.trail
+    const pages = flightPages(source,trail)
+    if (!pages.length) return
+    this.flightBook = {pages,page:pages.length-1,seed:source.seed,depth:source.depth,state:'result' in source ? source.result : 'active',from}
+    this.open('flightBook')
+  }
+
   private restartRun() {
     if (this.saving || this.error || this.scene !== 'restart' || !this.run) return
     this.startRun(this.run.maxHp === 1)
@@ -944,10 +958,10 @@ export class Game {
         profile.wins++
         if (challenge) profile.challengeWins++
       } else profile.losses++
-      this.save({ profile, run: null }, () => {
-        const { tap, charge, accessory } = battle.loadout
-        this.ending = { result, seed: run.seed, depth: run.depth, campaign: run.campaign, layout: run.layout,
-          trail: run.trail ?? [run.room], loadout: { tap, charge, accessory }, feathers, challenge }
+      const record: FlightRecord = { result,seed:run.seed,depth:run.depth,campaign:run.campaign,layout:run.layout,
+        trail:run.trail ?? [run.room],loadout:battle.loadout,feathers,challenge }
+      this.save({ profile:{...profile,lastFlight:record}, run: null }, () => {
+        this.ending = record
         this.open('ending')
         if (result === 'win' && run.campaign !== 'prototype') this.playEffect('homecoming')
       })
@@ -1225,6 +1239,7 @@ export class Game {
   }
 
   private open(scene: Scene) {
+    if (scene !== 'flightBook') this.flightBook = undefined
     this.resetInput()
     this.equipmentAttributes = undefined
     if (scene !== this.scene) {
