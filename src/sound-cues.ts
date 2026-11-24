@@ -1,11 +1,16 @@
 import { recordingIds, type RecordingId } from './music-library.ts'
+import type { EncounterMotion } from './migration-chapters.ts'
 
 export const shotVoices = ['harp', 'zither', 'reed', 'horn', 'chime', 'drum'] as const
 export const shotVariants = [0, 1, 2, 3, 'reply'] as const
 export const chargeSteps = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-step-4', 'charge-step-5',
   'charge-step-6', 'charge-step-7', 'charge-step-8', 'charge-step-9'] as const
+export const maneuverWarnings = {
+  chord:'warn-sweep', forge:'warn-forge', tide:'warn-tide', dive:'warn-hive', quake:'warn-glass',
+  pendulum:'warn-clock', undertow:'warn-wind', shadow:'warn-twin',
+} as const satisfies Record<EncounterMotion,string>
 export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
-  'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', 'warn-sweep', 'warn-forge', 'warn-tide', 'warn-reply',
+  'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', ...Object.values(maneuverWarnings), 'warn-reply','cadence',
   'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming'] as const
 export const coreMusicCues = ['title', 'valley', 'hollow', 'tidal'] as const
 export const musicCues = [...coreMusicCues,...recordingIds]

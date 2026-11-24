@@ -5,7 +5,7 @@ import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote 
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
-import { chargeCue, shotCue, type EffectSound, type ShotVoice } from './sound-cues.ts'
+import { chargeCue, maneuverWarnings, shotCue, type EffectSound, type ShotVoice } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
@@ -984,7 +984,7 @@ export class Battle {
       const side = -(target.swingSide ?? 1)
       target.swingSide = side
       target.move = makeMove(kind, this.tick, target, this.bodyCenter, this.bounds, this.walls, boss, side, boss && target.phase>1)
-      this.sounds.push('warning')
+      this.sounds.push(boss ? maneuverWarnings[kind] : 'warning')
     }
     const move = target.move
     if (this.tick >= move.recover) {
@@ -1052,7 +1052,7 @@ export class Battle {
       target.move.recover=target.exposedUntil
     }
     this.show('gear',target,{color:'#fff1ae',level:2})
-    this.sounds.push('ricochet')
+    this.sounds.push('cadence')
   }
 
   private updateEnemyAttack(target: Target): boolean {
