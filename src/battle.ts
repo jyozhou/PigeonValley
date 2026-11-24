@@ -10,6 +10,7 @@ import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
+import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
 import { aimLob } from './arcing-notes.ts'
 import type {Danger,LastBlow} from './field-notes.ts'
@@ -96,6 +97,7 @@ interface Bullet extends Point {
   payload?: Payload
   orbit?: { angle: number; speed: number; life: number }
   posted?: true
+  lifted?: true
   passes?: number
   nestReady?: number
   needle?: { at: number; spec: StringNeedle }
@@ -428,7 +430,10 @@ export class Battle {
       this.spawnBullet(this.reachableBodyCenter, note.angle, note.shot, false, note.charged, note.color).payload = note.payload
     }
     this.playerPose = this.animation.sample(this)
-    if (!freeRoam) this.updateIceChime()
+    if (!freeRoam) {
+      this.updateIceChime()
+      this.updateBellows()
+    }
     this.updateBullets()
     if (this.strings.tap || this.strings.charge) this.updateStrings()
     while (this.effects.length && this.effects[0].expires <= this.tick) this.effects.shift()
@@ -1273,9 +1278,14 @@ export class Battle {
         if (!this.soundNest(bullet)) this.bullets[remaining++] = bullet
         continue
       }
-      if (bullet.gravity) bullet.vy += bullet.gravity * DT
-      turnNote(bullet, bullet.curve)
-      let next = { x: bullet.x + bullet.vx * DT, y: bullet.y + bullet.vy * DT }
+      let pace=1
+      if(bullet.hostile && this.device?.kind==='basin'){
+        const drag=tideDrag(this.device,bullet,this.tick)
+        if(drag<1 && this.clearPath(this.device,bullet))pace=drag
+      }
+      if (bullet.gravity) bullet.vy += bullet.gravity * DT * pace
+      turnNote(bullet, bullet.curve===undefined?undefined:bullet.curve*pace)
+      let next = { x: bullet.x + bullet.vx * DT*pace, y: bullet.y + bullet.vy * DT*pace }
       if (bullet.trace) {
         const waypoint = retraceStep(bullet.trace,bullet,DT)
         if (!waypoint) continue
@@ -1360,7 +1370,20 @@ export class Battle {
       }
       if (contact && contact.at === blockedAt && contact.at < wallAt) {
         const device = this.device!
-        if (device.kind === 'ice') {
+        if(isRoadStop(device)){
+          if(bullet.hostile){
+            const p=pointAt(bullet,next,contact.at),speed=Math.hypot(bullet.vx,bullet.vy)
+            bullet.x=p.x;bullet.y=p.y
+            bullet.vx=bullet.vx*.4+device.side*speed*.34
+            bullet.vy=-Math.sqrt(Math.max(0,speed**2-bullet.vx**2))
+            bullet.lifted=true
+            this.show('gear',p,{color:'#a9e2c6',level:1})
+            this.bullets[remaining++]=bullet
+          }else{
+            const active=soundRoadStop(device,bullet.charged,this.tick)
+            this.sounds.push(device.kind==='vane'?'shot-reed-1':device.kind==='basin'?'shot-chime-2':active?'shot-drum-2':'shot-drum-1')
+          }
+        }else if (device.kind === 'ice') {
           device.struck = this.tick
           device.touched.clear()
           device.struckPlayer = false
@@ -1441,6 +1464,17 @@ export class Battle {
         }
         wire.touched.add(target.id)
       }
+    }
+  }
+
+  private updateBellows(){
+    const d=this.device
+    if(d?.kind!=='bellows'||!roadActive(d,this.tick))return
+    const lane=roadLane(d)
+    for(const t of this.targets){
+      if(t.hp<=0||d.touched.has(t.id)||segmentRect(t.previous,t,pad(lane,t.data.radius*.72))===Infinity||!this.clearPath(d,t))continue
+      d.touched.add(t.id)
+      this.damageTarget(t,4,'#ffc787',false)
     }
   }
 

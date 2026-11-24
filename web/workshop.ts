@@ -2,6 +2,7 @@ import { accessories, chargeAttacks, gearById, rooms, tapAttacks, type GearSlot,
 import { drawGearGlyph } from '../src/gear-art.ts'
 import { guardianPortrait, guardianPortraits } from '../src/guardian-portraits.ts'
 import { deviceHints } from '../src/habitat-devices.ts'
+import {roadHints,roadInstrumentFor} from '../src/road-instruments.ts'
 import { fieldSpecies, flywayFlocks } from '../src/field-calls.ts'
 import { equipmentCard, slotLabels } from '../src/loot.ts'
 import { parseRunSeed } from '../src/math.ts'
@@ -161,8 +162,9 @@ function updateLink() {
   launch.removeAttribute('aria-disabled')
   const region = migrationRegion(room.region)
   const visitor = flywayFlocks[room.id]
+  const road=roadInstrumentFor(room.id)
   hint.textContent = room.id === trialRoom.id ? '两座风铃靶和一名哨兵，适合比较弹道。' :
-    recitalById(room.id) ? room.hint : [room.hint, visitor ? fieldSpecies[visitor].hint : region && deviceHints[region]].filter(Boolean).join(' ')
+    recitalById(room.id) ? room.hint : [room.hint, visitor ? fieldSpecies[visitor].hint : road ? roadHints[road] : region && deviceHints[region]].filter(Boolean).join(' ')
   const params = new URLSearchParams({ tap: loadout.tap, charge: loadout.charge, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }

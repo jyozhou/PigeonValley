@@ -6,6 +6,7 @@ import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationR
 import type { Element } from './gear-effects.ts'
 import type { StringNeedle } from './flight-strings.ts'
 import type { HabitatDeck } from './habitat-contours.ts'
+import type { RoadInstrument } from './road-instruments.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
 import { affixes, defense, resolveModifiers, validAffixes, type GearSlot, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
@@ -343,6 +344,7 @@ export interface Room {
   card?: RoomCard
   enemyEnergy?: number
   echoStudy?: true
+  roadInstrument?: RoadInstrument
   guardianMotion?: EncounterMotion
   bounds?: Rect
   contour?: Rect[]

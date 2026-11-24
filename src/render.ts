@@ -8,6 +8,7 @@ import { moveColors,moveHints } from './encounter-motion.ts'
 import { paintDevice } from './habitat-device-art.ts'
 import { paintFieldCall } from './field-call-art.ts'
 import { arrivalCues } from './habitat-devices.ts'
+import {isRoadStop,roadHints} from './road-instruments.ts'
 import { chapters, habitats, migrationRegion } from './migration-chapters.ts'
 import { paintHabitat, paintHabitatPlatforms, paintMigrationFoe } from './migration-art.ts'
 import homecomingArt from '../art/homecoming.jpg'
@@ -1731,10 +1732,11 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   if (boss) combatBossBar(ctx, boss, battle.room.name, center, safe.y, game.isBossPractice || game.isGearTrial,battle.tick)
   const regionArrival = battle.room.id === 'gate' || battle.room.id === 'kiln' || chapters.some(chapter => chapter.sites[0].id === battle.room.id)
   const local = migrationRegion(battle.room.region)
-  const arrivalCue = regionArrival && local && battle.device ? arrivalCues[local] : undefined
+  const stop=isRoadStop(battle.device)?battle.device:undefined
+  const arrivalCue = stop ? roadHints[stop.kind] : regionArrival && local && battle.device ? arrivalCues[local] : undefined
   const arrivalDuration = arrivalCue ? 207 : 105
   const card = battle.room.card
-  if ((regionArrival || card) && game.scene === 'battle' && battle.tick < arrivalDuration) {
+  if ((regionArrival || card || stop) && game.scene === 'battle' && battle.tick < arrivalDuration) {
     const y = safe.y + 68
     const tidal = battle.room.region === 'tidal'
     const title = local ? habitats[local].title : tidal ? '潮镜' : hollow ? '星窑' : '风谷'
@@ -1751,6 +1753,10 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   if (game.isGearTrial && !boss && battle.tick < 155) {
     plate(ctx, center - 61, safe.y + 51, 122, 29, '#1d2e43ef', '#9cc9c28a', 5)
     text(ctx, battle.room.name, center, safe.y + 66, 13, mint, 'center', true)
+    if(stop){
+      plate(ctx,center-116,safe.y+83,232,19,'#162632de','#92b6ac72',4)
+      text(ctx,roadHints[stop.kind],center,safe.y+93,11,ink,'center',false,222)
+    }
   }
   if (player.hp > 0) arrowStock(ctx, battle, safe.x + 6, confirm.y - 50)
   if (game.debug) {

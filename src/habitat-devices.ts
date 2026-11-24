@@ -1,4 +1,5 @@
 import type { Room } from './content.ts'
+import {isRoadStop,mountRoadStop,roadContact,type RoadStop} from './road-instruments.ts'
 import { clamp, distance, inside, pad, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
 
 interface ReedSpring extends Point { kind: 'reed'; halfWidth: number; lastBounce: number }
@@ -7,7 +8,7 @@ export interface IceChime extends Point {
 }
 interface BeatCurtain extends Rect { kind: 'curtain'; offset: number }
 interface PostLights { kind: 'post'; first: Point; second: Point; lastPass: number }
-export type HabitatDevice = ReedSpring | IceChime | BeatCurtain | PostLights
+export type HabitatDevice = ReedSpring | IceChime | BeatCurtain | PostLights | RoadStop
 
 export const deviceHints = {
   canopy: '金穗苇叶受力会弹起，双脚落在浅色叶面即可借力。',
@@ -26,6 +27,7 @@ export const arrivalCues = {
 // Choose a real platform top or underside. Attachments use exactly the generated terrain of this visit.
 export function habitatDevice(room: Room, walls: readonly Rect[]): HabitatDevice | undefined {
   const { bounds, region } = room
+  if(bounds && room.roadInstrument)return mountRoadStop(room.roadInstrument,[...room.platforms,...room.attachedPlatforms??[]],walls,bounds)
   if (!bounds || !region || !(region in deviceHints)) return
   const decks=room.decks?.map(deck=>deck.bounds) ?? room.platforms
   const shelves = decks.filter(shelf => shelf.w >= 38 && shelf.w > shelf.h * 1.5)
@@ -87,9 +89,10 @@ export const curtainPhase = (curtain: BeatCurtain, tick: number) => (tick + curt
 export const curtainClosed = (curtain: BeatCurtain, tick: number) => curtainPhase(curtain, tick) < 111
 export const postRadius = 12
 
-interface TravelingNote extends Point { radius: number; hostile: boolean; orbit?: unknown; posted?: boolean }
-export function deviceContact(device: HabitatDevice | undefined, note: TravelingNote, to: Point, tick: number) {
+interface TravelingNote extends Point { radius: number; hostile: boolean; orbit?: unknown; posted?: boolean; charged?:boolean; lifted?:true }
+export function deviceContact(device: HabitatDevice | undefined, note: TravelingNote, to: Point, tick: number):{at:number;exit?:Point}|undefined {
   if (!device || device.kind === 'reed') return
+  if(isRoadStop(device))return roadContact(device,note,to,tick)
   if (device.kind === 'curtain') {
     if (note.hostile && curtainClosed(device, tick)) {
       const at = segmentRect(note, to, pad(device, note.radius))
