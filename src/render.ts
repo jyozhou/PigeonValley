@@ -1484,9 +1484,7 @@ function battleFooter(ctx: Context, game: Game, battle: Battle) {
     rect(ctx, x, y + 1, w, 1, '#0b1525b9')
     const notice = game.fieldNotice
     if (notice) {
-      const statusWidth = Math.min(244, game.hud.safe.w - 20)
-      plate(ctx, center - statusWidth / 2, y - 76, statusWidth, 24, '#142333eb', '#96c1be82', 5)
-      text(ctx, notice, center, y - 64, 12, ink, 'center', false, statusWidth - 15)
+      text(ctx,notice,center,y+46,11,'#e2dfc4','center',false,game.hud.safe.w-24)
     }
     return
   }
