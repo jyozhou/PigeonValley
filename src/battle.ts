@@ -10,6 +10,7 @@ import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
+import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67 }
@@ -66,6 +67,8 @@ interface Target extends Point {
   swingSide?: number
   approachAt?: number
   exposedUntil?: number
+  callAt?: number
+  call?: FieldCall
 }
 
 interface Bullet extends Point {
@@ -249,6 +252,7 @@ export class Battle {
     this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, previous: { x: spawn.x, y: spawn.y }, data, hp: data.hp,
       flash: 0, phase: 1, phaseStartedAt: 0, attackIndex: 0,
       attackAt: (data.phases[0]?.attacks[0].cycle ?? 0) + index * 19,
+      callAt: fieldSpeciesFor(data.id) ? 53 + index * 31 : undefined,
       maneuverAt: data.maneuver || this.room.guardianMotion ? 87 + index * 43 : undefined })
   }
 
@@ -638,6 +642,7 @@ export class Battle {
     target.telegraph = undefined
     target.firePlan = undefined
     target.move = undefined
+    target.call = undefined
   }
 
   private criticalReady(ammo: number) {
@@ -818,7 +823,7 @@ export class Battle {
         this.show('phase', target, { level: target.phase, hostile: true })
         this.sounds.push('boss-phase')
       }
-      if (this.updateManeuver(target) || this.updateEnemyAttack(target)) continue
+      if (this.updateFieldCall(target) || this.updateManeuver(target) || this.updateEnemyAttack(target)) continue
       const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
       if (data.behavior === 'skimmer') {
         const center = this.reachableBodyCenter
@@ -857,6 +862,58 @@ export class Battle {
       target.replanAt = this.tick + 24
     }
     return target.waypoint ?? center
+  }
+
+  private updateFieldCall(target:Target): boolean {
+    if(target.callAt===undefined)return false
+    const tick=this.tick
+    let call=target.call
+    if(!call) {
+      if(tick<target.callAt || target.firePlan || distance(target,this.bodyCenter)>330)return false
+      const species=fieldSpeciesFor(target.data.id)!
+      call=beginCall(species.kind,tick,target,this.bodyCenter,this.bounds,this.walls,target.data.radius,this.device)
+      target.callAt=tick+48
+      if(!call)return false
+      target.call=call
+      this.show('windup',target,{hostile:true,color:species.color})
+      this.sounds.push('warning')
+    }
+    if(tick>=call.end) {
+      if(call.kind==='letter') {
+        target.x=call.destination.x;target.y=call.destination.y
+        target.origin={...call.destination}
+      }
+      this.finishFieldCall(target)
+      return false
+    }
+    if(tick<call.release)return true
+    const body=this.bodyCenter, foot=this.player.y+this.player.radius
+    let hit=false
+    if(call.kind==='pod') {
+      hit=call.decks.some(d=>body.x>=d.x && body.x<=d.x+d.w && foot>=d.y-23 && foot<=d.y+5 &&
+        Math.abs(body.x-call.anchor.x)<=7+(tick-call.release)*4)
+    } else if(call.kind==='shard') {
+      if(tick<=call.impact) hit=this.bodyHit({...callPosition(call,tick-1),radius:7},callPosition(call,tick),this.playerPose)<Infinity
+      if(!hit)hit=shardTips(call,tick).some(tip=>this.bodyHit({...tip,radius:6},tip,this.playerPose)<Infinity)
+    } else if(call.kind==='letter') {
+      Object.assign(target,callPosition(call,tick))
+      hit=this.bodyHit({...target.previous,radius:target.data.radius*.83},target,this.playerPose)<Infinity
+    } else if(call.kind==='spring') {
+      const reach=10+(tick-call.release)*4
+      hit=Math.abs(distance(target,body)-reach)<10 && this.clearPath(target,body)
+    }
+    if(hit && !this.player.invulnerable && this.player.hp>0) {
+      const heading=angleTo(target,body)
+      this.receiveHit({vx:Math.cos(heading),vy:Math.sin(heading),damage:1,color:fieldSpeciesFor(target.data.id)!.color})
+      this.playerPose=this.animation.sample(this)
+    }
+    return true
+  }
+
+  private finishFieldCall(target:Target) {
+    target.call=undefined
+    target.callAt=this.tick+162
+    target.attackAt=this.tick+target.data.phases[0].attacks[target.attackIndex].cycle
   }
 
   private updateManeuver(target: Target): boolean {
@@ -1171,7 +1228,7 @@ export class Battle {
       const wallAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
       const contact = deviceContact(this.device, bullet, next, this.tick)
       let blockedAt = Math.min(wallAt, contact?.at ?? Infinity)
-      let weight:Target|undefined, weightAt=Infinity
+      let breakable:{target:Target;at:number;weight:boolean}|undefined
       if (bullet.hostile) {
         const hit = this.bodyHit(bullet, next, pose)
         if (hit < blockedAt) {
@@ -1183,13 +1240,18 @@ export class Battle {
         }
       } else {
         const hits: { target: Target; at: number }[] = []
-        if (bullet.charged) for (const target of this.targets) {
+        for (const target of this.targets) {
+          if(target.hp<=0)continue
           const move=target.move
-          if (target.hp>0 && move?.kind==='pendulum' && move.mount && this.tick<move.end && this.tick>=(target.exposedUntil??0)) {
+          if (bullet.charged && move?.kind==='pendulum' && move.mount && this.tick<move.end && this.tick>=(target.exposedUntil??0)) {
             const progress=clamp((this.tick-move.release)/(move.end-move.release),0,1)
             const bob=pendulumPoint(move,progress,this.walls)
             const at=segmentCircle(bullet,next,bob,17+bullet.radius)
-            if(at<blockedAt){weight=target;weightAt=at;blockedAt=at}
+            if(at<blockedAt){breakable={target,at,weight:true};blockedAt=at}
+          } else if(target.call) {
+            const point=breakableCall(target.call,this.tick)
+            const at=point ? movingHit(bullet,next,point,callPosition(target.call,this.tick-1),8+bullet.radius) : Infinity
+            if(at<blockedAt){breakable={target,at,weight:false};blockedAt=at}
           }
         }
         for (const target of this.targets) {
@@ -1219,9 +1281,11 @@ export class Battle {
           continue
         }
       }
-      if(weight && weightAt===blockedAt){
-        this.expose(weight,69)
-        this.show('ricochet',pointAt(bullet,next,weightAt),{color:'#ffe1a5',form:'chime'})
+      if(breakable && breakable.at===blockedAt) {
+        const {target,at,weight}=breakable
+        if(!weight)this.finishFieldCall(target)
+        this.expose(target,weight ? 69 : 29)
+        this.show('ricochet',pointAt(bullet,next,at),{color:weight?'#ffe1a5':fieldSpeciesFor(target.data.id)!.color,form:'chime'})
         continue
       }
       if (contact && contact.at === blockedAt && contact.at < wallAt) {
@@ -1377,6 +1441,22 @@ export class Battle {
   }
 
   private hitWithNote(target: Target, bullet: Bullet) {
+    if(target.call?.kind==='spring' && this.tick<target.call.release) {
+      if(bullet.charged) {
+        this.finishFieldCall(target)
+        this.expose(target,38)
+        this.burst(target,76,3,'#ffd392',target)
+      } else if(!target.call.absorbed) {
+        target.call.absorbed=true
+        this.show('ricochet',target,{color:'#ffe4ab',form:'chime'})
+        this.sounds.push('ricochet')
+        return
+      }
+    } else if(bullet.posted && target.call?.kind==='letter') {
+      target.origin={x:target.x,y:target.y}
+      this.finishFieldCall(target)
+      this.expose(target,42)
+    }
     const modifiers = bullet.payload?.elements ?? []
     let damage = bullet.damage
     if(this.tick<(target.exposedUntil??0))damage*=1.4

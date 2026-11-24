@@ -1,9 +1,11 @@
 import alingPortrait from '../art/aling-display.png'
 import alingCombat from '../art/aling-combat.png'
 import { guardianPortrait, guardianPortraits } from './guardian-portraits.ts'
+import { flightSheets, hasFlight, paintFlight, type FlightId } from './foe-sprites.ts'
 import { paintManeuver } from './encounter-art.ts'
 import { moveColors,moveHints } from './encounter-motion.ts'
 import { paintDevice } from './habitat-device-art.ts'
+import { paintFieldCall } from './field-call-art.ts'
 import { arrivalCues } from './habitat-devices.ts'
 import { chapters, habitats, migrationRegion } from './migration-chapters.ts'
 import { paintHabitat, paintHabitatPlatforms, paintMigrationFoe } from './migration-art.ts'
@@ -51,7 +53,7 @@ type Backdrop = keyof typeof environment | MigrationRegion
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void, failed: () => void) => void
 const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait, combat: alingCombat,
-  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, ...guardianPortraits }
+  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, ...guardianPortraits, ...flightSheets }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 
@@ -992,7 +994,7 @@ function tideOwl(ctx: Context, { core, phase, charge, motion, flash, recovering 
   diamond(ctx, 0, -13, 1.5, 2.2, glow)
 }
 
-function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
+function enemy(ctx: Context, target: Target, tick: number, reduced: boolean, playerX:number, getFlight:(id:FlightId)=>Artwork|undefined) {
   const { data } = target
   const x = Math.round(target.x)
   const y = Math.round(target.y)
@@ -1014,7 +1016,10 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean) {
   const exposed = tick < (target.exposedUntil ?? 0)
   if (exposed) { ctx.rotate(.13); ctx.translate(0,2) }
   const lead = move ? clamp((tick-move.start) / (move.release-move.start), 0, 1) : 0
-  const custom = paintMigrationFoe(ctx,data.id,{ motion: reduced ? 0 : Math.round(Math.sin(tick/9)*2),
+  const flight = hasFlight(data.id) ? data.id : undefined
+  const sheet = flight && getFlight(flight)
+  if (flight && sheet) paintFlight(ctx,sheet.image,flight,target,tick,playerX,reduced)
+  const custom = !!sheet || paintMigrationFoe(ctx,data.id,{ motion: reduced ? 0 : Math.round(Math.sin(tick/9)*2),
     warning: move && tick < move.release ? lead : 0, recovery: !!move && tick >= move.end, flash: target.flash > tick })
   if (!custom && boss) {
     const warning = target.telegraph
@@ -1482,7 +1487,7 @@ function chargeDial(ctx: Context, battle: Battle, center: Point) {
 }
 
 function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: Rect,
-    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: BirdPainter) {
+    effects: Effect[], now: number, hollow: boolean, art: RoomArtwork, playerPainter: BirdPainter, getFlight:(id:FlightId)=>Artwork|undefined) {
   const { player, bodyCenter } = battle
   const reduced = game.settings.reducedMotion
   const bounds = battle.bounds
@@ -1524,8 +1529,9 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     // A foe outside the camera can still warn of a shot that crosses the visible room.
     telegraph(ctx, battle, target)
     if (target.move) paintManeuver(ctx, target.move, battle.tick, battle.walls, battle.bounds)
+    if (target.call) paintFieldCall(ctx,target.call,battle.tick)
     if (!inside(target, nearView)) continue
-    enemy(ctx, target, battle.tick, reduced)
+    enemy(ctx, target, battle.tick, reduced, player.x, getFlight)
     if (target.elements) {
       let index = 0
       for (const element of elements) {
@@ -2383,6 +2389,7 @@ export class Renderer {
   private readonly requests = new Map<ArtKey, { retryAt: number; attempts: number }>()
   private scenery?: { room: Battle['room']; art: RoomArtwork }
   private readonly playerPainter: BirdPainter
+  private readonly flight = (id:FlightId) => this.image(id)
 
   constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
       private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {
@@ -2454,7 +2461,7 @@ export class Renderer {
     const trainingArt = game.scene === 'practice' ? game.practicePageRooms.map(arena => this.bossPortrait(arena.id)) : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
     if (battle) combat(ctx, game, battle, this.camera, view, this.effects, now,
-      enclosed, this.roomArtwork(battle, enclosed), this.playerPainter)
+      enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
       overlay(ctx, game, view, illustratedEnding, this.playerPainter, portrait, boss)

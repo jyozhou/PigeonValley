@@ -46,6 +46,10 @@ function guardian(id: string, hp: number, maneuver: EncounterMotion, first: type
     phases: [{ atHp: hp, attacks: [first] }, { atHp: Math.ceil(hp * .48), attacks: [second, first] }] }
 }
 export const migrationEnemies: EnemyDefinition[] = [
+  foe('basket-sower','patrol',8,13,63,7.1,[droplet]),
+  foe('shear-gull','weave',8,12,81,6.2,[droplet]),
+  foe('brass-luthier','turret',9,14,0,undefined,[chattering]),
+  foe('lantern-swift','patrol',8,12,98,5.2,[crescent]),
   foe('wax-bee', 'skimmer', 6, 12, 66, undefined, [seedSpray], 'dive'),
   foe('seed-wren', 'turret', 7, 13, 0, undefined, [seedSpray, crescent]),
   foe('gall-moth', 'weave', 7, 14, 89, 5.7, [halo]),

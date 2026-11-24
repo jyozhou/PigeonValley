@@ -14,6 +14,7 @@ import type { EffectSound } from './sound-cues.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
 import { deviceHints } from './habitat-devices.ts'
+import { fieldSpeciesFor } from './field-calls.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void }
@@ -196,7 +197,10 @@ export class Game {
   get storyLines() {
     if (this.world?.room.id === TIDE_COURT_ID) return this.journal.data.profile.tideEcho ? tideCourtCoda : tideCourtHint
     const region = migrationRegion(this.world?.room.region)
-    if (region && this.world) return [habitats[region].title, habitats[region].song, deviceHints[region], this.world.room.hint]
+    if (region && this.world) {
+      const guest = this.world.room.spawns.map(s=>fieldSpeciesFor(s.enemy)).find(Boolean)
+      return [habitats[region].title, habitats[region].song, deviceHints[region], guest?.hint ?? this.world.room.hint]
+    }
     const story = this.world && expeditionStories[this.world.room.id]
     if (story) return story
     return this.world?.room.id === 'kiln' ? ['断掉的钟声来自星窑。', '守炉人把旧谱刻在炉壁，等一个归巢的人接续。'] :

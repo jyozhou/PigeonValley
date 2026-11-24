@@ -110,7 +110,7 @@ export function makeMove(kind: EncounterMotion, tick: number, from: Point, playe
 
 // Trace the exposed top in each interval between real edges. Gradual floor steps carry a
 // vibration. A gap, column, or jump in elevation splits the sounding surface.
-function surfaceRun(start: Rect, center: number, reach: number, walls: readonly Rect[], bounds: Rect, delay: number) {
+export function surfaceRun(start: Rect, center: number, reach: number, walls: readonly Rect[], bounds: Rect, delay: number) {
   const left=Math.max(bounds.x,center-reach),right=Math.min(bounds.x+bounds.w,center+reach)
   const nearby=walls.filter(r=>r.x+r.w>=left && r.x<=right)
   const edges=[...new Set([left,center,right,...nearby.flatMap(r=>[r.x,r.x+r.w]).filter(x=>x>left && x<right)])].sort((a,b)=>a-b)

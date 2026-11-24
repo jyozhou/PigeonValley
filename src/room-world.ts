@@ -1,7 +1,8 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, EXPEDITION_LAYOUT, FLYWAY_LAYOUT, MIGRATION_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MIGRATION_LAYOUT, SONGBOOK_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { flywayFlocks } from './field-calls.ts'
 import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
 import { flywayById, guardianArena } from './flyway-sites.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
@@ -10,8 +11,8 @@ import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = FLYWAY_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = FLOCK_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -375,7 +376,7 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
   return { ...room, platforms, spawns }
 }
 
-function populateCardRoom(room: Room, seed: number, depth: number): Room {
+function populateCardRoom(room: Room, seed: number, depth: number, layout: number): Room {
   const { bounds, card } = room
   if (!card || !bounds || card.id === 'first-bell') return room
   const roll = randomSource(seed ^ Math.imul(depth + 2, 0x1b873593) ^ bounds.h ^ Math.imul(bounds.w, 71))
@@ -396,7 +397,8 @@ function populateCardRoom(room: Room, seed: number, depth: number): Room {
     room.region === 'hollow' ? ['needle', 'lantern', 'drummer'] : ['sentry', 'sentry', 'wind-knot']
   for (let i = 0; i < count; i++) {
     const intent = room.spawns[i]
-    const enemy = intent?.enemy ?? reserve[Math.floor(roll() * reserve.length)]
+    const guest = layout >= FLOCK_LAYOUT && i === 1 ? flywayFlocks[room.id] : undefined
+    const enemy = guest ?? intent?.enemy ?? reserve[Math.floor(roll() * reserve.length)]
     const radius = enemyById(enemy)!.radius
     const fits = (point: Point) => inside(point, pad(bounds, -radius - 10)) &&
       distance(point, room.start) > radius + 96 && terrain.every(rect => !inside(point, pad(rect, radius + 5))) &&
@@ -427,7 +429,7 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
     room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form)
   const shaped = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }
-  const populated = card ? populateCardRoom(shaped, seed, depth) : shaped
+  const populated = card ? populateCardRoom(shaped, seed, depth, layout) : shaped
   if (layout >= MIGRATION_LAYOUT && populated.kind === 'boss') {
     const original = { bell: 'chord', heart: 'forge', 'tide-court': 'tide' } as const
     const guardianMotion = original[populated.id as keyof typeof original]
