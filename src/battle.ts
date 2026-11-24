@@ -12,6 +12,7 @@ import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pe
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
 import { aimLob } from './arcing-notes.ts'
+import type {Danger,LastBlow} from './field-notes.ts'
 import { rememberFlight, retraceStep, touchesString, traceHeading, type FlightTrace, type PinnedString, type StringNeedle } from './flight-strings.ts'
 
 const DT = TICK_MS / 1000
@@ -86,6 +87,7 @@ interface Bullet extends Point {
   hitIds: number[]
   expires: number
   style?: AttackKind
+  owner?:string
   curve?: number
   ricochet?: true
   splash?: Shot['splash']
@@ -213,6 +215,7 @@ export class Battle {
   private shieldSpent = 0
   tutorial: 'move' | 'tap' | 'charge' | 'stomp' | 'done' = 'move'
   result: 'clear' | 'dead' | undefined
+  lastBlow?:LastBlow
   private turnWindow = 0
   private readyAt = 0
   private tapLead?: { voice: ShotVoice; tick: number }
@@ -952,7 +955,7 @@ export class Battle {
     }
     if(hit && !this.player.invulnerable && this.player.hp>0) {
       const heading=angleTo(target,body)
-      this.receiveHit({vx:Math.cos(heading),vy:Math.sin(heading),damage:1,color:fieldSpeciesFor(target.data.id)!.color})
+      this.receiveHit({vx:Math.cos(heading),vy:Math.sin(heading),damage:1,color:fieldSpeciesFor(target.data.id)!.color},call.kind,target.data.id)
       this.playerPose=this.animation.sample(this)
     }
     return true
@@ -1040,7 +1043,7 @@ export class Battle {
         foot >= deck.y - (kind === 'forge' ? 34 : 22) && foot <= deck.y + 8 && deckSounds(move,deck,player.x,this.tick))
     }
     if (hit && !this.player.invulnerable && this.player.hp > 0) {
-      this.receiveHit({ vx: Math.cos(move.heading), vy: Math.sin(move.heading), color: moveColors[kind], damage: 1 })
+      this.receiveHit({ vx: Math.cos(move.heading), vy: Math.sin(move.heading), color: moveColors[kind], damage: 1 },kind,target.data.id)
       this.playerPose = this.animation.sample(this)
     }
     return true
@@ -1098,7 +1101,7 @@ export class Battle {
       if (plan.next === 1 || shot.gap > 0 || extendedWarning) {
         this.show('fire', origin, { direction: heading, hostile: true, color })
       }
-      this.spawnBullet(origin, heading, shot, true, false, color, kind)
+      this.spawnBullet(origin, heading, shot, true, false, color, kind).owner=target.data.id
     }
     if (plan.next < plan.notes.length) {
       if (!extendedWarning) target.telegraph = undefined
@@ -1293,7 +1296,7 @@ export class Battle {
         const hit = this.bodyHit(bullet, next, pose)
         if (hit < blockedAt) {
           if (!player.invulnerable && player.hp > 0) {
-            this.receiveHit(bullet)
+            this.receiveHit(bullet,bullet.style,bullet.owner)
             this.playerPose = this.animation.sample(this)
           }
           continue
@@ -1466,7 +1469,7 @@ export class Battle {
     if (!ice.struckPlayer && !this.player.invulnerable && this.player.hp > 0 &&
         this.bodyHit({ ...from, radius: 8 }, to, this.playerPose) !== Infinity) {
       ice.struckPlayer = true
-      this.receiveHit({ vx: 0, vy: 1, damage: 1, color })
+      this.receiveHit({ vx: 0, vy: 1, damage: 1, color },'falling-ice')
     }
   }
 
@@ -1488,7 +1491,7 @@ export class Battle {
     return this.clearPath(pointAt(previous, player, hit), pointAt(bullet, next, hit)) ? hit : Infinity
   }
 
-  private receiveHit(bullet: Pick<Bullet, 'vx' | 'vy' | 'color' | 'damage'>) {
+  private receiveHit(bullet: Pick<Bullet, 'vx' | 'vy' | 'color' | 'damage'>,kind?:Danger,foe?:string) {
     const { player } = this
     if (this.parryActive || this.shieldActive) {
       const parry = this.parryActive
@@ -1511,6 +1514,7 @@ export class Battle {
       return
     }
     player.hp = Math.max(0, player.hp - bullet.damage)
+    if(player.hp===0 && kind)this.lastBlow={kind,...(foe?{foe}:{}),tick:this.tick}
     player.invulnerable = this.stats.invulnerableTicks
     this.sounds.push('hurt')
     const center = this.bodyCenter

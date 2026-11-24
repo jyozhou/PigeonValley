@@ -104,7 +104,7 @@ export class Game {
   private notification?: { text: string; until: number }
   debug = false
   ending?: FlightRecord
-  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings' }
+  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow'] }
   rewardSelection = 0
   lootScroll = 0
   equipmentSlot: GearSlot = 'tap'
@@ -877,7 +877,8 @@ export class Game {
     const trail = 'room' in source ? source.trail ?? [source.room] : source.trail
     const pages = flightPages(source,trail)
     if (!pages.length) return
-    this.flightBook = {pages,page:pages.length-1,seed:source.seed,depth:source.depth,state:'result' in source ? source.result : 'active',from}
+    this.flightBook = {pages,page:pages.length-1,seed:source.seed,depth:source.depth,state:'result' in source ? source.result : 'active',from,
+      ...('lastBlow' in source && source.lastBlow ? {lastBlow:source.lastBlow}:{})}
     this.open('flightBook')
   }
 
@@ -1026,7 +1027,8 @@ export class Game {
         if (challenge) profile.challengeWins++
       } else profile.losses++
       const record: FlightRecord = { result,seed:run.seed,depth:run.depth,campaign:run.campaign,layout:run.layout,
-        trail:run.trail ?? [run.room],loadout:battle.loadout,feathers,challenge }
+        trail:run.trail ?? [run.room],loadout:battle.loadout,feathers,challenge,
+        ...(result==='loss' && battle.lastBlow?{lastBlow:battle.lastBlow}:{}) }
       this.save({ profile:{...profile,lastFlight:record}, run: null }, () => {
         this.ending = record
         this.open('ending')

@@ -20,6 +20,9 @@ import belfryArt from '../art/gallery/belfry.jpg'
 import auroraArt from '../art/gallery/aurora.jpg'
 import shoreMaterials from '../art/gallery/shore-materials.jpg'
 import sparrowMerchant from '../art/gallery/sparrow-merchant.png'
+import northernPost from '../art/gallery/northern-post.jpg'
+import {readBlow} from './field-notes.ts'
+import {homecoming} from './flight-journal.ts'
 import { paintSparrow,stalls } from './sparrow-merchant.ts'
 import { paintHabitatShell, habitatStone } from './habitat-material.ts'
 import type { MigrationRegion } from './migration-chapters.ts'
@@ -57,7 +60,7 @@ type Backdrop = keyof typeof environment | MigrationRegion
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void, failed: () => void) => void
 const artPaths = { valley: windValleyArt, hollow: starKilnArt, tidal: tideCourtArt, dawn: homecomingArt, aling: alingPortrait, combat: alingCombat,
-  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, coast:shoreMaterials, merchant:sparrowMerchant, ...guardianPortraits, ...flightSheets }
+  canopy: canopyArt, rime: rimeArt, belfry: belfryArt, aurora: auroraArt, north:northernPost, coast:shoreMaterials, merchant:sparrowMerchant, ...guardianPortraits, ...flightSheets }
 type ArtKey = keyof typeof artPaths
 type Effect = BattleVisual & { began: number; duration: number }
 
@@ -153,6 +156,7 @@ const environment = {
   hollow: ['#181321', '#302238', '#5a333e', '#271c2a', '#503b5d', '#432e50', '#2b263e', '#d29b87'],
   tidal: ['#0c182b', '#273e53', '#3c6270', '#1c3148', '#40586a', '#2b495a', '#142436', '#b4ddd3'],
   dawn: ['#465678', '#d3a290', '#bf9291', '#40516a', '#6e7b8d', '#3f5a71', '#22384e', '#ffedb4'],
+  north: ['#586a9b','#c7aed0','#eabb94','#474862','#687a9a','#535e7d','#374a63','#ffe5aa'],
 }
 
 function valleyLandmarks(ctx: Context) {
@@ -2139,9 +2143,14 @@ function flightJournal(ctx: Context, book: NonNullable<Game['flightBook']>) {
     text(ctx,'第 '+(entry.depth+1)+' 间',312,y,12,color,'right')
     if (stage) text(ctx,stage,312,y+20,11,book.state==='loss' ? '#e8b3a6' : color,'right')
   })
+  if(book.lastBlow && book.page===book.pages.length-1){
+    const {name}=readBlow(book.lastBlow)
+    text(ctx,'最后一击　'+name,44,468,12,'#f2beaa','left',false,272)
+  }
 }
 
-function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolean, drawBird: BirdPainter, portrait?: Artwork, boss?: Artwork, merchant?:Artwork) {
+function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof homecoming>|undefined, drawBird: BirdPainter, portrait?: Artwork, boss?: Artwork, merchant?:Artwork) {
+  const illustratedEnding=!!coda?.art
   if (illustratedEnding) {
     const top = view.y + view.h * .37
     const shade = ctx.createLinearGradient(0, top, 0, view.y + view.h)
@@ -2205,12 +2214,11 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
   } else if (game.scene === 'ending') {
     const { ending } = game
     const won = ending?.result === 'win'
-    const tideCoda = game.journal.data.profile.tideEcho && ending?.trail.includes(TIDE_COURT_ID)
+    const blow=ending?.lastBlow && readBlow(ending.lastBlow)
     if (ending?.result === 'loss') defeatArt(ctx, drawBird, ending.loadout.tap)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
-    header(ctx, illustratedEnding ? '归音' : won ? '风门之外' : '挑战结束', 336,
-      illustratedEnding ? tideCoda ? '回声绕过水门，候鸟循第二声归巢。' : '阿翎敲响风钟，候鸟循声翻过山脊。' :
-        won ? '通往谷底的风门敞开了。' : '风声暂歇，羽弦仍有余音。')
+    header(ctx,coda?.title ?? '挑战结束',336,coda?.line ?? (blow?'最后一击　'+blow.name:'风声暂歇，羽弦仍有余音。'))
+    if(blow)text(ctx,blow.tip,180,380,11,'#dbceba','center',false,282)
     if (ending) {
       const progress = ending.challenge ? '单生命 · ' : ''
       const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
@@ -2569,12 +2577,13 @@ export class Renderer {
     const now = Date.now()
     const scale = this.ratio * this.scale
     const view = this.viewport.screen
-    const illustratedEnding = game.scene === 'ending' && game.ending?.result === 'win' && game.ending.campaign !== 'prototype'
+    const coda=game.scene==='ending' && game.ending?.result==='win' ? homecoming(game.ending,!!game.journal.data.profile.tideEcho):undefined
+    const illustratedEnding=!!coda?.art
     const battle = illustratedEnding ? undefined : game.battle
     const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
     const book = game.flightBook
     const place = book?.pages[book.page].place
-    const key = place ? place === 'wind' ? 'valley' : place : illustratedEnding ? 'dawn' : room?.region === 'hollow' || room?.region === 'tidal' ? room.region :
+    const key = place ? place === 'wind' ? 'valley' : place : coda?.art ? coda.art : room?.region === 'hollow' || room?.region === 'tidal' ? room.region :
       migrationRegion(room?.region) ?? (room ? 'valley' : 'title')
     if (battle) this.follow(battle, battle !== this.previousBattle)
     else this.scenery = undefined
@@ -2608,7 +2617,7 @@ export class Renderer {
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
     if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
-      overlay(ctx, game, view, illustratedEnding, this.playerPainter, portrait, boss, game.scene==='shop' ? this.image('merchant') : undefined)
+      overlay(ctx, game, view, coda, this.playerPainter, portrait, boss, game.scene==='shop' ? this.image('merchant') : undefined)
     controls(ctx, game, trainingArt)
     if (game.saving) {
       const { safe, center } = game.hud

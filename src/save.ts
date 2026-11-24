@@ -4,6 +4,7 @@ import { gearById, instrumentById, loadoutFromInstrument, roomById, type GearSlo
 import { validAffixes } from './gear-effects.ts'
 import { inside, type Rect } from './math.ts'
 import { MARKET_LAYOUT } from './room-cards.ts'
+import {validBlow,type LastBlow} from './field-notes.ts'
 import { isRoomLayout, seededRoom, type Expedition, type FieldState, type RoomLayout } from './room-world.ts'
 
 type CheckpointUpdate = readonly [key: string, value: string]
@@ -24,6 +25,7 @@ export interface FlightRecord {
   loadout: Readonly<Loadout>
   feathers: number
   challenge: boolean
+  lastBlow?:LastBlow
 }
 
 export interface Profile {
@@ -198,6 +200,7 @@ function decode(raw: string | undefined): Envelope | undefined {
         new Set(profile.bosses).size !== profile.bosses.length ||
         !profile.bosses.every(id => typeof id === 'string' && roomById(id)?.kind === 'boss')) return undefined
     if (profile.lastFlight !== undefined && !validFlight(profile.lastFlight)) delete profile.lastFlight
+    if(profile.lastFlight?.lastBlow!==undefined && (profile.lastFlight.result!=='loss' || !validBlow(profile.lastFlight.lastBlow)))delete profile.lastFlight.lastBlow
     const run = migrateRun(value.run, value.version)
     if (!validRun(run)) return undefined
     if (value.version < 4 && run && roomById(run.room)?.kind === 'boss') profile.bosses = [run.room]
