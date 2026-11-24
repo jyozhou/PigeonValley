@@ -30,6 +30,12 @@ def chamber(cue, bpm, meters, groove, voices, form, verse):
 # Bass is in semitones above its root. Negative accompaniment degrees indicate
 # a voiced chord; positive degrees pick a single note. Timings are eighths.
 RHYTHMS = {
+    'open-air': ([(0,0,2.6)],[(0,0,1.1),(2.5,2,1.2),(4,1,1.2)],[]),
+    'banked-coal': ([(0,0,5.2)],[(1.5,1,2.5),(5,-1,1.6)],[(6,'brush')]),
+    'woven-round': ([(0,0,1.4),(3,7,1.1),(6,12,1.2)],[(1,2,.7),(2,1,.75),(4,0,1),(7,2,1.3)],[(0,'seedpod'),(4,'paper')]),
+    'still-ice': ([(0,0,5.5)],[(2,2,2.3),(5.5,1,1.1)],[]),
+    'small-tower': ([(0,0,2.1),(3,7,1.1)],[(1,-1,1.1),(3.5,2,.7),(5.5,1,.85)],[(0,'keytap'),(4,'rim')]),
+    'radio-silence': ([(0,0,5.8)],[(0,0,2.6),(3.5,2,2.2),(6,1,1.8)],[(5,'paper')]),
     'clawhammer': ([(0,0,1.8),(4,7,1.1),(6,12,.7)],[(.5,0,.7),(2,-1,.6),(3,2,.42),(5.5,1,.7),(7,-1,.5)],[(0,'heel'),(4,'paper')]),
     'foundry-shuffle': ([(0,0,1.55),(2,7,.95),(4,9,1.2),(6,10,1.1)],[(1.34,-1,.61),(3.34,1,.77),(5.34,-1,.62),(7.34,2,.49)],[(0,'hide'),(2.6,'brush'),(4,'heel'),(6.6,'brush')]),
     'shell-mirror': ([(0,0,3.8)],[(.5,0,2.1),(3,2,2.6),(5,1,1.5)],[(3,'water')]),
@@ -68,7 +74,8 @@ def orchestra(score):
     lead, reply, comp, bass = score.voices
     foot, hands, taps = RHYTHMS[score.groove]
     sections = {'a':0,'b':4,'c':8}
-    held = score.groove in ('tea','cradle','estuary','underice','airmail','sled-song','shell-mirror','post-wave')
+    held = score.groove in ('tea','cradle','estuary','underice','airmail','sled-song','shell-mirror','post-wave',
+                            'open-air','banked-coal','still-ice','radio-silence')
     for section_no,letter in enumerate(score.form):
         quiet = letter.islower()
         for within in range(4):

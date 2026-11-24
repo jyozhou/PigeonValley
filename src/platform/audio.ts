@@ -60,6 +60,8 @@ export function musicFor(game: Game): Music | undefined {
   const room = game.battle?.room ??
     ((game.scene === 'route' || game.scene === 'reward') && game.run ? roomById(game.run.room) : undefined)
   if(room && (game.scene==='shop' || game.scene==='shopPreview'))return marketThemes[room.region??'wind']
+  const score=game.world?.score
+  if(score && game.run?.phase==='field' && ['field','story','equipment','reward','route'].includes(game.scene))return score.study.song
   if (room?.kind === 'boss' && secondThemes[room.id] && (game.battle?.result === 'clear' ||
       game.scene === 'route' || game.scene === 'reward' || game.battle?.targets.some(t => t.phase > 1 && t.data.behavior === 'boss'))) {
     return secondThemes[room.id]

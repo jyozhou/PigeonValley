@@ -13,6 +13,8 @@ export const musicScenes = {
   'wind-market':'风谷 · 山风小摊','kiln-market':'星窑 · 炉边贸易所','tide-market':'潮镜 · 退潮货亭',
   'canopy-market':'苇海 · 苇巢花市','rime-market':'霜玻 · 冰上渡市',
   'belfry-market':'钟城 · 报时柜台','aurora-market':'极昼 · 末班邮亭',
+  'wind-study':'风谷 · 山雀的第一声','kiln-study':'星窑 · 拉风箱的人','canopy-study':'苇海 · 摇篮轮唱',
+  'rime-study':'霜玻 · 冰下双星','belfry-study':'钟城 · 失针的晚祷','aurora-study':'极昼 · 白昼签收',
 } as const
 export type MusicScene = keyof typeof musicScenes
 export type MusicChoices = Partial<Record<MusicScene,RecordingId>>
@@ -24,6 +26,8 @@ const exceptions: Partial<Record<Music,MusicScene>> = {
   'glass-falling-in':'rime-second','thirteen-strikes':'belfry-second','yesterday-walks':'shadow-second','north-of-morning':'aurora-second',
   'pocket-change':'wind-market','coal-button':'kiln-market','salt-in-a-cup':'tide-market','three-seed-packets':'canopy-market',
   'mittens-for-two':'rime-market','a-brass-halfpenny':'belfry-market','the-open-envelope':'aurora-market',
+  'where-the-tit-calls':'wind-study','the-last-bellows':'kiln-study','one-nest-then-two':'canopy-study',
+  'two-stars-under-ice':'rime-study','vespers-without-hands':'belfry-study','postmark-in-daylight':'aurora-study',
 }
 export function sceneForSong(song: Music) {
   return exceptions[song] ?? (isRecording(song) ? recordings[song].pack : undefined)
