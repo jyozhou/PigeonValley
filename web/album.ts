@@ -4,6 +4,8 @@ import { musicChoiceKey,musicScenes,readMusicChoices,sceneForSong,type MusicScen
 const node = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const filters = node<HTMLElement>('#filters'), list = node<HTMLElement>('#tracks'), audio = node<HTMLAudioElement>('audio')
 const status = node<HTMLElement>('#now'), key = 'pigeonvalley-music-favorites-v1'
+const excerpt=node<HTMLInputElement>('#excerpt'), keepCurrent=node<HTMLButtonElement>('#keep-current')
+let stopAt:number|undefined
 let saved: Set<string>
 try { const raw = JSON.parse(localStorage.getItem(key) ?? '[]'); saved = new Set(Array.isArray(raw) ? raw : []) } catch { saved = new Set() }
 let filter = 'all', current: RecordingId | undefined
@@ -31,17 +33,43 @@ const filtered = () => playingOrder.filter(id => filter === 'all' || (filter ===
 function button(label: string, act: () => void) {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = act; return b
 }
-function play(id: RecordingId) {
+function seekExcerpt(){
+  stopAt=undefined
+  if(!excerpt.checked||!Number.isFinite(audio.duration))return
+  const candidate=Math.min(Math.max(0,audio.duration-16),audio.duration*.38)
+  const canSeek=Array.from({length:audio.seekable.length},(_,i)=>i).some(i=>audio.seekable.start(i)<=candidate&&candidate<=audio.seekable.end(i))
+  const start=canSeek?candidate:audio.currentTime
+  audio.currentTime=start
+  stopAt=Math.min(audio.duration,start+15)
+}
+function markCurrent(){
+  keepCurrent.disabled=!current
+  const marked=current!==undefined && saved.has(current)
+  keepCurrent.setAttribute('aria-pressed',String(marked))
+  keepCurrent.textContent=marked?'已留选当前曲':'留选当前曲'
+}
+function togglePick(id:RecordingId){
+  if(saved.has(id))saved.delete(id);else saved.add(id)
+  try{localStorage.setItem(key,JSON.stringify([...saved]))}catch{}
+  markCurrent()
+}
+function play(id: RecordingId,restart=false) {
+  stopAt=undefined
   if (current !== id) { current = id; audio.src = recordingPath(id) }
+  else if(excerpt.checked)seekExcerpt()
+  else if(restart)audio.currentTime=0
   selection.value=sceneForSong(id)!
   showChoice()
   status.textContent = recordings[id].title
-  void audio.play().catch(()=>{ status.textContent='点播放器继续试听' })
+  markCurrent()
+  void audio.play().catch(()=>{ if(current===id)status.textContent='点播放器继续试听' })
   for (const row of list.querySelectorAll<HTMLButtonElement>('.play')) row.setAttribute('aria-current',String(row.dataset.cue===id))
 }
-function advance() {
+function advance(direction=1) {
   const ids=filtered()
-  if(ids.length) play(ids[(ids.indexOf(current!)+1)%ids.length])
+  const i=current===undefined?-1:ids.indexOf(current)
+  if(ids.length) play(ids[i<0 ? (direction>0?0:ids.length-1) : (i+direction+ids.length)%ids.length],true)
+  else{stopAt=undefined;audio.pause()}
 }
 function render() {
   filters.replaceChildren(); list.replaceChildren()
@@ -63,8 +91,7 @@ function render() {
         const span=document.createElement('span');span.className=cls;span.textContent=txt;title.append(span)
       }
       const pick=button(saved.has(id)?'已留选':'留选',()=>{
-        if(saved.has(id))saved.delete(id);else saved.add(id)
-        try{localStorage.setItem(key,JSON.stringify([...saved]))}catch{}
+        togglePick(id)
         if(filter==='saved')render()
         else {pick.textContent=saved.has(id)?'已留选':'留选';pick.setAttribute('aria-pressed',String(saved.has(id)))}
       })
@@ -73,8 +100,18 @@ function render() {
     }
   }
 }
-audio.addEventListener('ended',advance)
+audio.addEventListener('ended',()=>advance())
+audio.addEventListener('loadedmetadata',seekExcerpt)
+audio.addEventListener('timeupdate',()=>{
+  if(stopAt!==undefined && !audio.paused && audio.currentTime>=stopAt && !audio.ended){
+    stopAt=undefined
+    advance()
+  }
+})
+excerpt.onchange=()=>{if(current)seekExcerpt()}
+keepCurrent.onclick=()=>{if(current){togglePick(current);render()}}
 audio.addEventListener('error',()=>{ status.textContent='这首录音暂时无法播放' })
-node<HTMLButtonElement>('#next').onclick=advance
+node<HTMLButtonElement>('#next').onclick=()=>advance()
+node<HTMLButtonElement>('#previous').onclick=()=>advance(-1)
 showChoice()
 render()

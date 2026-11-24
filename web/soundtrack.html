@@ -20,13 +20,20 @@
     footer{position:fixed;bottom:0;left:0;right:0;padding:12px max(5vw,calc((100vw - 900px)/2));padding-bottom:max(12px,env(safe-area-inset-bottom));
       display:grid;grid-template-columns:minmax(90px,1fr) minmax(220px,1.4fr) auto;gap:12px;align-items:center;background:#102025f5;border-top:1px solid #796d53}
     #now{color:var(--gold)}audio{width:100%;height:38px}footer button{padding:7px 10px}#empty{color:var(--muted)}
+    .transport,.listen-options{display:flex;gap:5px;align-items:center}
+    .listen-options{grid-column:1/-1;gap:14px;font-size:13px;color:var(--muted)}
+    .listen-options label{cursor:pointer}.listen-options input{accent-color:var(--gold);vertical-align:middle}
+    .listen-options button{font-size:13px;padding:3px 9px}.listen-options button[aria-pressed=true]{color:var(--gold)}
     details{grid-column:1/-1;font-size:14px}summary{color:var(--gold);cursor:pointer;width:max-content} .assign{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding-top:9px}
     .assign button,.assign select{font-size:13px;padding:5px 8px}.assign button:disabled{opacity:.45;cursor:default}#assigned{font-size:12px;color:var(--muted)}
     @media(max-width:620px){footer{grid-template-columns:1fr auto;gap:7px}audio{grid-column:1/-1;grid-row:2}header{min-height:170px}nav{gap:5px}nav button{padding:6px 9px}.assign select{max-width:145px}}
   </style></head>
   <body><main><header><a href="./index.html">鸽谷 · 返回游戏</a><h1>归音曲集</h1></header>
   <nav aria-label="筛选章节" id="filters"></nav><div id="tracks"></div><p id="empty" hidden>还没有留选的曲目。点曲名旁的「留选」即可保存。</p></main>
-  <footer><span id="now" aria-live="polite">选择一首试听</span><audio controls preload="none"></audio><button id="next" type="button">下一首</button>
+  <footer><span id="now" aria-live="polite">选择一首试听</span><audio controls preload="none"></audio>
+    <div class="transport"><button id="previous" type="button">上一首</button><button id="next" type="button">下一首</button></div>
+    <div class="listen-options"><label><input type="checkbox" id="excerpt"> 每首试听 15 秒</label>
+      <button id="keep-current" type="button" disabled>留选当前曲</button></div>
     <details><summary>给游戏选配乐</summary><div class="assign"><select id="scene" aria-label="游戏场景"></select><button id="apply" type="button">使用当前曲</button>
     <button id="reset" type="button">恢复原配</button><span id="assigned" aria-live="polite"></span></div></details></footer>
   <script src="album.js" defer></script></body></html>
