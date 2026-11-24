@@ -67,7 +67,12 @@ const shrineSongs = {
   'vespers-without-hands':{title:'替晚钟拨一根针',pack:'belfry',style:'五拍与七拍晚祷 · 羽管短琴与弱音号'},
   'postmark-in-daylight':{title:'白昼邮戳',pack:'aurora',style:'慢电台二重唱 · 哼鸣、暖合成器与竖琴'},
 } as const
-export const recordings = { ...firstVolume,...chamberVolume,...secondMovements,...marketSongs,...shrineSongs }
+const nestSongs={
+  'red-thread-skip':{title:'红线一跳两步半',pack:'wind',style:'雏雀小步舞 · 短笛、班卓与拨奏弦'},
+  'the-ferry-waits':{title:'渡船为你慢一拍',pack:'rime',style:'五拍船歌 · 口琴与维奥尔琴'},
+  'stamp-with-a-wing':{title:'邮戳上还有一道翼印',pack:'aurora',style:'长短信号 · 拇指琴、颤音琴与低频脉冲'},
+} as const
+export const recordings = { ...firstVolume,...chamberVolume,...secondMovements,...marketSongs,...shrineSongs,...nestSongs }
 export type RecordingId = keyof typeof recordings
 export const recordingIds = Object.keys(recordings) as RecordingId[]
 export const recordingRegions = [...new Set(recordingIds.map(id=>recordings[id].pack))]
@@ -75,7 +80,7 @@ export const regionTitles = {wind:'风谷',kiln:'星窑',tide:'潮镜支路',can
 const packs = new Map(recordingIds.map(id => {
   const region = recordings[id].pack
   const south=['wind','kiln','tide','canopy'].includes(region)
-  const pack = id in shrineSongs ? (south?'shrines-south':'shrines-north') : id in marketSongs ? (south?'market-south':'market-north') :
+  const pack = id in nestSongs?'fledglings':id in shrineSongs ? (south?'shrines-south':'shrines-north') : id in marketSongs ? (south?'market-south':'market-north') :
     id in secondMovements ? (south ? 'night-south' : 'night-north')
     : region + (id in chamberVolume ? '-chamber' : '')
   return [id,pack]

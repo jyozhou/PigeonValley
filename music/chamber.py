@@ -30,6 +30,9 @@ def chamber(cue, bpm, meters, groove, voices, form, verse):
 # Bass is in semitones above its root. Negative accompaniment degrees indicate
 # a voiced chord; positive degrees pick a single note. Timings are eighths.
 RHYTHMS = {
+    'hopscotch': ([(0,0,.9),(2.5,7,.62)],[(.5,0,.45),(1.5,2,.6),(3,-1,.54),(4.5,1,.55)],[(0,'seedpod'),(2.5,'paper')]),
+    'winter-oar': ([(0,0,3.9),(6,7,2.6)],[(1,0,2.5),(4,2,2.3),(7,1,2.4)],[(5,'water')]),
+    'post-stamp': ([(0,0,1.55),(3.5,7,.93),(5.5,12,.66)],[(1,1,.9),(2.5,2,.83),(4.5,0,1.4),(6,3,.8)],[(0,'subkick'),(2,'paper'),(4,'keytap'),(6,'paper')]),
     'open-air': ([(0,0,2.6)],[(0,0,1.1),(2.5,2,1.2),(4,1,1.2)],[]),
     'banked-coal': ([(0,0,5.2)],[(1.5,1,2.5),(5,-1,1.6)],[(6,'brush')]),
     'woven-round': ([(0,0,1.4),(3,7,1.1),(6,12,1.2)],[(1,2,.7),(2,1,.75),(4,0,1),(7,2,1.3)],[(0,'seedpod'),(4,'paper')]),
@@ -75,7 +78,7 @@ def orchestra(score):
     foot, hands, taps = RHYTHMS[score.groove]
     sections = {'a':0,'b':4,'c':8}
     held = score.groove in ('tea','cradle','estuary','underice','airmail','sled-song','shell-mirror','post-wave',
-                            'open-air','banked-coal','still-ice','radio-silence')
+                            'open-air','banked-coal','still-ice','radio-silence','winter-oar')
     for section_no,letter in enumerate(score.form):
         quiet = letter.islower()
         for within in range(4):
