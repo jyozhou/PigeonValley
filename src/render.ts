@@ -2123,9 +2123,9 @@ function overlay(ctx: Context, game: Game, view: Rect, illustratedEnding: boolea
       if (notice) text(ctx, notice, 180, 417, 11, gold, 'center', false, 290)
     }
   } else if (game.scene === 'shop') {
-    plate(ctx, 25, 199, 310, 369, surface, stroke, 8)
-    header(ctx, '行旅商店', 239, `羽币 ${game.purse}　·　门能 ${game.energy}`)
-    if (game.notice) text(ctx, game.notice, 180, 291, 11, mint, 'center')
+    plate(ctx, 25, 164, 310, 404, surface, stroke, 8)
+    header(ctx, game.shopName, 200, `羽币 ${game.purse}　·　门能 ${game.energy}`)
+    text(ctx, game.notice ?? '轻点货架，比较随身装备', 180, 252, 11, mint, 'center')
   } else if (game.scene === 'story') {
     plate(ctx, 25, 207, 310, 304, surface, stroke, 8)
     header(ctx, '谷中记事', 253)
