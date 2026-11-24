@@ -14,6 +14,7 @@ from scipy.signal import butter, sosfilt
 from arrange import arrange
 from chamber import ChamberScore, orchestra
 from flyway_book import flyway_scores
+from night_flights import second_movements
 from scorebook import scores
 
 RATE = 32000
@@ -175,11 +176,22 @@ def render(score):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--encoder',default='ffmpeg')
+    parser.add_argument('--core',action='store_true',help='Also encode the four main-package themes from scripts/sounds.mjs')
     parser.add_argument('--out',type=Path,default=Path(__file__).resolve().parents[1]/'art'/'music')
     parser.add_argument('cues',nargs='*')
     args=parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
-    catalog=[*scores,*flyway_scores]
+    if args.core:
+        root=Path(__file__).resolve().parents[1]
+        dest=root/'art'/'music-core'
+        dest.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run(['node',str(root/'scripts'/'sounds.mjs'),work],check=True)
+            for cue in ('title','valley','hollow','tidal'):
+                name='music-'+cue
+                subprocess.run([args.encoder,'-hide_banner','-loglevel','error','-y','-i',str(Path(work)/(name+'.wav')),
+                                '-map_metadata','-1','-codec:a','libmp3lame','-b:a','56k',str(dest/(name+'.mp3'))],check=True)
+    catalog=[*scores,*flyway_scores,*second_movements]
     if set(args.cues)-{s.cue for s in catalog}:parser.error('Unknown recording')
     for score in catalog:
         if args.cues and score.cue not in args.cues:continue

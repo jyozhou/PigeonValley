@@ -18,6 +18,7 @@ interface WindowInfo {
 interface WxAudio {
   src: string; volume: number; loop: boolean; readonly paused?: boolean
   play(): void; pause(): void; stop(): void; destroy(): void; onError(callback: () => void): void
+  onPlay?(callback: () => void): void
 }
 interface WxImage { src: string; width: number; height: number; onload: () => void; onerror: () => void }
 declare const wx: {
@@ -65,6 +66,7 @@ const query = wx.getLaunchOptionsSync?.()?.query
 const seed = parseRunSeed(query?.seed)
 let afterShow = true
 let currentMusic: Music | undefined
+let audibleMusic: Music | undefined
 let musicRequest = 0
 let musicRetryAt: number | undefined
 let musicRetried = false
@@ -84,6 +86,7 @@ function playSound(id: Sound) {
 function musicFailed(cue: Music, song?: WxAudio) {
   if (song) {
     if (songs.get(cue) !== song) return
+    if (audibleMusic === cue) audibleMusic = undefined
     songs.delete(cue)
     try { song.destroy() } catch { /* The platform may have released the failed context. */ }
   }
@@ -115,10 +118,15 @@ function syncMusic() {
     currentMusic = next
     musicRetryAt = undefined
     musicRetried = false
-    try { if (previous) songs.get(previous)?.pause() } catch { /* Leave the next cue playable. */ }
+    if (previous && previous !== audibleMusic) pauseSong(previous)
   }
   const request = ++musicRequest
-  if (!next) return
+  if (!next) {
+    if (audibleMusic) pauseSong(audibleMusic)
+    audibleMusic = undefined
+    return
+  }
+  if (next === audibleMusic) return
   const pack = isRecording(next) ? 'score-' + recordingPack(next) : undefined
   if (pack && wx.loadSubpackage && !loadedPacks.has(pack)) {
     void loadPack(pack).then(() => {
@@ -131,15 +139,28 @@ function syncMusic() {
   playMusic(next)
 }
 
+function pauseSong(id: Music) {
+  try { songs.get(id)?.pause() } catch { /* A released context may already be silent. */ }
+}
+
 function playMusic(next: Music) {
   let song = songs.get(next)
+  const started = () => {
+    if (songs.get(next) !== song) return
+    if (currentMusic !== next) {
+      if (audibleMusic !== next) pauseSong(next)
+      return
+    }
+    if (audibleMusic && audibleMusic !== next) pauseSong(audibleMusic)
+    audibleMusic = next
+  }
   try {
     if (!song) {
       const created = wx.createInnerAudioContext()
       song = created
       songs.set(next, created)
       if (songs.size > 3) {
-        const old = Array.from(songs.keys()).find(id => id !== next)
+        const old = Array.from(songs.keys()).find(id => id !== next && id !== audibleMusic)
         if (old) {
           const stale = songs.get(old)
           songs.delete(old)
@@ -147,11 +168,15 @@ function playMusic(next: Music) {
         }
       }
       created.onError(() => musicFailed(next, created))
+      created.onPlay?.(started)
       created.volume = .55
       created.loop = true
-      created.src = musicPath(next)
+      created.src = musicPath(next,'mp3')
     }
-    if (songs.get(next) === song) song.play()
+    if (songs.get(next) === song) {
+      song.play()
+      if (!song.onPlay) started()
+    }
   } catch {
     musicFailed(next, song)
   }

@@ -288,7 +288,8 @@ function scoreWave({ phrases, meter, beat, lead, bass, backing }) {
   return arrangementWave(notes, measures.length * meter * beat)
 }
 
-export async function writeSounds(path) {
+export async function writeSounds(path, includeCoreMusic = true) {
+  const core = includeCoreMusic ? Object.entries(scores) : []
   const clips = [
     ...Object.entries(cues).map(([id, cue]) => [id, () => cueWave(id, cue)]),
     ...Object.keys(voices).flatMap(voice => [
@@ -296,9 +297,9 @@ export async function writeSounds(path) {
       [`shot-${voice}-reply`, () => replyWave(voice)],
     ]),
     ...Object.entries(motifs).map(([id, notes]) => [id, () => arrangementWave(notes)]),
-    ...Object.entries(scores).map(([id, score]) => ['music-' + id, () => scoreWave(score)]),
+    ...core.map(([id, score]) => ['music-' + id, () => scoreWave(score)]),
   ]
-  const expected = new Set([...effectCues, ...coreMusicCues.map(id => 'music-' + id),
+  const expected = new Set([...effectCues, ...(includeCoreMusic ? coreMusicCues.map(id => 'music-' + id) : []),
     ...shotVoices.flatMap(voice => shotVariants.map(variant => `shot-${voice}-${variant}`))])
   for (const [id] of clips) if (!expected.delete(id)) throw new Error('Unknown or repeated sound asset ' + id)
   if (expected.size) throw new Error('Missing sound assets ' + [...expected].join(', '))

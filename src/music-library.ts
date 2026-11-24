@@ -40,12 +40,27 @@ const chamberVolume = {
   'orbit-post': { title:'夜航上弦', pack:'aurora', style:'变拍电子乐 · 柳叶合成音与拇指琴' },
 } as const
 
-export const recordings = { ...firstVolume,...chamberVolume }
+const secondMovements = {
+  'bell-unmoored': { title:'钟摆脱开风绳', pack:'wind', style:'第二乐章 · 山谷铜号与越岭短笛' },
+  'slag-sparks': { title:'铁钳咬住了火星', pack:'kiln', style:'第二乐章 · 错拍链击与低音簧管' },
+  'undertow-answer': { title:'第二声藏在暗潮里', pack:'tide', style:'第二乐章 · 陶笛和弓擦玻璃轮答' },
+  'wax-on-the-wing': { title:'蜡冠长出翅膀', pack:'canopy', style:'第二乐章 · 马林巴急板与颤翅短弓' },
+  'glass-falling-in': { title:'整片海向冰下坠落', pack:'rime', style:'第二乐章 · 古提琴断句与冰凌泛音' },
+  'thirteen-strikes': { title:'正午敲了十三下', pack:'belfry', style:'第二乐章 · 交错拍羽管键琴与哑号' },
+  'yesterday-walks': { title:'昨天沿你的脚印走来', pack:'belfry', style:'第二乐章 · 影子八音盒与低音卡农' },
+  'north-of-morning': { title:'天亮以北还有来信', pack:'aurora', style:'第二乐章 · 九八拍羽群号歌与长笛' },
+} as const
+export const recordings = { ...firstVolume,...chamberVolume,...secondMovements }
 export type RecordingId = keyof typeof recordings
 export const recordingIds = Object.keys(recordings) as RecordingId[]
 export const recordingRegions = [...new Set(recordingIds.map(id=>recordings[id].pack))]
 export const regionTitles = {wind:'风谷',kiln:'星窑',tide:'潮镜支路',canopy:'苇海悬圃',rime:'霜玻海峡',belfry:'无针钟城',aurora:'极昼迁台'}
-const packs = new Map(recordingIds.map(id=>[id,recordings[id].pack + (id in chamberVolume ? '-chamber' : '')]))
+const packs = new Map(recordingIds.map(id => {
+  const region = recordings[id].pack
+  const pack = id in secondMovements ? (['wind','kiln','tide','canopy'].includes(region) ? 'night-south' : 'night-north')
+    : region + (id in chamberVolume ? '-chamber' : '')
+  return [id,pack]
+}))
 export const recordingPack = (id: RecordingId) => packs.get(id)!
 export const recordingPacks = [...new Set(packs.values())]
 export function isRecording(id: string): id is RecordingId { return Object.prototype.hasOwnProperty.call(recordings,id) }

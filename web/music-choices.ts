@@ -7,6 +7,9 @@ export const musicScenes = {
   tide:'潮镜 · 探索','tide-boss':'潮镜 · 听潮鸮',canopy:'苇海 · 探索','canopy-boss':'苇海 · 百房蜂后',
   rime:'霜玻 · 探索','rime-boss':'霜玻 · 龙骨鹤',belfry:'钟城 · 探索','belfry-boss':'钟城 · 报时鹭',
   'belfry-hidden':'钟城 · 黑刻双影',aurora:'极昼 · 探索','aurora-boss':'极昼 · 信天翁',ending:'归巢尾声',
+  'wind-second':'回音钟守 · 第二乐章','kiln-second':'炉心 · 第二乐章','tide-second':'听潮鸮 · 第二乐章',
+  'canopy-second':'百房蜂后 · 第二乐章','rime-second':'龙骨鹤 · 第二乐章','belfry-second':'报时鹭 · 第二乐章',
+  'shadow-second':'黑刻双影 · 第二乐章','aurora-second':'信天翁 · 第二乐章',
 } as const
 export type MusicScene = keyof typeof musicScenes
 export type MusicChoices = Partial<Record<MusicScene,RecordingId>>
@@ -14,6 +17,8 @@ const exceptions: Partial<Record<Music,MusicScene>> = {
   valley:'wind',hollow:'kiln',tidal:'tide','bronze-wing':'wind-boss','furnace-dance':'kiln-boss',
   'other-shore':'tide-boss','queen-in-gold':'canopy-boss','keel-fracture':'rime-boss','clock-noon':'belfry-boss',
   'lost-hour':'belfry-hidden','return-flock':'aurora-boss','roost-reprise':'ending',
+  'bell-unmoored':'wind-second','slag-sparks':'kiln-second','undertow-answer':'tide-second','wax-on-the-wing':'canopy-second',
+  'glass-falling-in':'rime-second','thirteen-strikes':'belfry-second','yesterday-walks':'shadow-second','north-of-morning':'aurora-second',
 }
 export function sceneForSong(song: Music) {
   return exceptions[song] ?? (isRecording(song) ? recordings[song].pack : undefined)

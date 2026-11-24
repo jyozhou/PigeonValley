@@ -31,6 +31,7 @@ const audition = params.get('audition') === '1' ? rehearsalSelection(params) : u
 const extras = document.querySelector<HTMLElement>('#extras')
 const seed = parseRunSeed(params.get('seed'))
 let currentMusic: Music | undefined
+let audibleMusic: Music | undefined
 let musicRequest = 0
 let audioReady = false
 let confirmationScene: Scene | undefined
@@ -50,14 +51,19 @@ function playSound(id: Sound) {
 function syncMusic() {
   const next = game && audioReady && !document.hidden ? chosenMusic(musicFor(game),musicChoices) : undefined
   if (next === currentMusic) return
-  if (currentMusic) songs.get(currentMusic)?.pause()
+  if (currentMusic && currentMusic !== audibleMusic) songs.get(currentMusic)?.pause()
   currentMusic = next
   const request = ++musicRequest
-  if (!next) return
+  if (!next) {
+    if (audibleMusic) songs.get(audibleMusic)?.pause()
+    audibleMusic = undefined
+    return
+  }
+  if (next === audibleMusic) return
   const song = songs.get(next) ?? new Audio(musicPath(next))
   songs.set(next, song)
   if (songs.size > 3) {
-    const old = Array.from(songs.keys()).find(id => id !== next)
+    const old = Array.from(songs.keys()).find(id => id !== next && id !== audibleMusic)
     if (old) {
       const previous = songs.get(old)!
       songs.delete(old)
@@ -67,10 +73,16 @@ function syncMusic() {
   }
   song.loop = true
   song.volume = .55
-  void song.play().catch(() => {
+  void song.play().then(() => {
     if (request !== musicRequest) return
-    currentMusic = undefined
-    audioReady = false
+    if (audibleMusic && audibleMusic !== next) songs.get(audibleMusic)?.pause()
+    audibleMusic = next
+  }).catch(() => {
+    if (request !== musicRequest) return
+    if (!audibleMusic) {
+      currentMusic = undefined
+      audioReady = false
+    }
   })
 }
 
@@ -122,6 +134,7 @@ const hide = () => {
   for (const song of songs.values()) song.pause()
   musicRequest++
   currentMusic = undefined
+  audibleMusic = undefined
   confirmationScene = undefined
   audioReady = false
 }

@@ -9,11 +9,16 @@ export type Music = MusicCue
 
 const revision = typeof __PIGEON_AUDIO_REVISION__ === 'string' ? '?v=' + __PIGEON_AUDIO_REVISION__ : ''
 export const soundPath = (id: Sound) => 'sound/' + id + '.wav' + revision
-export const musicPath = (id: Music) => (isRecording(id) ? recordingPath(id) : 'sound/music-' + id + '.wav') + revision
+export const musicPath = (id: Music, coreExtension: 'wav' | 'mp3' = 'wav') =>
+  (isRecording(id) ? recordingPath(id) : 'sound/music-' + id + '.' + coreExtension) + revision
 
 const guardianThemes: Record<string,RecordingId> = {
   bell:'bronze-wing',heart:'furnace-dance','tide-court':'other-shore','apiary-crown':'queen-in-gold',
   'glacier-keel':'keel-fracture','zero-bell':'clock-noon','black-hour':'lost-hour','return-beacon':'return-flock',
+}
+const secondThemes: Record<string,RecordingId> = {
+  bell:'bell-unmoored',heart:'slag-sparks','tide-court':'undertow-answer','apiary-crown':'wax-on-the-wing',
+  'glacier-keel':'glass-falling-in','zero-bell':'thirteen-strikes','black-hour':'yesterday-walks','return-beacon':'north-of-morning',
 }
 const fieldThemes = {
   canopy:['honey-raft','wren-jig'],rime:['blue-soundings','floe-tango'],
@@ -47,5 +52,8 @@ export function musicFor(game: Game): Music | undefined {
   if (game.scene === 'ending') return game.ending?.result === 'win' && game.ending.trail.includes('return-beacon') ? 'roost-reprise' : 'title'
   const room = game.battle?.room ??
     ((game.scene === 'route' || game.scene === 'reward') && game.run ? roomById(game.run.room) : undefined)
+  if (room?.kind === 'boss' && secondThemes[room.id] && game.battle?.targets.some(t => t.phase > 1 && t.data.behavior === 'boss')) {
+    return secondThemes[room.id]
+  }
   return room ? musicForRoom(room) : 'title'
 }

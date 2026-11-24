@@ -1,13 +1,14 @@
 import { build, context } from 'esbuild'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
+import { coreMusicCues } from '../src/sound-cues.ts'
 import { recordingIds, recordingPacks, recordingPath } from '../src/music-library.ts'
 
 const target = process.argv[2] ?? 'all'
@@ -21,7 +22,14 @@ validateCampaigns()
 async function prepare(name, out = `dist/${name}`) {
   await mkdir(out, { recursive: true })
   await mkdir(out + '/gallery', { recursive: true })
-  if (!serve) await writeSounds(out + '/sound')
+  if (!serve) await writeSounds(out + '/sound', name !== 'wechat')
+  if (name === 'wechat') {
+    for (const cue of coreMusicCues) {
+      const base = 'music-' + cue
+      await copyFile('art/music-core/' + base + '.mp3', out + '/sound/' + base + '.mp3')
+      await rm(out + '/sound/' + base + '.wav', {force:true})
+    }
+  }
   for (const pack of recordingPacks) {
     const dir = `${out}/music/${pack}`
     await mkdir(dir, { recursive: true })
