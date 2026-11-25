@@ -224,7 +224,7 @@ async function mount() {
       const link=document.createElement('a')
       link.href=back;link.textContent='返回试奏室'
       extras?.replaceChildren(link)
-    } else game.audition(rehearsalArena(audition),audition.loadout,'返回试奏室',()=>location.replace(back),audition.seed)
+    } else game.audition(rehearsalArena(audition),audition.loadout,'返回试奏室',()=>location.replace(back),audition.seed,audition.openingVerse)
   }
   resize()
   frame(performance.now())

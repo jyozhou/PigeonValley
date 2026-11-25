@@ -65,7 +65,7 @@ export const recitalRooms:readonly Room[]=[
 ]
 export const recitalById=(id:string)=>recitalRooms.find(r=>r.id===id)
 
-export interface Recital { name:string;room:string;seed:number;loadout:Loadout }
+export interface Recital { name:string;room:string;seed:number;loadout:Loadout;verse?:number }
 export const writtenParts:readonly Recital[]=[
   {name:'往返两岸织弦',room:'recital-quay',seed:350,loadout:{tap:'tailor-spool',charge:'quill-loom',accessory:'needle-apron'}},
   {name:'隔墙落下伏音',room:'recital-bow',seed:350,loadout:{tap:'scree-ocarina',charge:'nest-harp',accessory:'loft-lens'}},

@@ -9,7 +9,7 @@ import { parseRunSeed } from '../src/math.ts'
 import { bossChapters, habitats, migrationRegion } from '../src/migration-chapters.ts'
 import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
-import { canVisitMarket,rehearsalSelection } from './rehearsal.ts'
+import { canVisitMarket,rehearsalSelection,verseCount } from './rehearsal.ts'
 import { echoStudies } from '../src/echo-score.ts'
 import {nestFlights,callNest} from '../src/nest-flight.ts'
 import {recitalById,recitalRooms} from './recital-rooms.ts'
@@ -33,6 +33,7 @@ try {
 const node = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const beatPreview=bindBeatPreview(node<HTMLButtonElement>('hear-beat'),node('beat-lights'))
 const arena = node<HTMLSelectElement>('arena')
+const verse=node<HTMLSelectElement>('verse')
 const seed = node<HTMLInputElement>('seed')
 const search = node<HTMLInputElement>('search')
 const method=node<HTMLSelectElement>('method')
@@ -157,8 +158,17 @@ function stageOptions() {
 }
 
 let previousMarket:{room:Room;seed:number;available:boolean}|undefined
+let verseRoom:Room|undefined
 function updateLink() {
   const room: Room = recitalById(arena.value) ?? rooms.find(room => room.id === arena.value) ?? trialRoom
+  if(verseRoom!==room){
+    const count=verseCount(room)
+    verse.replaceChildren()
+    for(let i=1;i<=count;i++)verse.add(new Option(['初奏','变奏','终奏'][i-1]??('第 '+i+' 乐章'),String(i)))
+    verse.value=String(!verseRoom && room===selection.room?selection.openingVerse:1)
+    node('verse-label').hidden=count<=1
+    verseRoom=room
+  }
   const validSeed = parseRunSeed(seed.value)
   const hint = node('hint')
   const face = node<HTMLImageElement>('foe-portrait')
@@ -188,6 +198,7 @@ function updateLink() {
   const params = new URLSearchParams({ tap: loadout.tap, charge: loadout.charge, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
   if(method.value)params.set('method',method.value)
+  if(Number(verse.value)>1)params.set('verse',verse.value)
   if(search.value.trim())params.set('q',search.value.trim())
   if(onlyFavorites.checked)params.set('kept','1')
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
@@ -235,10 +246,11 @@ const filterShelf=()=>{shelf.scrollTop=0;paintShelf();updateLink()}
 search.oninput=filterShelf
 onlyFavorites.onchange=method.onchange=filterShelf
 arena.onchange = updateLink
+verse.onchange=updateLink
 seed.oninput = updateLink
 bindEnsembles(()=>{
   const validSeed=parseRunSeed(seed.value)
-  if(validSeed!==undefined)return {room:arena.value,seed:validSeed,loadout:{...loadout}}
+  if(validSeed!==undefined)return {room:arena.value,seed:validSeed,loadout:{...loadout},...(Number(verse.value)>1?{verse:Number(verse.value)}:{})}
 },entry=>{
   for(const type of gearSlots)loadout[type]=entry.loadout[type]
   arena.value=entry.room
@@ -248,5 +260,7 @@ bindEnsembles(()=>{
   onlyFavorites.checked=false
   shelf.scrollTop=0
   refresh()
+  verse.value=String(entry.verse??1)
+  updateLink()
 })
 refresh()

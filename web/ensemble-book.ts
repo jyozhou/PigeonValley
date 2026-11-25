@@ -1,6 +1,7 @@
 import { gearById,roomById } from '../src/content.ts'
 import { gearSlots } from '../src/save.ts'
 import { recitalById,writtenParts,type Recital } from './recital-rooms.ts'
+import {verseCount} from './rehearsal.ts'
 
 const storageKey='pigeon-valley-ensembles-v1'
 
@@ -10,7 +11,8 @@ function readable(item:unknown):item is Recital {
   if(typeof r.name!=='string' || !r.name.trim() || r.name.length>32 || typeof r.room!=='string' ||
     typeof r.seed!=='number' || !Number.isInteger(r.seed) || r.seed<0 || r.seed>0xffffffff || !r.loadout)return false
   const room=recitalById(r.room) ?? roomById(r.room)
-  return !!room && room.kind!=='training' && gearSlots.every(slot=>!!gearById(slot,r.loadout![slot]))
+  return !!room && room.kind!=='training' && (r.verse===undefined || Number.isInteger(r.verse) && r.verse>=1 && r.verse<=verseCount(room)) &&
+    gearSlots.every(slot=>!!gearById(slot,r.loadout![slot]))
 }
 
 export function bindEnsembles(current:()=>Omit<Recital,'name'>|undefined,apply:(entry:Recital)=>void){

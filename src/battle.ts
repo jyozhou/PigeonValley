@@ -259,7 +259,7 @@ export class Battle {
   private readonly flightSpaces = new Map<number, FlightSpace>()
   private previousPlayer: Point = { x: 0, y: 0 }
 
-  constructor(readonly room: Room, gear: Instrument | Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0) {
+  constructor(readonly room: Room, gear: Instrument | Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0, openingVerse=1) {
     this.bounds = room.bounds ?? FIELD
     this.walls = solidTerrain(room)
     this.device = habitatDevice(room, this.walls)
@@ -277,17 +277,19 @@ export class Battle {
     this.roll = randomSource(seed)
     Object.assign(this.player, room.start, { hp: clamp(hp ?? maxHp, 1, maxHp) })
     this.bulletWalls = { 3: this.walls.map(wall => pad(wall, 3)), 4: this.walls.map(wall => pad(wall, 4)) }
-    if (room.kind !== 'training') room.spawns.forEach((_, index) => this.addTarget(index))
+    if (room.kind !== 'training') room.spawns.forEach((_, index) => this.addTarget(index,openingVerse))
     this.playerPose = this.animation.sample(this)
   }
 
-  private addTarget(index: number) {
+  private addTarget(index: number, openingVerse=1) {
     const spawn = this.room.spawns[index]
     const data = enemyById(spawn.enemy)
     if (!data) throw new Error('Unknown enemy ' + spawn.enemy)
-    this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, previous: { x: spawn.x, y: spawn.y }, data, hp: data.hp,
-      flash: 0, phase: 1, phaseStartedAt: 0, attackIndex: 0,
-      attackAt: (data.phases[0]?.attacks[0].cycle ?? 0) + index * 19,
+    const phase=data.behavior==='boss' && Number.isInteger(openingVerse)?clamp(openingVerse,1,data.phases.length):1
+    const movement=data.phases[phase-1]
+    this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, previous: { x: spawn.x, y: spawn.y }, data, hp:phase>1?movement.atHp:data.hp,
+      flash: 0, phase, phaseStartedAt: 0, attackIndex: 0,
+      attackAt: (movement?.attacks[0].cycle ?? 0) + index * 19,
       callAt: fieldSpeciesFor(data.id) ? 53 + index * 31 : undefined,
       maneuverAt: data.maneuver || this.room.guardianMotion ? 87 + index * 43 : undefined })
   }

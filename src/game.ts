@@ -42,6 +42,7 @@ interface GearTrial {
   returnLabel: string
   leave: () => void
   seed:number
+  openingVerse:number
   wounds:number
 }
 type Attributes = ReturnType<typeof loadoutAttributes>
@@ -651,8 +652,8 @@ export class Game {
     })
   }
 
-  audition(room: Room, loadout: Loadout, returnLabel: string, leave: () => void, seed=0) {
-    this.gearTrial = { room, loadout, returnLabel, leave,seed,wounds:0 }
+  audition(room: Room, loadout: Loadout, returnLabel: string, leave: () => void, seed=0,openingVerse=1) {
+    this.gearTrial = { room, loadout, returnLabel, leave,seed,openingVerse,wounds:0 }
     this.retryGearTrial()
   }
 
@@ -660,7 +661,7 @@ export class Game {
     if (!this.gearTrial) return
     this.world = undefined
     this.gearTrial.wounds=0
-    this.battle = new Battle(this.gearTrial.room, this.gearTrial.loadout,undefined,MAX_HP,this.gearTrial.seed)
+    this.battle = new Battle(this.gearTrial.room, this.gearTrial.loadout,undefined,MAX_HP,this.gearTrial.seed,this.gearTrial.openingVerse)
     this.open('training')
   }
 
@@ -1279,13 +1280,7 @@ export class Game {
     const maxHp = MAX_HP + this.journal.data.profile.lifeBonus
     const depth = bossChapters[id]?.depth ?? 3
     const arena = seededRoom(room, this.run?.seed ?? 0, depth)
-    this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp)
-    if(this.practiceVariation){
-      for(const target of this.battle.targets){
-        const variation=target.data.phases[1]
-        if(target.data.behavior==='boss' && variation)target.hp=variation.atHp
-      }
-    }
+    this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp,0,this.practiceVariation?2:1)
     this.open('battle')
   }
 
