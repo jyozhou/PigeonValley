@@ -11,6 +11,8 @@ export interface EncounterMove {
   aim: Point
   marks: Point[]
   decks: ResonantDeck[]
+  valves?: (Point & {delay:number})[]
+  ventedDelay?: number
   reach: number
   side: number
   heading: number
@@ -20,6 +22,7 @@ export interface EncounterMove {
   returnLane?: number
   windColumns?: number[][]
   twinPath?: { from: Point; to: Point }
+  caughtEcho?: Point
   waveLimits?: number[]
 }
 
@@ -42,6 +45,15 @@ export const moveHints: Record<EncounterMotion,readonly [string,string]> = {
   chord:['钟口共鸣','靠平台挡住声浪，双圈会接连抵达'],
   forge:['重燃炉台','先离开发光台面，再看另一座炉台'],
   tide:['回汐印','第一声留下水印，躲开随后亮起的位置'],
+}
+export function rehearsalHint(move:EncounterMove){
+  if(move.valves)return '选一层炉台，火起前蓄射它的铜轮'
+  if(move.climax){
+    if(move.kind==='chord')return '在掩体背面蓄到一级，接住钟浪'
+    if(move.kind==='tide')return '先引开两印，再飞回亮绿的足迹'
+    if(move.kind==='shadow')return '飞离原地，从上方踩住追来的残影'
+  }
+  return moveHints[move.kind][1]
 }
 export function makeMove(kind: EncounterMotion, tick: number, from: Point, player: Point, bounds: Rect,
     terrain: readonly Rect[], powerful: boolean, side: number, climax = false): EncounterMove {
@@ -138,10 +150,33 @@ export function surfaceRun(start: Rect, center: number, reach: number, walls: re
 }
 
 export function deckSounds(move:EncounterMove,deck:ResonantDeck,x:number,tick:number) {
+  if (deck.delay===move.ventedDelay) return false
   const traveling = move.kind==='quake' && move.climax
   const delay = deck.delay + (traveling ? Math.floor(Math.abs(x-move.aim.x)/12) : 0)
   const age=tick-move.release-delay
   return age>=0 && tick<move.end && (!traveling || age<17)
+}
+// The stop wheel belongs to the sounding surface. Fit both wheels before offering a choice.
+export function fitFurnaceValves(move:EncounterMove, terrain:readonly Rect[]) {
+  const wheels:(Point & {delay:number})[]=[]
+  for(const delay of [0,19]){
+    const row=move.decks.filter(d=>d.delay===delay).sort((a,b)=>b.w-a.w)
+    let wheel
+    for(const deck of row){
+      if(deck.w<22)continue
+      for(const part of [.5,.25,.75]){
+        const p={x:deck.x+deck.w*part,y:deck.y-23,delay}
+        if(terrain.every(w=>segmentRect(p,p,pad(w,10))===Infinity)){wheel=p;break}
+      }
+      if(wheel)break
+    }
+    if(!wheel)return
+    wheels.push(wheel)
+  }
+  move.valves=wheels
+}
+export function valveOpen(move:EncounterMove,delay:number,tick:number){
+  return move.ventedDelay===undefined && tick>=move.start && tick<move.release+delay
 }
 export function chordWaves(move:EncounterMove,tick:number) {
   const age=tick-move.release
@@ -177,5 +212,13 @@ export function pendulumPoint(move: EncounterMove, fraction: number, walls: read
 export function echoBeat(move: EncounterMove, index: number, tick: number) {
   const at = move.release + index * (move.kind === 'tide' ? 25 : 14)
   return { at, live: tick >= at && tick < at + 9, radius: move.powerful ? 43 : 31 }
+}
+export function tideFootprint(move:EncounterMove){
+  if(move.kind==='tide'&&move.climax&&move.marks.length>=2&&distance(move.marks[0],move.marks[1])>=76)return move.marks[0]
+}
+export function tideReturnOpen(move:EncounterMove,tick:number){
+  if(!tideFootprint(move))return false
+  const second=echoBeat(move,1,tick)
+  return tick>=second.at-12 && tick<second.at+9 && tick<move.end
 }
 export const waveRadius = (move: EncounterMove, at: number) => 18 + clamp(at,0,1) * move.reach * 1.45

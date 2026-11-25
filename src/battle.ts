@@ -8,7 +8,7 @@ import { angleTo, clamp, direction, distance, inside, pad, randomSource, segment
 import { chargeCue, maneuverWarnings, shotCue, type EffectSound, type LandscapeCue, type ShotVoice } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
-import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
+import { chordWaves, deckSounds, echoBeat, fitFurnaceValves, fixTwinPath, makeMove, moveColors, pendulumPoint, tideReturnOpen, twinPosition, valveOpen, windLane, type EncounterMove } from './encounter-motion.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
 import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
@@ -457,7 +457,7 @@ export class Battle {
     this.previousPlayer.y = this.player.y
     const diving = this.move()
     if (this.stats.tap.retrace || this.stats.charge.retrace) rememberFlight(this.flightTrail,this.reachableBodyCenter)
-    this.updateEnemies()
+    this.updateEnemies(diving)
     if (diving) this.stomp()
     while (this.volley.length && this.volley[0].tick <= this.tick) {
       const note = this.volley.shift()!
@@ -658,32 +658,21 @@ export class Battle {
   private stomp() {
     if (this.room.kind === 'training' && this.tutorial !== 'stomp') return
     const { player, previousPlayer } = this
-    const footX = Math.cos(player.face) < 0 ? -diveSole.x : diveSole.x
-    let contact: { target: Target; position: Point } | undefined
+    let contact: { target: Target; shadow: boolean } | undefined
     let fraction = Infinity
     for (const target of this.targets) {
       if (target.hp <= 0) continue
-      // Sweep the sole through the crown in the enemy's moving frame of reference.
-      const from = { x: previousPlayer.x + footX - target.previous.x, y: previousPlayer.y + diveSole.y - target.previous.y }
-      const to = { x: player.x + footX - target.x, y: player.y + diveSole.y - target.y }
-      const radius = target.data.radius
-      // Test the horizontal boot sole against the rounded upper part of the enemy.
-      const crownBottom = -radius * .2
-      if (from.y > crownBottom) continue
-      const half = diveSole.halfWidth
-      const at = Math.min(
-        segmentRect(from, to, { x: -half, y: -radius, w: 2 * half, h: radius }),
-        segmentCircle(from, to, { x: -half, y: 0 }, radius),
-        segmentCircle(from, to, { x: half, y: 0 }, radius),
-      )
-      if (at >= fraction || from.y + (to.y - from.y) * at > crownBottom) continue
-      const position = pointAt(previousPlayer, player, at)
-      if (!this.clearPath(position, pointAt(target.previous, target, at))) continue
-      fraction = at
-      contact = { target, position }
+      const at=this.soleEntry(target.previous,target,target.data.radius)
+      if(at<fraction){fraction=at;contact={target,shadow:false}}
+      const move=target.move
+      if(!move?.twinPath || this.tick>=move.end)continue
+      const shadow=twinPosition(move,this.tick)
+      if(!shadow)continue
+      const shadeAt=this.soleEntry(twinPosition(move,this.tick-1)??shadow,shadow,9)
+      if(shadeAt<fraction){fraction=shadeAt;contact={target,shadow:true}}
     }
     if (!contact) return
-    const { target: first, position: impact } = contact
+    const first=contact.target,impact=pointAt(previousPlayer,player,fraction)
     player.x = impact.x
     player.y = impact.y
     player.vx *= .55
@@ -699,11 +688,26 @@ export class Battle {
       player.hp++
       this.show('gear', this.bodyCenter, { color: '#bde7ac', level: 2 })
     }
-    this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
-    const sole = { x: impact.x + footX, y: impact.y + diveSole.y }
+    if(contact.shadow)this.expose(first,55)
+    else this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
+    const sole = { x: impact.x + (Math.cos(player.face)<0?-diveSole.x:diveSole.x), y: impact.y + diveSole.y }
     if (this.stats.stompBurst) this.burst(sole, 61, this.stats.stompBurst, '#ffe39d', first)
     this.show('stomp', sole, { color: '#ffe39d' })
     this.sounds.push('stomp')
+  }
+
+  private soleEntry(previous:Point,current:Point,radius:number){
+    const footX=Math.cos(this.player.face)<0?-diveSole.x:diveSole.x
+    const from={x:this.previousPlayer.x+footX-previous.x,y:this.previousPlayer.y+diveSole.y-previous.y}
+    const to={x:this.player.x+footX-current.x,y:this.player.y+diveSole.y-current.y}
+    const crownBottom=-radius*.2
+    if(from.y>crownBottom)return Infinity
+    const half=diveSole.halfWidth
+    const at=Math.min(
+      segmentRect(from,to,{x:-half,y:-radius,w:2*half,h:radius}),
+      segmentCircle(from,to,{x:-half,y:0},radius),segmentCircle(from,to,{x:half,y:0},radius))
+    if(!Number.isFinite(at)||from.y+(to.y-from.y)*at>crownBottom)return Infinity
+    return this.clearPath(pointAt(this.previousPlayer,this.player,at),pointAt(previous,current,at))?at:Infinity
   }
 
   private damageTarget(target: Target, damage: number, color: string, charged: boolean, critical = false) {
@@ -990,7 +994,7 @@ export class Battle {
     return bullet
   }
 
-  private updateEnemies() {
+  private updateEnemies(diving:boolean) {
     for (const target of this.targets) {
       target.previous.x = target.x
       target.previous.y = target.y
@@ -1012,7 +1016,7 @@ export class Battle {
         this.show('phase', target, { level: target.phase, hostile: true })
         this.sounds.push('boss-phase')
       }
-      if (this.updateFieldCall(target) || this.updateManeuver(target) || this.updateEnemyAttack(target)) continue
+      if (this.updateFieldCall(target) || this.updateManeuver(target,diving) || this.updateEnemyAttack(target)) continue
       const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
       if (data.behavior === 'skimmer') {
         const center = this.reachableBodyCenter
@@ -1116,7 +1120,7 @@ export class Battle {
     target.attackAt=this.tick+target.data.phases[0].attacks[target.attackIndex].cycle
   }
 
-  private updateManeuver(target: Target): boolean {
+  private updateManeuver(target: Target,diving:boolean): boolean {
     const kind = target.data.maneuver ?? this.room.guardianMotion
     if (!kind || target.maneuverAt === undefined) return false
     const boss = target.data.behavior === 'boss'
@@ -1137,6 +1141,7 @@ export class Battle {
       const side = -(target.swingSide ?? 1)
       target.swingSide = side
       target.move = makeMove(kind, this.tick, target, this.bodyCenter, this.bounds, this.walls, boss, side, boss && target.phase>1)
+      if(kind==='forge' && boss && target.phase>=3)fitFurnaceValves(target.move,this.walls)
       this.sounds.push(boss ? maneuverWarnings[kind] : 'warning')
     }
     const move = target.move
@@ -1151,6 +1156,7 @@ export class Battle {
       move.marks.push(this.bodyCenter)
       if (kind==='shadow' && move.climax && elapsed===30) fixTwinPath(move,this.walls)
     }
+    if(this.tick===move.end && move.caughtEcho)this.expose(target,47)
     if (this.tick < move.release || this.tick >= move.end) return true
     const fraction = (this.tick - move.release) / (move.end - move.release)
     const player = this.bodyCenter
@@ -1172,14 +1178,31 @@ export class Battle {
       const previous = pendulumPoint(move, fraction - 1 / (move.end - move.release), this.walls)
       hit = this.bodyHit({ ...previous, radius: boss ? 17 : 11 }, end, this.playerPose) < Infinity
     } else if (kind === 'chord') {
-      hit = chordWaves(move,this.tick).some(radius=>Math.abs(distance(player,move.origin)-radius)<12) && this.clearPath(move.origin, player)
+      const away=distance(player,move.origin)
+      if(chordWaves(move,this.tick).some(radius=>Math.abs(away-radius)<12)){
+        hit=this.clearPath(move.origin,player)
+        if(!hit && move.climax && !move.caughtEcho && this.chargeLevel>0){
+          move.caughtEcho=player
+          this.show('guard',player,{color:'#f8df9f'})
+          this.sounds.push('post-answer')
+        }
+      }
     } else if (kind === 'shadow' || kind === 'tide') {
+      if(tideReturnOpen(move,this.tick) && distance(player,move.marks[0])<=24 && this.clearPath(player,move.marks[0])){
+        this.show('gear',move.marks[0],{color:'#a7f5e6',level:2})
+        this.expose(target,52)
+        return true
+      }
       hit = move.marks.some((mark,i) => {
         const pulse = echoBeat(move,i,this.tick)
         return (kind !== 'tide' || i > 0) && pulse.live && distance(mark, player) < pulse.radius && this.clearPath(mark,player)
       })
       const twin=twinPosition(move,this.tick)
-      if(twin)hit ||= this.bodyHit({... (twinPosition(move,this.tick-1) ?? twin),radius:9},twin,this.playerPose)<Infinity
+      if(twin){
+        const previous=twinPosition(move,this.tick-1)??twin
+        if(diving && this.soleEntry(previous,twin,9)<Infinity)hit=false
+        else hit ||= this.bodyHit({...previous,radius:9},twin,this.playerPose)<Infinity
+      }
     } else if (kind === 'undertow') {
       const reach = 105
       const lane=windLane(move,this.tick)
@@ -1452,7 +1475,7 @@ export class Battle {
       const wallAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
       const contact = deviceContact(this.device, bullet, next, this.tick)
       let blockedAt = Math.min(wallAt, contact?.at ?? Infinity)
-      let breakable:{target:Target;at:number;weight:boolean}|undefined
+      let breakable:{target:Target;at:number;kind:'weight'|'call'|'valve';delay?:number}|undefined
       if (bullet.hostile) {
         const hit = this.bodyHit(bullet, next, pose)
         const caught=this.bells.length?caughtByBell(this.bells,bullet,next,bullet.radius,this.tick,Math.min(blockedAt,hit)):undefined
@@ -1493,12 +1516,18 @@ export class Battle {
             const progress=clamp((this.tick-move.release)/(move.end-move.release),0,1)
             const bob=pendulumPoint(move,progress,this.walls)
             const at=segmentCircle(bullet,next,bob,17+bullet.radius)
-            if(at<blockedAt){breakable={target,at,weight:true};blockedAt=at}
+            if(at<blockedAt){breakable={target,at,kind:'weight'};blockedAt=at}
+          } else if(bullet.charged && move?.valves){
+            for(const valve of move.valves){
+              if(!valveOpen(move,valve.delay,this.tick))continue
+              const at=segmentCircle(bullet,next,valve,9+bullet.radius)
+              if(at<blockedAt){breakable={target,at,kind:'valve',delay:valve.delay};blockedAt=at}
+            }
           } else if(target.call) {
             const point=breakableCall(target.call,this.tick)
             const previous=point && (breakableCall(target.call,this.tick-1) ?? point)
             const at=point && previous ? movingHit(bullet,next,point,previous,8+bullet.radius) : Infinity
-            if(at<blockedAt){breakable={target,at,weight:false};blockedAt=at}
+            if(at<blockedAt){breakable={target,at,kind:'call'};blockedAt=at}
           }
         }
         for (const target of this.targets) {
@@ -1530,10 +1559,19 @@ export class Battle {
         }
       }
       if(breakable && breakable.at===blockedAt) {
-        const {target,at,weight}=breakable
-        if(!weight)this.finishFieldCall(target)
-        this.expose(target,weight ? 69 : 29)
-        this.show('ricochet',pointAt(bullet,next,at),{color:weight?'#ffe1a5':fieldSpeciesFor(target.data.id)!.color,form:'chime'})
+        const {target,at,kind}=breakable
+        let color='#ffe1a5'
+        if(kind==='valve' && target.move){
+          target.move.ventedDelay=breakable.delay
+          color='#9ae9d9'
+          this.sounds.push('bellows-draw')
+        }else if(kind==='weight')this.expose(target,69)
+        else if(kind==='call'){
+          this.finishFieldCall(target)
+          this.expose(target,29)
+          color=fieldSpeciesFor(target.data.id)!.color
+        }
+        this.show('ricochet',pointAt(bullet,next,at),{color,form:'chime'})
         continue
       }
       if (contact && contact.at === blockedAt && contact.at < wallAt) {

@@ -7,7 +7,7 @@ import {crossingArt,hasLandmark} from './crossing-art.ts'
 import {paintScoreSign,paintSoundPool} from './margin-art.ts'
 import { paintManeuver } from './encounter-art.ts'
 import { echoEnd, type EchoScore } from './echo-score.ts'
-import { moveColors,moveHints } from './encounter-motion.ts'
+import { moveColors,moveHints,rehearsalHint } from './encounter-motion.ts'
 import { paintDevice } from './habitat-device-art.ts'
 import { paintFieldCall } from './field-call-art.ts'
 import { arrivalCues } from './habitat-devices.ts'
@@ -1466,14 +1466,14 @@ function combatBossBar(ctx: Context, target: Target, name: string, center: numbe
     rect(ctx, x, y + 18, 1.4, 7, '#2d2339')
   }
   const attack = target.telegraph?.kind
-  const special=target.move && tick<target.move.release && tick<target.move.end ? target.move.kind : undefined
-  if(special){
-    const [label,hint]=moveHints[special],color=moveColors[special]
+  const warning=target.move && tick<target.move.release && tick<target.move.end ? target.move : undefined
+  if(warning){
+    const [label]=moveHints[warning.kind],color=moveColors[warning.kind]
     plate(ctx,center-39,y+30,78,19,'#202139e8',color+'67',4)
     text(ctx,label,center,y+40,11,color,'center')
     if(practicing){
       plate(ctx,center-109,y+51,218,20,'#162132dd','#7893a065',4)
-      text(ctx,hint,center,y+61,11,ink,'center',false,207)
+      text(ctx,rehearsalHint(warning),center,y+61,11,ink,'center',false,207)
     }
   } else if (attack === 'sweep' || attack === 'rails') {
     const color = attackArt[attack].fill

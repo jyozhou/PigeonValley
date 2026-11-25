@@ -1,4 +1,4 @@
-import { chordWaves,deckSounds,echoBeat,moveColors,pendulumPoint,twinPosition,windLane,type EncounterMove } from './encounter-motion.ts'
+import { chordWaves,deckSounds,echoBeat,moveColors,pendulumPoint,tideFootprint,tideReturnOpen,twinPosition,valveOpen,windLane,type EncounterMove } from './encounter-motion.ts'
 import { clamp, type Rect } from './math.ts'
 
 export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove, tick: number, walls: readonly Rect[], bounds: Rect) {
@@ -56,6 +56,18 @@ export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove
       ring(p.x,p.y,beat.live ? beat.radius * .76 : Math.max(3,beat.radius * (1 - clamp((beat.at-tick)/50,0,1))))
       trace(p.x-4,p.y,p.x+4,p.y)
     })
+    const foot=tideFootprint(move)
+    if(foot){
+      const window=tideReturnOpen(move,tick)
+      if(tick<echoBeat(move,1,tick).at+9){
+        ctx.strokeStyle='#b4ffdf';ctx.lineWidth=2;ctx.globalAlpha=window?.96:.46
+        for(const side of [-1,1]){
+          const x=foot.x+side*5,y=foot.y+side*3
+          trace(x-2,y+5,x,y);trace(x,y,x-3,y-4);trace(x,y,x+2,y-5)
+        }
+        if(window)ring(foot.x,foot.y,23)
+      }
+    }
     if(move.twinPath && tick<=move.release+34){
       const {from,to}=move.twinPath
       ctx.globalAlpha=.48;ctx.setLineDash([4,7]);trace(from.x,from.y,to.x,to.y);ctx.setLineDash([])
@@ -65,6 +77,7 @@ export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove
         ctx.beginPath();ctx.moveTo(p.x-15,p.y-5);ctx.lineTo(p.x-3,p.y-2);ctx.lineTo(p.x+2,p.y-7)
         ctx.lineTo(p.x+7,p.y-4);ctx.lineTo(p.x+13,p.y-5);ctx.lineTo(p.x+6,p.y+3)
         ctx.lineTo(p.x-1,p.y+7);ctx.closePath();ctx.fill()
+        ctx.strokeStyle='#ffefca';ctx.lineWidth=2;trace(p.x-4,p.y-7,p.x+2,p.y-9);trace(p.x+2,p.y-9,p.x+6,p.y-7)
       }
     }
   } else if (kind === 'chord') {
@@ -86,6 +99,14 @@ export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove
         trace(origin.x+Math.cos(a)*28,origin.y+Math.sin(a)*28,origin.x+Math.cos(a)*36,origin.y+Math.sin(a)*36)
       }
     }
+    if(move.caughtEcho){
+      const p=move.caughtEcho
+      ctx.strokeStyle='#f1e8b7';ctx.globalAlpha=.8;ctx.lineWidth=2
+      for(let i=0;i<3;i++){
+        const off=i*6
+        trace(p.x-5,p.y-15-off,p.x,p.y-18-off);trace(p.x,p.y-18-off,p.x+5,p.y-15-off)
+      }
+    }
   } else if (kind === 'undertow') {
     const lane=windLane(move,tick)
     if (move.returnLane!==undefined && tick<move.release+55) {
@@ -104,11 +125,29 @@ export function paintManeuver(ctx: CanvasRenderingContext2D, move: EncounterMove
     }
   } else {
     for (const deck of move.decks) {
+      if(deck.delay===move.ventedDelay)continue
       trace(deck.x,deck.y-1,deck.x+deck.w,deck.y-1)
       const height = kind === 'forge' ? 34 : 22
       for (let x=deck.x+Math.min(3,deck.w/2);x<deck.x+deck.w;x+=10) {
         const crest = deckSounds(move,deck,x,tick) ? height * (.76 + .22*Math.sin(tick*.38+x)) : 4
         trace(x,deck.y,x+3,deck.y-crest)
+      }
+    }
+    for(const valve of move.valves??[]){
+      const open=valveOpen(move,valve.delay,tick),vented=move.ventedDelay===valve.delay
+      ctx.globalAlpha=open?.98:vented?.72:.4
+      ctx.lineWidth=2.5
+      ctx.strokeStyle=vented?'#86e9de':open?'#fff1b0':'#cc896d'
+      trace(valve.x,valve.y+7,valve.x,valve.y+22)
+      ring(valve.x,valve.y,8)
+      const rotation=vented?1:0
+      for(let i=0;i<3;i++){
+        const a=i*Math.PI*2/3+rotation
+        trace(valve.x,valve.y,valve.x+Math.cos(a)*8,valve.y+Math.sin(a)*8)
+      }
+      if(vented)for(let i=0;i<3;i++){
+        const dy=(tick*1.2+i*6)%22
+        trace(valve.x-2, valve.y-12-dy,valve.x+2,valve.y-15-dy)
       }
     }
   }
