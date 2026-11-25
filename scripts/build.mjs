@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
-import { coreMusicCues } from '../src/sound-cues.ts'
+import { nativeAudioFiles } from '../src/sound-cues.ts'
 import { recordingIds, recordingPacks, recordingPath } from '../src/music-library.ts'
 
 const target = process.argv[2] ?? 'all'
@@ -24,8 +24,7 @@ async function prepare(name, out = `dist/${name}`) {
   await mkdir(out + '/gallery', { recursive: true })
   if (!serve) await writeSounds(out + '/sound', name !== 'wechat')
   if (name === 'wechat') {
-    for (const cue of coreMusicCues) {
-      const base = 'music-' + cue
+    for (const base of nativeAudioFiles) {
       await copyFile('art/music-core/' + base + '.mp3', out + '/sound/' + base + '.mp3')
       await rm(out + '/sound/' + base + '.wav', {force:true})
     }

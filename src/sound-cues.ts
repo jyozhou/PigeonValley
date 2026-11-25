@@ -18,6 +18,8 @@ export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'bo
   'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming','chick-sparrow','chick-tern','chick-starling','nest-home',
   'ink-dry','ink-answer',...landscapeCues,...flockCues] as const
 export const coreMusicCues = ['title', 'valley', 'hollow', 'tidal'] as const
+export const nativeMotifs = new Set<string>(['homecoming','tide-echo','nest-home','clear',...flockCues])
+export const nativeAudioFiles = [...coreMusicCues.map(cue=>'music-'+cue),...nativeMotifs]
 export const musicCues = [...coreMusicCues,...recordingIds]
 
 export type ShotVoice = typeof shotVoices[number]

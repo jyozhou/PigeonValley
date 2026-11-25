@@ -10,7 +10,7 @@ export type Sound = EffectSound
 export type Music = MusicCue
 
 const revision = typeof __PIGEON_AUDIO_REVISION__ === 'string' ? '?v=' + __PIGEON_AUDIO_REVISION__ : ''
-export const soundPath = (id: Sound) => 'sound/' + id + '.wav' + revision
+export const soundPath = (id: Sound,extension='wav') => 'sound/' + id + '.'+extension + revision
 export const musicPath = (id: Music, coreExtension: 'wav' | 'mp3' = 'wav') =>
   (isRecording(id) ? recordingPath(id) : 'sound/music-' + id + '.' + coreExtension) + revision
 

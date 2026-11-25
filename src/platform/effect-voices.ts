@@ -39,7 +39,7 @@ export class EffectVoices<Player extends EffectPlayer> {
   private lastHit = -Infinity
 
   constructor(private readonly create: () => Player, private readonly rewind: (player: Player) => void,
-    private readonly now: () => number) {}
+    private readonly now: () => number, private readonly path:(id:Sound)=>string=soundPath) {}
 
   play(id: Sound, gain=1) {
     const now = this.now()
@@ -50,7 +50,7 @@ export class EffectVoices<Player extends EffectPlayer> {
       if (!voice) return
       if (voice.startedAt !== -Infinity) this.rewind(voice.player)
       if (voice.id !== id) {
-        voice.player.src = soundPath(id)
+        voice.player.src = this.path(id)
         voice.id = id
       }
       voice.player.volume = (id === 'warning' ? .44 : id === 'hit' ? .58 : .72) * gain

@@ -2,11 +2,12 @@ import { Game } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
-import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
+import { musicFor, musicPath, soundPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
 import { audioLevels } from '../audio-levels.ts'
+import { nativeMotifs } from '../sound-cues.ts'
 import { isRecording, recordingPack } from '../music-library.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
@@ -60,7 +61,7 @@ const effects = new EffectVoices(() => {
   const sound = wx.createInnerAudioContext()
   sound.onError(() => {})
   return sound
-}, sound => sound.stop(), Date.now)
+}, sound => sound.stop(), Date.now,id=>soundPath(id,nativeMotifs.has(id)?'mp3':'wav'))
 const songs = new Map<Music, WxAudio>()
 const musicMix=new MusicMix<WxAudio>()
 const loadedPacks = new Set<string>()

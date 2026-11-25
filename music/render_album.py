@@ -1,6 +1,7 @@
 """Render the authored scorebook. The game ships the recordings and does not require Python or FFmpeg."""
 
 import argparse
+import json
 import math
 from pathlib import Path
 import subprocess
@@ -190,7 +191,7 @@ def render(score):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--encoder',default='ffmpeg')
-    parser.add_argument('--core',action='store_true',help='Also encode the four main-package themes from scripts/sounds.mjs')
+    parser.add_argument('--core',action='store_true',help='Also encode the main-package themes and longer musical cues')
     parser.add_argument('--out',type=Path,default=Path(__file__).resolve().parents[1]/'art'/'music')
     parser.add_argument('cues',nargs='*')
     args=parser.parse_args()
@@ -201,8 +202,9 @@ def main():
         dest.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory() as work:
             subprocess.run(['node',str(root/'scripts'/'sounds.mjs'),work],check=True)
-            for cue in ('title','valley','hollow','tidal'):
-                name='music-'+cue
+            files=json.loads(subprocess.check_output(['node','--input-type=module','-e',
+                "import {nativeAudioFiles} from './src/sound-cues.ts';console.log(JSON.stringify(nativeAudioFiles))"],cwd=root))
+            for name in files:
                 subprocess.run([args.encoder,'-hide_banner','-loglevel','error','-y','-i',str(Path(work)/(name+'.wav')),
                                 '-map_metadata','-1','-codec:a','libmp3lame','-b:a','56k',str(dest/(name+'.mp3'))],check=True)
     catalog=[*scores,*flyway_scores,*second_movements,*stall_songs,*echo_book,*nest_songs,*last_letters,*second_flocks]
