@@ -16,6 +16,7 @@ import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, typ
 import { coalsUnderfoot } from './rookery-calls.ts'
 import {bellAnswers,caughtByBell,emptyClasp,hangBell,ribbonConduct,turnInFlight,type BellSpec,type Conduct,type HangingBell} from './answering-bells.ts'
 import { aimLob } from './arcing-notes.ts'
+import {poolPace,replyHeadings,starterMark,starterPool,type InkedNote,type PerchMark,type SoundPool,type StaffSlot} from './score-margins.ts'
 import type {Danger,LastBlow} from './field-notes.ts'
 import { rememberFlight, retraceStep, touchesString, traceHeading, type FlightTrace, type PinnedString, type StringNeedle } from './flight-strings.ts'
 
@@ -108,6 +109,7 @@ interface Bullet extends Point {
   firedFrom?: Point
   brushed?: true
   conducted?:true
+  impression?:InkedNote
 }
 
 function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: readonly Rect[], field: Rect) {
@@ -245,6 +247,8 @@ export class Battle {
   }
   readonly strings: Partial<Record<'tap'|'charge',PinnedString>> = {}
   bells:(HangingBell & {payload:Payload})[]=[]
+  marks:PerchMark<Target>[]=[]
+  pools:SoundPool[]=[]
   readonly flightTrail: Point[] = []
   private brushReadyAt = 0
   private lastAttack?: 'tap' | 'charge'
@@ -410,10 +414,12 @@ export class Battle {
       delete this.echoes[slot]
       delete this.strings[slot]
       this.bells=this.bells.filter(b=>b.slot!==slot)
+      this.clearImpressions(slot)
       if (stats[slot].retrace || this.stats[slot].retrace) this.flightTrail.length = 0
     }
     if (this.loadout.accessory !== loadout.accessory) {
       this.bells=this.bells.filter(b=>!b.clasp)
+      this.clearImpressions('accessory')
       this.codaPrimed=false
       delete this.beats.tap
       this.criticalNotes = 0
@@ -434,6 +440,9 @@ export class Battle {
     if (this.result && (!freeRoam || this.result === 'dead')) return
     this.tick++
     this.sounds.length = 0
+    if(this.pools.length)this.pools=this.pools.filter(p=>p.expires>this.tick)
+    if(this.marks.length)this.marks=this.marks.filter(m=>m.expires>this.tick)
+    if(this.ammo<this.maxAmmo && this.stats.accessory.refrain==='pool-reload' && this.inSoundPool(this.reachableBodyCenter))this.ammoProgress++
     while (this.visuals.length && this.visuals[0].tick <= this.tick - 6) this.visuals.shift()
     if (this.ammo < this.maxAmmo && ++this.ammoProgress >= this.stats.ammoRegenTicks) {
       if (!this.ammo && this.stats.accessory.refrain === 'empty-reply') this.criticalNotes = 1
@@ -487,6 +496,8 @@ export class Battle {
     delete this.strings.tap
     delete this.strings.charge
     this.bells.length=0
+    this.marks.length=0
+    this.pools.length=0
     this.flightTrail.length = 0
   }
 
@@ -738,6 +749,7 @@ export class Battle {
       if (level === this.maxCharge && this.stats.accessory.refrain === 'full-charge-ammo') this.restoreAmmo(this.maxAmmo)
     }
     this.player.face = angle
+    if(this.marks.length)this.answerSign(slot,angle)
     const mode = charged ? this.stats.charge.mode : undefined
     const conduct=this.stats.charge.conduct ?? (this.stats.accessory.refrain==='conduct-notes'?ribbonConduct:undefined)
     if(manual && conduct)this.directTapNotes(this.reachableBodyCenter,angle,conduct)
@@ -815,7 +827,13 @@ export class Battle {
         ? { ...directed, pierce: shot.pierce + Number(charged), damage: shot.damage + Number(!charged) }
         : directed
       if (delay === 0) {
-        this.spawnBullet(origin, heading, note, false, charged, color).payload = payload
+        const bullet=this.spawnBullet(origin, heading, note, false, charged, color)
+        bullet.payload=payload
+        if(index===0 && !this.result && this.room.kind!=='training'){
+          const special=weapon.impression ?? (charged && this.stats.accessory.refrain==='pool-charge'?starterPool:
+            !charged && this.stats.accessory.refrain==='ink-tap'?starterMark:undefined)
+          if(special)bullet.impression={slot,spec:special,fromCharm:!weapon.impression}
+        }
       } else {
         this.volley.push({ tick: this.tick + delay, angle: heading, shot: note, charged, color, payload })
       }
@@ -830,6 +848,54 @@ export class Battle {
     this.bells=this.bells.filter(b=>b.slot!==slot||b.clasp!==clasp)
     this.bells.push({...point,spec,slot,heading,color,payload,damage:Math.max(1,power*spec.power),
       expires:this.tick+spec.duration,armed:this.tick+5,clasp})
+  }
+
+  private clearImpressions(slot:StaffSlot|'accessory'){
+    const owned=(i:{slot:StaffSlot;fromCharm:boolean})=>slot==='accessory'?i.fromCharm:i.slot===slot
+    this.marks=this.marks.filter(m=>!owned(m))
+    this.pools=this.pools.filter(p=>!owned(p))
+    for(const b of this.bullets)if(b.impression && owned(b.impression))b.impression.spent=true
+  }
+
+  private inSoundPool(p:Point){
+    return this.pools.some(field=>distance(field,p)<=field.spec.radius && this.clearPath(field,p))
+  }
+
+  private impress(bullet:Bullet,at:Point,bird?:Target){
+    const ink=bullet.impression
+    if(!ink || ink.spent)return
+    const {spec,slot,fromCharm}=ink
+    if(spec.kind==='mark'){
+      if(!bird)return
+      this.marks=this.marks.filter(m=>m.slot!==slot)
+      this.marks.push({bird,spec,slot,fromCharm,color:bullet.color,heading:Math.atan2(bullet.vy,bullet.vx),
+        damage:Math.max(1,bullet.damage*spec.gain),expires:this.tick+spec.duration})
+    }else{
+      this.pools=this.pools.filter(p=>p.slot!==slot)
+      const duration=this.stats.accessory.refrain==='pool-length'?Math.round(spec.duration*1.6):spec.duration
+      this.pools.push({...at,spec,slot,fromCharm,color:bullet.color,expires:this.tick+duration})
+    }
+    ink.spent=true
+  }
+
+  private answerSign(played:StaffSlot,angle:number){
+    const i=this.marks.findIndex(m=>m.slot!==played)
+    if(i<0)return
+    const [mark]=this.marks.splice(i,1)
+    const bird=mark.bird,charged=mark.slot==='charge'
+    if(bird.hp>0){
+      const gilded=this.stats.accessory.refrain==='signed-field' && this.inSoundPool(bird)
+      this.damageTarget(bird,Math.max(1,mark.damage*.42)+(gilded?3:0),mark.color,charged)
+    }
+    const headings=replyHeadings(mark,this.reachableBodyCenter,angle,this.targets,(a,b)=>this.clearPath(a,b))
+    const reply={count:1,spread:0,gap:0,speed:510,damage:mark.damage,pierce:1,life:53}
+    for(const heading of headings){
+      const note=this.spawnBullet(bird,heading,reply,false,charged,mark.color)
+      note.hitIds.push(bird.id)
+    }
+    this.show('ricochet',bird,{direction:headings[0],color:mark.color,form:'chime'})
+    this.sounds.push('shot-chime-1')
+    if(this.stats.accessory.refrain==='sign-refill')this.restoreAmmo(2)
   }
 
   private directTapNotes(origin:Point,angle:number,spec:Conduct){
@@ -1354,9 +1420,15 @@ export class Battle {
         continue
       }
       let pace=1
+      if(this.pools.length && !bullet.orbit && !bullet.trace){
+        for(const pool of this.pools){
+          const factor=poolPace(pool,bullet,bullet.hostile)
+          if(factor!==1 && this.clearPath(pool,bullet))pace=bullet.hostile?Math.min(pace,factor):Math.max(pace,factor)
+        }
+      }
       if(bullet.hostile && this.device?.kind==='basin'){
         const drag=tideDrag(this.device,bullet,this.tick)
-        if(drag<1 && this.clearPath(this.device,bullet))pace=drag
+        if(drag<1 && this.clearPath(this.device,bullet))pace=Math.min(pace,drag)
       }
       if (bullet.gravity) bullet.vy += bullet.gravity * DT * pace
       turnNote(bullet, bullet.curve===undefined?undefined:bullet.curve*pace)
@@ -1435,6 +1507,7 @@ export class Battle {
         let passed = false
         for (const { target, at } of hits) {
           if (target.hp <= 0) continue
+          if(bullet.impression)this.impress(bullet,pointAt(bullet,next,at),target)
           this.hitWithNote(target, bullet)
           bullet.hitIds.push(target.id)
           if (bullet.passes && this.passNote(bullet, pointAt(bullet,next,at))) {
@@ -1492,6 +1565,7 @@ export class Battle {
         continue
       }
       if (blockedAt !== Infinity) {
+        if(bullet.impression && blockedAt===wallAt)this.impress(bullet,pointAt(bullet,next,Math.max(0,blockedAt-.002)))
         if (bullet.needle) {
           this.pinString(bullet,pointAt(bullet,next,Math.max(0,blockedAt-.002)))
           continue

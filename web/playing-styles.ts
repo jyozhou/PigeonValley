@@ -2,7 +2,7 @@ import type {Accessory,ChargeAttack,TapAttack} from '../src/content.ts'
 
 export const playingStyles={
   volley:'多发与贯穿',terrain:'借墙与落点',set:'布置与召回',beat:'合拍与重音',
-  element:'元素配合',defend:'拦弹与格挡',stock:'补弹与弹匣',movement:'换位与踩踏',travel:'收益与补给',
+  score:'谱签与声场',element:'元素配合',defend:'拦弹与格挡',stock:'补弹与弹匣',movement:'换位与踩踏',travel:'收益与补给',
 } as const
 export type PlayingStyle=keyof typeof playingStyles
 type Gear=TapAttack|ChargeAttack|Accessory
@@ -15,10 +15,20 @@ export function stylesOf(g:Gear):PlayingStyle[]{
     if(g.bell || g.echoOrigin || g.retrace || s.tie || s.phrase?.kind==='nest' || s.phrase?.kind==='return' ||
         'conduct' in g && g.conduct || 'mode' in g && g.mode==='orbit')styles.add('set')
     if(g.rhythm || g.accent)styles.add('beat')
+    if(g.impression){
+      styles.add('score')
+      if(g.impression.kind==='pool'){
+        styles.add('terrain')
+        if(g.impression.voice!=='presto')styles.add('defend')
+      }else styles.add('set')
+    }
     if(g.bell || 'hush' in g && g.hush || 'mode' in g && g.mode==='guard')styles.add('defend')
     if(g.retrace || g.echoOrigin)styles.add('movement')
   }else{
     const r=g.refrain??''
+    if(['ink-tap','pool-charge','sign-refill','pool-length','pool-reload','signed-field'].includes(r))styles.add('score')
+    if(['sign-refill','pool-reload'].includes(r))styles.add('stock')
+    if(r==='pool-charge')styles.add('defend')
     if(g.extraPierce || g.trait==='turn-chime' || r==='beat-pierce')styles.add('volley')
     if(['bank-note','high-note','line-reload'].includes(r))styles.add('terrain')
     if(['line-reload','empty-bell','conduct-notes','caught-ammo'].includes(r))styles.add('set')

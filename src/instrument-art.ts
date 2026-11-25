@@ -16,6 +16,54 @@ function model(playing: Playing, grip: Point, rows: string[], mouth?: Point) {
 // Both the hand and the equipment card draw the same native pixels. A is the
 // equipment's accent. Grip and mouthpiece are actual pixels on each instrument.
 const models = {
+  'ink-pipa':model('pluck',[5,6],[
+    '.........gYg','........gYg','.......gwg','......gYg','....gwgg','..gYfYgw',
+    '.gfAAfYgw','gYAAfAfYw','gAAAfgfAw','wAAfgfAAw','.wgAfAgw','..wwggw',
+  ]),
+  'visitor-conch':model('blow',[5,4],[
+    '.........ff','.......lAfYl','......lAAAffl','YgwwggAAflAfAl','.wwggAAlAAAlAl','....sAAfAlffAl',
+    '.....lAfAAAls','.....lAAllss','......ssls','.......ss',
+  ],[0,3]),
+  'carbon-duo':model('blow',[5,4],[
+    '...........gm','..........gm','........gmmtt','YgggggggAAmmt','.wwggYAAmt.gg',
+    '...tmmmmtggYg','...ttttggAAg','......gAAtg','......gttg',
+  ],[0,3]),
+  'snowglass-thumb':model('pluck',[4,5],[
+    '...slsl','..lffflls','.sAfAfAfls','sAAflflfAls','sAfflflfAAs','sAAAlAlAAls',
+    '.sAlAAAAAs','..slAAAls','...slllss','.....ss',
+  ]),
+  'relay-fife':model('blow',[6,3],[
+    '..............gY','...........ggYgg','.......ggYAAgg','YggYgtAAkmg',
+    '.wwgAktmg','....ttg','......g','......gY','......tw',
+  ],[0,3]),
+  'glaze-udu':model('strike',[4,5],[
+    '....gYYg','....wgww','.....gYg','....gAAg','..gYfAAAgg',
+    '.wAflAAAsAg','wAAfAAAsksAw','wAAffAAAskAw','.wAAAAAAggw','..wAAgggAw','...wwggww',
+  ]),
+  'feather-sampler':model('strike',[5,5],[
+    '.....ggg','...gYfYAYg','..gAfAAAAYg','.gYAAfgAAfAg',
+    'gAAfgAAAfgAAg','wAAggYfAAAAAw','.wAAAAAAAAAw','..wwgAAAgww','....wwwww',
+  ]),
+  'reverse-string':model('pluck',[5,5],[
+    '...Yg..Yg','...gY.gY','....gYg','....gwg','..gggggw','.gYfAYfAg',
+    'gAfAfgAfAw','wAAfggfAAw','wAfggfgAAw','.gAfAAggw','..gYgggw','....ww',
+  ]),
+  'bookend-cymbals':model('strike',[5,4],[
+    '.......gY','......gYg','...gYggg','..gYfgY...gY','..gAfgg..gYg',
+    '.gAfgg..gYg','gAAAgg.gYg','wAggg.gAAgg','.wgwggAfAAw','.....wAAAAgw','......wgggw',
+  ]),
+  'marsh-khene':model('blow',[5,4],[
+    '......m...Y','....m.m.Y.m','....t.m.g.m','YggggAmAgAm','.wwggAAtAtm','....tAAtAtm',
+    '....tAtgAg','....tAtgAg','.....tggAg','.....tg.gt','........t',
+  ],[0,3]),
+  'tunnel-pipe':model('blow',[6,4],[
+    '...........gYYY','..........gYAAw','.........gYAAw','YgggggYggAAAw',
+    '.wwgggAkkAAw','.....gYAAkw','......gggw','......gYg','.......w',
+  ],[0,3]),
+  'moonwash-glass':model('strike',[5,6],[
+    '.lfll.....lf','.lAfl..lflAl','..lAls.lAfsAl','..slAs.lAlsAs','...sls.slssls','....l...l..l',
+    '..ggYgggYggYg','.wAAAsAAAsAAg','..wwwwwwwwww',
+  ]),
   'lintel-bell':model('shake',[5,2],[
     '...wwwwwww','..gYggggYg','..w..g..gw','.....g...w','....gYg..w','...gAfAg','.ggAAfAAg',
     '.YAfAAfAY','gYYYYYYYYg','.....g','....gfg',

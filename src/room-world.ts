@@ -5,7 +5,7 @@ import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK
 import { createEchoScore, echoParcel, echoStudies, type EchoScore } from './echo-score.ts'
 import { flywayFlocks } from './field-calls.ts'
 import { earlyFlocks } from './rookery-calls.ts'
-import { CROSSING_LAYOUT,ENSEMBLE_LAYOUT,NEST_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
+import { CROSSING_LAYOUT,ENSEMBLE_LAYOUT,MARGIN_LAYOUT,NEST_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
 import {crossingById,crossingPlan} from './coastal-crossings.ts'
 import {flyWithNest,nestFlights,nestGift,placeNest,type NestFlight,type NestState} from './nest-flight.ts'
 import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
@@ -18,8 +18,8 @@ import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = CROSSING_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, SHORE_LAYOUT, ROAD_LAYOUT, TEMPO_LAYOUT, ROOKERY_LAYOUT, ENSEMBLE_LAYOUT, NEST_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = MARGIN_LAYOUT
+const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, SHORE_LAYOUT, ROAD_LAYOUT, TEMPO_LAYOUT, ROOKERY_LAYOUT, ENSEMBLE_LAYOUT, NEST_LAYOUT, CROSSING_LAYOUT, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT

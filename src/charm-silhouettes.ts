@@ -1,6 +1,65 @@
 // Each line is a row of the miniature worn on the card and dropped into the room.
 const tile=(drawing:string)=>drawing.trim().split(/\s+/)
 export const charmSilhouettes={
+  'dotted-quill':tile(`
+    ........xx
+    ......xHAx
+    .....xHAxx
+    ....xHAAdx
+    ...xHAdxx
+    ..xHAxx
+    ..xAxx
+    .xgx..xxx
+    .gx..xHAdx
+    .....xxxx`),
+  'rest-stone':tile(`
+    .....xxx
+    ...xxHAxx
+    ..xHAAAAx
+    .xHAAhhAAx
+    .xAAxhxAAx
+    xAAAAhhAAdx
+    xAAAhxAAAdx
+    .xAAdAAddx
+    ..xxxxxxx`),
+  'paper-token':tile(`
+    ..xxxxxxxxx
+    .xHAAHAAAdx
+    .xHAghggAdx
+    ..xAAHAAAx
+    .xHAghAAAdx
+    .xAAAHggAdx
+    .xxxxxxxxxx`),
+  'pocket-sandglass':tile(`
+    ..xGGGGGGx
+    ...xHhhAx
+    ...xhAAhx
+    ....xhAx
+    .....gg
+    ....xhhx
+    ...xhAAhx
+    ...xAAAHx
+    ..xGGGGGGx`),
+  'reed-slippers':tile(`
+    ......xxx
+    ..xxx.xHAx
+    .xHAgxgAAx
+    .xAAgxgAdx
+    ..xHAxxAAx
+    ..xAgx.xAxx
+    .xHAgx.xAAgx
+    .xggxx..xggx
+    ..xxx....xx`),
+  'gilded-dot':tile(`
+    ....xxx
+    ...xHGgx
+    ..xGAAAgx
+    ..xgAHAgx
+    ...xgggx
+    ....gGg
+    ....ggg
+    .....gx
+    .....x`),
   'last-arrow-clasp':tile(`
     ......xx
     ....xxHgx

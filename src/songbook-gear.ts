@@ -76,4 +76,6 @@ export const refrainNames: Record<NonNullable<Accessory['refrain']>, string> = {
   'brush-note':'擦过敌弹补一枚弹药','line-reload':'每根弦第一次绊敌补两弹',
   'beat-ammo':'点射合句回复两弹','beat-pierce':'点射合句使下次蓄射贯穿 +2',
   'empty-bell':'用尽箭匣时挂瓶铃','conduct-notes':'手动蓄射可以指挥两枚在途点射音','caught-ammo':'悬铃或回吹拦弹时补两弹',
+  'ink-tap':'点射可写准线谱签','pool-charge':'蓄射可铺小慢板','sign-refill':'敲响谱签补两弹',
+  'pool-length':'声场延长六成','pool-reload':'在声场内双倍补弹','signed-field':'声场内响签追加 3 点伤害',
 }

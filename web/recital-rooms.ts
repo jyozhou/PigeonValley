@@ -48,6 +48,20 @@ export const recitalRooms:readonly Room[]=[
     platforms:[deck(52,454,114,13),deck(421,456,114,13),deck(220,507,98,12),deck(242,235,64,11)],
     spawns:[at('practice',92,298),at('practice',499,296),at('sentry',477,414)],rewardIds:[],
   },
+  {
+    id:'recital-script',name:'誊谱人的窗台',kind:'combat',region:'wind',form:'flat',
+    hint:'先给近处的厚谱架写签，再换另一种奏法，让回应穿过后方的哨兵。谱架上垂着的纸张能挨好几击。',
+    bounds:deck(16,174,581,386),start:{x:127,y:414},
+    platforms:[deck(27,431,164,13),deck(387,431,179,14),deck(221,322,74,12),deck(237,501,96,13)],
+    spawns:[at('score-stand',286,395),at('sentry',390,392),at('score-stand',492,385)],rewardIds:[],
+  },
+  {
+    id:'recital-sluice',name:'水钟的两道闸',kind:'combat',region:'rime',form:'flat',
+    hint:'低闸能挡住迎面来的音弹。把慢板送到闸边再穿出去，或在闸口铺急板，送自己的连音抢过水面。',
+    bounds:deck(18,159,564,404),start:{x:129,y:412},
+    platforms:[deck(18,432,164,13),deck(229,433,21,91),deck(364,443,21,91),deck(421,429,146,14)],
+    spawns:[at('needle',376,378),at('drummer',488,388),at('practice',482,279)],rewardIds:[],
+  },
 ]
 export const recitalById=(id:string)=>recitalRooms.find(r=>r.id===id)
 
@@ -62,4 +76,6 @@ export const writtenParts:readonly Recital[]=[
   {name:'让瓶铃回信穿过敌群',room:'recital-pickets',seed:350,loadout:{tap:'bottle-reed',charge:'outpost-chime',accessory:'answer-counter'}},
   {name:'让纸翼在空中转弯',room:'recital-rafters',seed:350,loadout:{tap:'paper-glider',charge:'tilt-baton',accessory:'pilgrims-case'}},
   {name:'短一步，长一步',room:'recital-return',seed:350,loadout:{tap:'heel-bells',charge:'falling-pears',accessory:'coda-pick'}},
+  {name:'在另一只鸟身上续写',room:'recital-script',seed:350,loadout:{tap:'ink-pipa',charge:'feather-sampler',accessory:'paper-token'}},
+  {name:'把两岸分成快板慢板',room:'recital-sluice',seed:350,loadout:{tap:'relay-fife',charge:'marsh-khene',accessory:'reed-slippers'}},
 ]

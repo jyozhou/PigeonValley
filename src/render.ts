@@ -4,6 +4,7 @@ import { guardianPortrait, guardianPortraits } from './guardian-portraits.ts'
 import { flightSheets, hasFlight, paintFlight, type FlightId } from './foe-sprites.ts'
 import {nestSheets,paintNest,type NestArtId} from './nest-art.ts'
 import {crossingArt,hasLandmark} from './crossing-art.ts'
+import {paintScoreSign,paintSoundPool} from './margin-art.ts'
 import { paintManeuver } from './encounter-art.ts'
 import { echoEnd, type EchoScore } from './echo-score.ts'
 import { moveColors,moveHints } from './encounter-motion.ts'
@@ -603,6 +604,7 @@ function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean
     ctx.restore()
   }
   ctx.restore()
+  for(const pool of battle.pools)paintSoundPool(ctx,pool,battle.tick,reduced)
   if (art.shell) {
     const { layer, area } = art.shell
     ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
@@ -1063,6 +1065,19 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean, pla
   const y = Math.round(target.y)
   const r = data.radius
   const color = target.flash > tick ? '#fff6e0' : foePalette[data.id] ?? gold
+  if(data.id==='score-stand'){
+    const paper=target.flash>tick?'#fff7da':'#e4cf9f'
+    line(ctx,x-9,y-12,x-9,y-23,'#9b845f',1.6)
+    line(ctx,x+9,y-12,x+9,y-23,'#9b845f',1.6)
+    rect(ctx,x-18,y-13,36,3,'#8e714e')
+    path(ctx,[x-15,y-11,x-2,y-9,x-2,y+12,x-16,y+9],paper,'#946f57')
+    path(ctx,[x-1,y-9,x+15,y-11,x+14,y+9,x-1,y+12],paper,'#946f57')
+    for(let i=0;i<Math.ceil(target.hp/data.hp*5);i++){
+      const sx=x-12+5.1*i,sy=y-3+(i%2)*3
+      rect(ctx,sx,sy,3,2,'#87635a');rect(ctx,sx+2,sy-4,1,5,'#87635a')
+    }
+    return
+  }
   if (data.behavior === 'dummy') {
     line(ctx, x, y - r - 16, x, y - r, color)
     path(ctx, [x - 3, y - r, x + 4, y - r, x + r, y + r - 3, x + r - 3, y + r, x - r + 3, y + r, x - r, y + r - 3], '#724d43', color)
@@ -1620,6 +1635,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       }
     }
   }
+  for(const mark of battle.marks)if(inside(mark.bird,nearView))paintScoreSign(ctx,mark,battle.tick,reduced)
   for(const bell of battle.bells){
     if(!inside(bell,nearView))continue
     const {x,y,color}=bell,voice=bell.spec.voice
