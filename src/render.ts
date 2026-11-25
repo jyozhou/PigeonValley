@@ -3,6 +3,7 @@ import alingCombat from '../art/aling-combat.png'
 import { guardianPortrait, guardianPortraits } from './guardian-portraits.ts'
 import { flightSheets, hasFlight, paintFlight, type FlightId } from './foe-sprites.ts'
 import {nestSheets,paintNest,type NestArtId} from './nest-art.ts'
+import {paintNorthboundLetter} from './northbound-letter-art.ts'
 import {crossingArt,hasLandmark} from './crossing-art.ts'
 import {paintScoreSign,paintSoundPool} from './margin-art.ts'
 import { paintManeuver } from './encounter-art.ts'
@@ -1592,6 +1593,8 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   ctx.translate(-camera.x, -camera.y)
   roomLayers(ctx, battle, visible, hollow, reduced, art)
   if (battle.device) paintDevice(ctx, battle.device, battle.tick, reduced)
+  if(battle.northboundLetter && !battle.result)paintNorthboundLetter(ctx,battle.northboundLetter,bodyCenter,
+    visible,battle.tick,reduced,getFlight('nest-starling')?.image)
   const world = game.world
   if (world) {
     for (const prop of world.props) if (inside(prop, nearView)) roomProp(ctx, prop, game, now)

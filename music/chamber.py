@@ -30,6 +30,7 @@ def chamber(cue, bpm, meters, groove, voices, form, verse):
 # Bass is in semitones above its root. Negative accompaniment degrees indicate
 # a voiced chord; positive degrees pick a single note. Timings are eighths.
 RHYTHMS = {
+    'letter-flight': ([(0,0,1.65),(3,7,1.1),(6,12,.8)],[(.5,0,.7),(2,2,.55),(3.5,-1,.75),(5,1,.56),(7,2,.52)],[(0,'brush'),(3,'paper'),(6,'heel')]),
     'bank-whistle': ([(0,0,1.8),(3,7,1)],[(1,1,.48),(2,-1,.6),(4,2,.55),(5,1,.7)],[(3,'paper')]),
     'shift-stamp': ([(0,0,1.25),(2,7,.8),(4,10,.84)],[(1,-1,.48),(3.5,1,.53),(5.5,-1,.54)],[(0,'forge'),(2,'rim'),(4,'heel'),(6,'chain')]),
     'braid': ([(0,0,1.1),(3,7,.9),(6,9,1)],[(1,1,.75),(2,2,.65),(4,0,.93),(5.5,2,.64),(7,1,.55)],[(0,'seedpod'),(3,'paper'),(6,'seedpod')]),

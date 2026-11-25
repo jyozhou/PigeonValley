@@ -4,12 +4,13 @@ import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadin
 import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
-import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
+import { angleTo, clamp, direction, distance, inside, pad, pointAt, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
 import { chargeCue, maneuverWarnings, shotCue, type EffectSound, type LandscapeCue, type ShotVoice } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fitFurnaceValves, fixTwinPath, makeMove, moveColors, pendulumPoint, tideReturnOpen, twinPosition, valveOpen, windLane, type EncounterMove } from './encounter-motion.ts'
 import {wallReplyAngles} from './guardian-relics.ts'
+import {offerLetter,passLetter,type NorthboundLetter} from './northbound-letter.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
 import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
@@ -204,6 +205,7 @@ export class Battle {
   readonly player = { x: 0, y: 0, vx: 0, vy: 0, hp: MAX_HP, radius: PLAYER_RADIUS, face: -0.5, invulnerable: 0 }
   readonly targets: Target[] = []
   incomingFlock?: {at:number;perches:Room['spawns']}
+  northboundLetter?:NorthboundLetter
   readonly bullets: Bullet[] = []
   readonly effects: (Point & { color: string; expires: number })[] = []
   readonly sounds: EffectSound[] = []
@@ -1050,9 +1052,10 @@ export class Battle {
         this.damageTarget(target, 1, elementArt.poison.color, false)
       }
       const { data } = target
-      if (target.hp <= 0 || !data.phases.length || this.tick <= target.id * 19 || this.tick < (target.exposedUntil ?? 0)) continue
+      if (target.hp <= 0 || !data.phases.length || this.tick <= target.id * 19) continue
+      const resting=this.tick<(target.exposedUntil??0)
       const nextPhase = data.phases[target.phase]
-      if (nextPhase && target.hp <= nextPhase.atHp && this.tick - target.phaseStartedAt >= 32) {
+      if (!resting && nextPhase && target.hp <= nextPhase.atHp && this.tick - target.phaseStartedAt >= 32) {
         target.phase++
         target.phaseStartedAt = this.tick
         target.attackIndex = 0
@@ -1063,6 +1066,8 @@ export class Battle {
         this.show('phase', target, { level: target.phase, hostile: true })
         this.sounds.push('boss-phase')
       }
+      if(data.id==='north-albatross' && target.phase===3 && this.carryNorthboundLetter(target))continue
+      if(resting)continue
       if (this.updateFieldCall(target) || this.updateManeuver(target,diving) || this.updateEnemyAttack(target)) continue
       const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
       if (data.behavior === 'skimmer') {
@@ -1265,6 +1270,25 @@ export class Battle {
       this.receiveHit({ vx: Math.cos(move.heading), vy: Math.sin(move.heading), color: moveColors[kind], damage: 1 },kind,target.data.id)
       this.playerPose = this.animation.sample(this)
     }
+    return true
+  }
+
+  private carryNorthboundLetter(target:Target) {
+    const lamps=this.device
+    if(lamps?.kind!=='post' || this.player.hp<=0 || this.northboundLetter?.state==='delivered')return false
+    const body=this.reachableBodyCenter
+    const letter=this.northboundLetter??=offerLetter(lamps.first,lamps.second,body,this.tick)
+    const previous={x:this.previousPlayer.x,y:this.previousPlayer.y-13}
+    const event=passLetter(letter,previous,body,this.tick,(from,to)=>this.clearPath(from,to))
+    if(event==='carried')this.sounds.push('chick-starling')
+    if(event!=='delivered')return false
+    lamps.lastPass=this.tick
+    target.telegraph=undefined
+    target.firePlan=undefined
+    target.attackAt=this.tick+136
+    this.expose(target,105)
+    this.damageTarget(target,6,'#fff1c4',false)
+    this.show('gear',letter.to,{color:'#c4f7de',level:2})
     return true
   }
 
@@ -1950,10 +1974,6 @@ function turnNote(note: { vx: number; vy: number }, curve?: number) {
   const vx = note.vx * cos - note.vy * sin
   note.vy = note.vx * sin + note.vy * cos
   note.vx = vx
-}
-
-function pointAt(from: Point, to: Point, fraction: number): Point {
-  return { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction }
 }
 
 function movingHit(from: Point, to: Point, target: Point, previous: Point, radius: number) {

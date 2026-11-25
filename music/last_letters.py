@@ -1,8 +1,22 @@
-"""A furnace stretto and four pieces for putting an instrument down after a flight."""
+"""Two guardian finales and four pieces for putting an instrument down after a flight."""
 from chamber import chamber
 
 
 last_letters = [
+    # A whistle takes the northern horn's rising fifth. The viola turns toward home before the whistle does.
+    chamber('carry-the-last-letter',123,(6,6,8,6),'letter-flight','whistle viola mandolin upright','aBCa', '''
+Dadd9|A4 D5:2 E5 F#5 _|_:2 D4 F#4 A4:2
+G6|G5:2 E5 D5 B4 _|B4:2 A4 G4 D4:2
+Bm7|F#5:2 A5 B5 A5 F#5 E5 _|D5:2 B4:2 F#4 A4 B4 D5
+Asus4|E5 D5 A4:3 _|A4:2 _ E4 F#4 A4
+Gmaj7|B4 D5 G5:2 A5 G5|G4:2 _ B4 A4 G4
+Dmaj9|F#5:2 E5 D5 A4 B4|A4 D5:2 C#5 B4 A4
+Em9|E5 G5 B5:2 A5 G5 E5 D5|G4:2 B4 D5 E5:2 _ B4
+A7|C#5 E5:2 G5 F#5 _|A4:3 _ E4 G4
+Bm7|D5:3 B4 A4 F#4|F#5:2 E5 D5 B4 _
+Gmaj9|B4 D5 G5 E5:2 _|D5:2 B4 A4 G4 _
+Em7|G5 F#5 E5:2 D5 B4 G4 _|E4 G4 B4:2 D5:2 B4 G4
+A7|A4 E5 C#5:2 B4 _|G4:2 E4 C#4 A3 _'''),
     chamber('all-the-pipes',143,(7,7,8,6),'last-stoke','mutedcornet spinet metal rubberbass','aBCACB', '''
 Dm|D5 A4 D5 F5 E5 D5 A4|_ F4 A4 _ D4:2 _
 Ebmaj7|Eb5 G5 Bb5:2 A5 G5 _|G4:2 _ Bb4 G4 Eb4 _

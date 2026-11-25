@@ -5,6 +5,9 @@ export const clamp = (n: number, low: number, high: number) => Math.min(high, Ma
 export const inside = (p: Point, r: Rect) =>
   p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+export function pointAt(from: Point, to: Point, fraction: number): Point {
+  return { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction }
+}
 export const direction = (angle: number): Point => ({ x: Math.cos(angle), y: Math.sin(angle) })
 export const angleTo = (a: Point, b: Point) => Math.atan2(b.y - a.y, b.x - a.x)
 export const pad = (r: Rect, radius: number): Rect =>

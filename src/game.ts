@@ -2,7 +2,7 @@ import { Battle } from './battle.ts'
 import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { flightPages, type FlightPage } from './flight-journal.ts'
-import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, type GearSlot, type Loadout, type Room } from './content.ts'
+import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, distance, inside, segmentRect, type Point, type Rect } from './math.ts'
@@ -593,8 +593,7 @@ export class Game {
             halfButton('下一页', 370, 1, () => { this.practicePage = (this.practicePage + 1) % pages }))
         }
         if (this.practiceRooms.length) {
-          const three=this.practicePageRooms.some(r=>r.id==='heart')
-          const last=three?3:2
+          const last=Math.max(...this.practicePageRooms.map(verseCount))
           const verse=Math.min(this.practiceVerse,last)
           const label=['初奏','变奏','最终乐章'][verse-1]
           const choice=button('起练乐段 · '+label,430,()=>{

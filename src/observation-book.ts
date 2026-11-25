@@ -60,7 +60,7 @@ const polar=[
   sight('ribbon-kite','homing-berth',263,22,'彩带在身后铺成长尾，收翼时彩带就成了准线。','让俯冲掠过身旁，换到它的侧后方。它还会回身撒扇音。'),
   sight('dusk-ray','falling-calendar',290,21,'暮光鳐在长夜里慢慢翻身，翼缘亮起一圈音点。','穿过环音后再横移一次，避开紧跟的一枚瞄准音。'),
   sight('lantern-swift','pilgrim-pier',81,22,'衔灯雨燕把信投向邮路另一端，自己随信而行。','先飞出发亮的邮路。可利用羽邮灯转送音弹，截住它。'),
-  sight('north-albatross','return-beacon',81,23,'信天翁舒开长翼，白灯下的风忽然有了方向。','飞出发亮的侧风带。绕到羽邮灯一侧，让灯替你转送音弹。'),
+  sight('north-albatross','return-beacon',81,23,'信天翁舒开长翼，白灯下的风忽然有了方向。','借羽邮灯转送音弹。终奏时从椋鸟处接信，送到另一盏灯，可以平息侧风。'),
 ]
 export const birdPages=[
   {region:'wind',title:'风谷',color:'#bbd9b1',birds:wind},

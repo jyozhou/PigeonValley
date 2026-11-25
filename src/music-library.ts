@@ -73,6 +73,7 @@ const nestSongs={
   'stamp-with-a-wing':{title:'邮戳上还有一道翼印',pack:'aurora',style:'长短信号 · 拇指琴、颤音琴与低频脉冲'},
 } as const
 const lastLetters={
+  'carry-the-last-letter':{title:'请替我捎上最后一封',pack:'aurora',style:'邮燕终奏 · 木哨、中提琴与曼陀铃错步'},
   'all-the-pipes':{title:'打开所有的音管',pack:'kiln',style:'七拍急板 · 弱音铜号、拨弦键琴与炉链'},
   'fold-the-map':{title:'把地图折回口袋',pack:'wind',style:'五六拍交替 · 毡槌琴与轻口琴'},
   'water-in-the-envelope':{title:'信封里带来的潮水',pack:'tide',style:'六八拍船歌 · 陶笛、大提琴与竖琴'},

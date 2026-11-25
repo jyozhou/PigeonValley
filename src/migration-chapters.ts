@@ -45,6 +45,7 @@ function guardian(id: string, hp: number, maneuver: EncounterMotion, first: type
   return { id, hp, radius: 26, speed: 100, period: 8.2, behavior: 'boss', maneuver,
     phases: [{ atHp: hp, attacks: [first] }, { atHp: Math.ceil(hp * .48), attacks: [second, first] }] }
 }
+const northGuardian=guardian('north-albatross',92,'undertow',halo,crescent)
 export const migrationEnemies: EnemyDefinition[] = [
   foe('spool-shrike','patrol',6,12,78,6.1,[droplet]),
   foe('ember-redstart','weave',7,12,69,6.7,[seedSpray]),
@@ -69,7 +70,8 @@ export const migrationEnemies: EnemyDefinition[] = [
   guardian('keel-crane', 73, 'quake', droplet, chattering),
   guardian('dial-heron', 78, 'pendulum', clockCross, chattering),
   guardian('eclipse-twin', 64, 'shadow', crescent, clockCross),
-  guardian('north-albatross', 92, 'undertow', halo, crescent),
+  {...northGuardian,phases:[...northGuardian.phases,{atHp:26,
+    attacks:[phrase('fan',2,68,8,154,152,43),droplet]}]},
 ]
 
 // Coordinates in the authored room are scaled and mirrored as a unit, preserving the passages inside each landmark.

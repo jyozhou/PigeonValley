@@ -63,7 +63,8 @@ export function musicFor(game: Game): Music | undefined {
   if(game.scene==='chapterBook')return musicForRoom(roomById(game.selectedChapter.entry)!)
   if (game.scene === 'ending' || game.scene === 'flightBook' && game.flightBook?.from === 'ending') {
     if(game.ending?.result==='loss')return 'fold-the-map'
-    if(game.rehearsingChapter)return secondThemes[game.rehearsingChapter.boss]
+    if(game.rehearsingChapter)return game.rehearsingChapter.boss==='return-beacon'?'carry-the-last-letter':
+      game.rehearsingChapter.boss==='heart'?'all-the-pipes':secondThemes[game.rehearsingChapter.boss]
     return game.ending?.result==='win'?homecoming(game.ending,!!game.journal.data.profile.tideEcho).song:'title'
   }
   if (game.scene === 'flightBook' || game.scene === 'birdBook') return 'title'
@@ -80,6 +81,8 @@ export function musicFor(game: Game): Music | undefined {
     const theme=flockThemes[room.id]
     if(theme)return theme
   }
+  if(room?.id==='return-beacon' && game.battle?.targets.some(t=>t.data.id==='north-albatross' && t.phase>=3))
+    return 'carry-the-last-letter'
   if(room?.id==='heart' && (game.battle?.result==='clear' || game.scene==='route' || game.scene==='reward' ||
       game.battle?.targets.some(t=>t.data.id==='chorus' && t.phase>=3)))return 'all-the-pipes'
   if (room?.kind === 'boss' && secondThemes[room.id] && (game.battle?.result === 'clear' ||

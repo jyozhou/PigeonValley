@@ -379,6 +379,10 @@ export function solidTerrain(room: Room): readonly Rect[] {
   return room.contour ? [...room.platforms, ...room.contour, ...(room.attachedPlatforms ?? [])] : room.platforms
 }
 
+export function verseCount(room:Room){
+  return room.kind==='boss'?Math.max(1,...room.spawns.map(s=>enemyById(s.enemy)?.phases.length??1)):1
+}
+
 const platform = (x: number, y: number, w: number): Rect => ({ x, y, w, h: 10 })
 const spawn = (enemy: string, x: number, y: number) => ({ enemy, x, y })
 const start = { x: 138, y: 643 }
