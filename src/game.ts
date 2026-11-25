@@ -17,11 +17,12 @@ import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEcho
 import { trialRoom } from './trial-room.ts'
 import { deviceHints } from './habitat-devices.ts'
 import { fieldSpeciesFor } from './field-calls.ts'
-import {readBlow} from './field-notes.ts'
+import {birdName,readBlow} from './field-notes.ts'
+import {ObservationBook,fieldPoses,observationRoom,type FieldPose} from './observation-book.ts'
 import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook'
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void
   ware?:{item:Offer|'medicine'|'crystal';name:string;detail:string;price:number;sold:boolean} }
 export interface CombatViewport { screen: Rect; safe: Rect }
@@ -113,7 +114,8 @@ export class Game {
   equipmentSlot: GearSlot = 'tap'
   practiceStatus?: string
   practicePage = 0
-  practiceVariation = false
+  private practiceVerse=1
+  observation?:ObservationBook
   error?: string
   saving = false
   private practiceRoom?: string
@@ -544,15 +546,38 @@ export class Game {
             halfButton('下一页', 370, 1, () => { this.practicePage = (this.practicePage + 1) % pages }))
         }
         if (this.practiceRooms.length) {
-          const choice=button(this.practiceVariation ? '起练乐段 · 变奏' : '起练乐段 · 初奏',430,()=>{
-            this.practiceVariation=!this.practiceVariation
+          const three=this.practicePageRooms.some(r=>r.id==='heart')
+          const last=three?3:2
+          const verse=Math.min(this.practiceVerse,last)
+          const label=['初奏','变奏','最终乐章'][verse-1]
+          const choice=button('起练乐段 · '+label,430,()=>{
+            this.practiceVerse=verse%last+1
           })
           actions.push(choice)
         }
         if (lifeBonus < MAX_LIFE_BONUS && feathers >= this.lifeCost)
           actions.push(halfButton(`生命 +1 · ${this.lifeCost} 回声`,493,0,()=>this.upgradeLife()))
         if (wins && !this.run) actions.push(halfButton('单生命挑战',493,1,()=>this.start(true)))
-        return [...actions, button('返回标题', 551, () => this.open('title'))]
+        return [...actions,halfButton('返回标题',551,0,()=>this.open('title')),halfButton('谷中鸟谱',551,1,()=>this.watchBirds())]
+      }
+      case 'birdBook': {
+        const book=this.observation
+        if(!book)return []
+        const here=book.page.birds
+        return [
+          {title:'上一地',bounds:{x:28,y:50,w:54,h:38},act:()=>book.turn(-1)},
+          {title:'下一地',bounds:{x:278,y:50,w:54,h:38},act:()=>book.turn(1)},
+          ...here.map((b,i)=>({title:birdName(b.foe),card:true,bounds:book.tile(i),act:()=>book.select(i)})),
+          ...fieldPoses.map((title,i)=>({title,primary:book.pose===i,bounds:{x:40+i*95,y:358,w:90,h:32},act:()=>{book.pose=i as FieldPose}})),
+          halfButton('返回训练册',555,0,()=>this.open('practice')),
+          {...halfButton('去栖地试练',555,1,()=>{
+            const bird=book.bird
+            const previous=this.battle,world=this.world
+            this.audition(observationRoom(bird),this.run?.loadout??STARTER_LOADOUT,'返回鸟谱',()=>{
+              this.battle=previous;this.world=world;this.open('birdBook')
+            },bird.seed^bird.depth)
+          }),primary:true},
+        ]
       }
       default:
         return []
@@ -900,6 +925,12 @@ export class Game {
     this.world = undefined
     this.battle = new Battle(seededRoom(training, 0, 0), STARTER_LOADOUT)
     this.open('training')
+  }
+
+  watchBirds(){
+    if(this.scene!=='title' && this.scene!=='practice')return
+    this.observation=new ObservationBook(this.journal.data.profile.bosses)
+    this.open('birdBook')
   }
 
   start(challenge = false, replaySeed?: number) {
@@ -1301,7 +1332,7 @@ export class Game {
     const maxHp = MAX_HP + this.journal.data.profile.lifeBonus
     const depth = bossChapters[id]?.depth ?? 3
     const arena = seededRoom(room, this.run?.seed ?? 0, depth)
-    this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT, maxHp, maxHp,0,this.practiceVariation?2:1)
+    this.battle = new Battle(arena, this.run?.loadout ?? STARTER_LOADOUT,maxHp,maxHp,0,this.practiceVerse)
     this.open('battle')
   }
 

@@ -26,6 +26,7 @@ import shoreMaterials from '../art/gallery/shore-materials.jpg'
 import sparrowMerchant from '../art/gallery/sparrow-merchant.png'
 import northernPost from '../art/gallery/northern-post.jpg'
 import {readBlow} from './field-notes.ts'
+import type {ObservationBook} from './observation-book.ts'
 import {homecoming} from './flight-journal.ts'
 import { paintSparrow,stalls } from './sparrow-merchant.ts'
 import { paintHabitatShell, habitatStone } from './habitat-material.ts'
@@ -1857,8 +1858,8 @@ function header(ctx: Context, value: string, y: number, detail?: string) {
   if (detail) text(ctx, detail, 180, y + 29, 12, muted, 'center', false, 274)
 }
 
-function gearText(ctx: Context, value: string, x: number, y: number, maxWidth: number, color: string, lines = 3) {
-  ctx.font = '11px sans-serif'
+function wrappedText(ctx: Context, value: string, x: number, y: number, maxWidth: number, color: string, lines = 3,size=11) {
+  ctx.font = size+'px sans-serif'
   const rows: string[] = []
   let row = ''
   for (const char of value) {
@@ -1871,7 +1872,7 @@ function gearText(ctx: Context, value: string, x: number, y: number, maxWidth: n
   if (row) rows.push(row)
   rows.slice(0, lines).forEach((line, index) => {
     const display = index === lines - 1 && rows.length > lines ? line.slice(0, -1) + '…' : line
-    text(ctx, display, x, y + index * 13, 11, color, 'left', false, maxWidth)
+    text(ctx, display, x, y + index * (size+2), size, color, 'left', false, maxWidth)
   })
 }
 
@@ -1950,7 +1951,7 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
   const detailY = y + 64 + gear.attributes.length * 14
   const detailBottom = y + h - (gear.affixes.length ? 42 : 13)
   const detailLines = Math.min(5, Math.max(1, 1 + Math.floor((detailBottom - detailY) / 13)))
-  gearText(ctx, gear.detail, x + 12, detailY, w - 24, ink, detailLines)
+  wrappedText(ctx, gear.detail, x + 12, detailY, w - 24, ink, detailLines)
   gear.affixes.forEach((value, index) => {
     const row = y + h - 25 + index * 15
     const color = changed?.[index] ? candidate ? gained : threat : gold
@@ -2167,6 +2168,41 @@ function defeatArt(ctx: Context, drawBird: BirdPainter, weaponId: string) {
   feather(ctx, 216, 222, 15, '#e5bc89')
   sparkle(ctx, 120, 161, 3, '#d3daba87')
   sparkle(ctx, 249, 137, 4, '#c5d5b989')
+}
+
+function birdBook(ctx:Context,book:ObservationBook,view:Rect,art:(id:FlightId)=>Artwork|undefined) {
+  const {bird,page}=book,tone=page.color
+  const paint=(id:string,cel:number,x:number,y:number,side:number)=>{
+    const sheet=hasFlight(id)?art(id):undefined
+    if(!sheet){feather(ctx,x-7,y+6,15,tone);return}
+    const unit=sheet.width/3
+    ctx.imageSmoothingEnabled=false
+    ctx.drawImage(sheet.image,cel*unit,0,unit,unit,Math.round(x-side/2),Math.round(y-side/2),side,side)
+  }
+  rect(ctx,view.x,view.y,view.w,view.h,'#14262ab3')
+  plate(ctx,18,27,324,585,'#182d31ed',tone+'aa',8)
+  text(ctx,'谷中鸟谱',180,39,11,tone,'center',true)
+  text(ctx,page.title,180,70,23,ink,'center',true,180)
+  line(ctx,33,98,327,98,tone+'60')
+  page.birds.forEach((entry,i)=>{
+    const {x,y,w,h}=book.tile(i),selected=i===book.index
+    plate(ctx,x,y,w,h,selected?'#455343':'#243a3e',selected?tone:'#476061',4)
+    paint(entry.foe,0,x+w/2,y+h/2,40)
+    if(selected)rect(ctx,x+6,y+h-3,w-12,2,tone)
+  })
+  plate(ctx,31,170,298,176,'#dfddbd','#abb79e',5)
+  const grid='#a0ad9240'
+  for(let i=0;i<5;i++)line(ctx,43,208+i*22,317,208+i*22,grid)
+  paint(bird.foe,book.pose,109,257,133)
+  const origin=roomById(bird.room)!
+  text(ctx,book.name,181,225,21,'#283b39','left',true,135)
+  text(ctx,book.caption,182,251,12,'#59694e')
+  text(ctx,origin.name,182,277,14,'#364c49','left',false,133)
+  text(ctx,book.phrases,182,302,11,'#516258','left',false,134)
+  plate(ctx,31,405,298,136,'#263c3c','#53685f',4)
+  wrappedText(ctx,bird.appearance,45,429,270,ink,2,14)
+  line(ctx,45,468,315,468,tone+'55')
+  wrappedText(ctx,bird.tactic,45,489,270,tone,3,14)
 }
 
 function flightJournal(ctx: Context, book: NonNullable<Game['flightBook']>) {
@@ -2650,10 +2686,11 @@ export class Renderer {
     const view = this.viewport.screen
     const coda=game.scene==='ending' && game.ending?.result==='win' ? homecoming(game.ending,!!game.journal.data.profile.tideEcho):undefined
     const illustratedEnding=!!coda?.art
-    const battle = illustratedEnding ? undefined : game.battle
+    const watching=game.scene==='birdBook'?game.observation:undefined
+    const battle = illustratedEnding || watching ? undefined : game.battle
     const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
     const book = game.flightBook
-    const place = book?.pages[book.page].place
+    const place = watching?.page.region ?? book?.pages[book.page].place
     const key = place ? place === 'wind' ? 'valley' : place : coda?.art ? coda.art : room?.region === 'hollow' || room?.region === 'tidal' ? room.region :
       migrationRegion(room?.region) ?? (room ? 'valley' : 'title')
     if (battle) this.follow(battle, battle !== this.previousBattle)
@@ -2687,7 +2724,8 @@ export class Renderer {
     if (battle && !book) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
-    if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
+    if(watching && !game.error)birdBook(ctx,watching,view,this.flight)
+    else if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
       overlay(ctx, game, view, coda, this.playerPainter, portrait, boss, game.scene==='shop' ? this.image('merchant') : undefined)
     controls(ctx, game, trainingArt)
     if (game.saving) {

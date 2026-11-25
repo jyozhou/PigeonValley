@@ -60,7 +60,7 @@ export function musicFor(game: Game): Music | undefined {
     if(game.ending?.result==='loss')return 'fold-the-map'
     return game.ending?.result==='win'?homecoming(game.ending,!!game.journal.data.profile.tideEcho).song:'title'
   }
-  if (game.scene === 'flightBook') return 'title'
+  if (game.scene === 'flightBook' || game.scene === 'birdBook') return 'title'
   const room = game.battle?.room ??
     ((game.scene === 'route' || game.scene === 'reward') && game.run ? roomById(game.run.room) : undefined)
   if(room && (game.scene==='shop' || game.scene==='shopPreview'))return marketThemes[room.region??'wind']

@@ -33,6 +33,8 @@ const names: Record<string,string> = {
   ...Object.fromEntries(Object.entries(fieldSpecies).map(([id,s])=>[id,s.name])),
 }
 export type Danger = AttackKind|EncounterMotion|CallKind|'falling-ice'
+export function birdName(foe:string){return names[foe]??foe}
+export function attackName(kind:Danger){return hazards[kind][0]}
 export interface LastBlow {kind:Danger;foe?:string;tick:number}
 export function validBlow(value:unknown):value is LastBlow {
   if(!value || typeof value!=='object')return false
