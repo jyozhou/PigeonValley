@@ -358,6 +358,7 @@ export interface Room {
   enemyEnergy?: number
   echoStudy?: true
   nestFlight?: true
+  secondFlock?:{after:number;cue:import('./sound-cues.ts').FlockCue}
   roadInstrument?: RoadInstrument
   guardianMotion?: EncounterMotion
   bounds?: Rect

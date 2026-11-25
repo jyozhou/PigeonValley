@@ -4,19 +4,21 @@ import type {Room} from './content.ts'
 import type {RoomCard,RoomForm} from './room-cards.ts'
 import type {RecordingId} from './music-library.ts'
 import type {RoadInstrument} from './road-instruments.ts'
+import {antiphonSites} from './antiphon-sites.ts'
 
 type Deck=readonly [left:number,top:number,right:number,bottom:number]
-type Coast='wind'|'hollow'|'tidal'
-interface Crossing {
+export interface Crossing {
   id:string
   name:string
-  region:Coast
+  region:NonNullable<Room['region']>
   form:RoomForm
   hint:string
   memory:string
   song:RecordingId
   device?:RoadInstrument
-  cast:readonly [string,string,string]
+  cast:readonly string[]
+  seats?:readonly (readonly [number,number])[]
+  answer?:Room['secondFlock']
   card:Pick<RoomCard,'kind'|'title'|'foes'|'energyRate'|'coinRate'|'chestCoins'|'chestEnergy'|'shop'|'extraGear'|'healing'|'chestHeal'>
   chest?:Room['chestGear']
   fixed:readonly Deck[]
@@ -75,21 +77,23 @@ export const crossings:readonly Crossing[]=[
     fixed:[[0,.69,.31,.74],[.69,.53,1,.58],[0,.31,.26,.36],[.48,.24,.54,.39]],
     forks:[[[.32,.47,.45,.51],[.56,.65,.71,.69],[.70,.30,.85,.34]],[[.27,.55,.40,.60],[.58,.39,.75,.43],[.49,.73,.64,.77]]]},
 ]
-export const crossingById:ReadonlyMap<string,Crossing>=new Map(crossings.map(site=>[site.id,site]))
-const colors={wind:'#bad5a3',hollow:'#e7ae83',tidal:'#a6dcdb'}
+const allSites=[...crossings,...antiphonSites]
+export const crossingById:ReadonlyMap<string,Crossing>=new Map(allSites.map(site=>[site.id,site]))
+const colors={wind:'#bad5a3',hollow:'#e7ae83',tidal:'#a6dcdb',canopy:'#bfdc9e',rime:'#a9dce9',belfry:'#edc38d',aurora:'#b7e6d5'}
 export function crossingCard(site:Crossing):RoomCard{
   return {...site.card,id:`song-${site.form}`,form:site.form,color:colors[site.region]}
 }
 export function crossingPlan(site:Crossing,alternate:boolean){return [...site.fixed,...site.forks[Number(alternate)]]}
-export const crossingRooms:Room[]=crossings.map(site=>{
+export const crossingRooms:Room[]=allSites.map(site=>{
   const platforms=crossingPlan(site,false).map(([x,y,right,bottom])=>({
     x:FIELD.x+x*FIELD.w,y:FIELD.y+y*FIELD.h,w:(right-x)*FIELD.w,h:(bottom-y)*FIELD.h,
   }))
-  const positions=[[.75,.58],[.46,.31],[.29,.52],[.65,.70],[.80,.31],[.22,.18],[.53,.14],[.81,.16]]
+  const positions=site.seats??[[.75,.58],[.46,.31],[.29,.52],[.65,.70],[.80,.31],[.22,.18],[.53,.14],[.81,.16]]
   const seats=positions.map(([u,v])=>({x:FIELD.x+u*FIELD.w,y:FIELD.y+v*FIELD.h}))
     .filter(p=>platforms.every(w=>!inside(p,pad(w,18))))
   if(seats.length<site.cast.length)throw new Error('Missing starting perch in '+site.id)
   const spawns=site.cast.map((enemy,i)=>({...seats[i],enemy}))
   return {id:site.id,name:site.name,kind:'combat',region:site.region,form:site.form,hint:site.hint,
-    start:{x:138,y:643},platforms,spawns,rewardIds:site.region==='wind'?['plucked','reed']:['reed','horn'],chestGear:site.chest}
+    start:{x:138,y:643},platforms,spawns,rewardIds:site.region==='wind'?['plucked','reed']:['reed','horn'],chestGear:site.chest,
+    ...(site.answer?{secondFlock:site.answer}:{})}
 })

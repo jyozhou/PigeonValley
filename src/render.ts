@@ -1544,10 +1544,10 @@ function project(point: Point, camera: Point, view: Rect): Point {
 }
 
 function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect, safe: Rect) {
-  const active = battle.targets.filter(target => target.hp > 0)
+  const active:readonly Point[] = battle.incomingFlock?.perches ?? battle.targets.filter(target => target.hp > 0)
   if (active.some(target => inside(project(target, camera, view), view))) return
   const center = battle.bodyCenter
-  const target = active.reduce<Target | undefined>((nearest, next) =>
+  const target = active.reduce<Point | undefined>((nearest, next) =>
     !nearest || distance(next, center) < distance(nearest, center) ? next : nearest, undefined)
   if (!target) return
   const spot = project(target, camera, view)
@@ -1557,7 +1557,7 @@ function enemyDirection(ctx: Context, battle: Battle, camera: Point, view: Rect,
   const dx = Math.cos(angle), dy = Math.sin(angle)
   ring(ctx, x, y, 10, '#422e43')
   path(ctx, [x + dx * 7, y + dy * 7, x - dx * 5 - dy * 4, y - dy * 5 + dx * 4,
-    x - dx * 5 + dy * 4, y - dy * 5 - dx * 4], threat)
+    x - dx * 5 + dy * 4, y - dy * 5 - dx * 4], battle.incomingFlock ? lightTitle : threat)
 }
 
 const aimDial = { radius: 31, extendAfterDrag: 17, white: '#fffdf7', charged: '#ffac42' }
@@ -1609,6 +1609,21 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       }
     }
   } else if (battle.room.id === 'gate') chest(ctx, 176, 676, battle.result === 'clear')
+  if(battle.incomingFlock){
+    const progress=1-(battle.incomingFlock.at-battle.tick)/84, color=battle.room.card?.color??lightTitle
+    ctx.save()
+    for(const p of battle.incomingFlock.perches){
+      if(!inside(p,nearView))continue
+      ctx.globalAlpha=.53+progress*.41
+      const span=reduced?12:7+11*progress
+      for(const side of [-1,1]){
+        line(ctx,p.x,p.y+1,p.x+side*7,p.y-6,color,2.3)
+        line(ctx,p.x+side*7,p.y-6,p.x+side*span,p.y-8,color,2)
+      }
+      line(ctx,p.x-6,p.y+7,p.x+6,p.y+7,color,1.5)
+    }
+    ctx.restore()
+  }
   for (const target of battle.targets) {
     if (!target.hp) continue
     if (battle.room.kind === 'training' && battle.tutorial === 'stomp') {
@@ -1787,7 +1802,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
   const regionArrival = battle.room.id === 'gate' || battle.room.id === 'kiln' || chapters.some(chapter => chapter.sites[0].id === battle.room.id)
   const local = migrationRegion(battle.room.region)
   const stop=isRoadStop(battle.device)?battle.device:undefined
-  const arrivalCue = world?.nest ? '雏鸟在等你。蓄一声，带它回风门。' : stop ? roadHints[stop.kind] : regionArrival && local && battle.device ? arrivalCues[local] : undefined
+  const arrivalCue = battle.room.secondFlock ? '两队接唱。见到羽影，第二队就要到了。' : world?.nest ? '雏鸟在等你。蓄一声，带它回风门。' : stop ? roadHints[stop.kind] : regionArrival && local && battle.device ? arrivalCues[local] : undefined
   const arrivalDuration = arrivalCue ? 207 : 105
   const card = battle.room.card
   if ((regionArrival || card || stop) && game.scene === 'battle' && battle.tick < arrivalDuration) {

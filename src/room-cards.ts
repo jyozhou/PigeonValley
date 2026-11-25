@@ -23,6 +23,7 @@ export const ENSEMBLE_LAYOUT = 23
 export const NEST_LAYOUT = 24
 export const CROSSING_LAYOUT = 25
 export const MARGIN_LAYOUT = 26
+export const ANTIPHON_LAYOUT = 27
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`

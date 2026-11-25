@@ -201,6 +201,7 @@ export class Battle {
   // x/y register the sprite and terrain collider near the boots. Use bodyCenter to locate the character.
   readonly player = { x: 0, y: 0, vx: 0, vy: 0, hp: MAX_HP, radius: PLAYER_RADIUS, face: -0.5, invulnerable: 0 }
   readonly targets: Target[] = []
+  incomingFlock?: {at:number;perches:Room['spawns']}
   readonly bullets: Bullet[] = []
   readonly effects: (Point & { color: string; expires: number })[] = []
   readonly sounds: EffectSound[] = []
@@ -278,7 +279,10 @@ export class Battle {
     this.roll = randomSource(seed)
     Object.assign(this.player, room.start, { hp: clamp(hp ?? maxHp, 1, maxHp) })
     this.bulletWalls = { 3: this.walls.map(wall => pad(wall, 3)), 4: this.walls.map(wall => pad(wall, 4)) }
-    if (room.kind !== 'training') room.spawns.forEach((_, index) => this.addTarget(index,openingVerse))
+    if (room.kind !== 'training') {
+      const count=room.secondFlock?clamp(room.secondFlock.after,1,room.spawns.length):room.spawns.length
+      for(let i=0;i<count;i++)this.addTarget(i,openingVerse)
+    }
     this.playerPose = this.animation.sample(this)
   }
 
@@ -289,10 +293,10 @@ export class Battle {
     const phase=data.behavior==='boss' && Number.isInteger(openingVerse)?clamp(openingVerse,1,data.phases.length):1
     const movement=data.phases[phase-1]
     this.targets.push({ id: index, x: spawn.x, y: spawn.y, origin: spawn, previous: { x: spawn.x, y: spawn.y }, data, hp:phase>1?movement.atHp:data.hp,
-      flash: 0, phase, phaseStartedAt: 0, attackIndex: 0,
-      attackAt: (movement?.attacks[0].cycle ?? 0) + index * 19,
-      callAt: fieldSpeciesFor(data.id) ? 53 + index * 31 : undefined,
-      maneuverAt: data.maneuver || this.room.guardianMotion ? 87 + index * 43 : undefined })
+      flash: 0, phase, phaseStartedAt: this.tick, attackIndex: 0,
+      attackAt: this.tick + (movement?.attacks[0].cycle ?? 0) + index * 19,
+      callAt: fieldSpeciesFor(data.id) ? this.tick + 53 + index * 31 : undefined,
+      maneuverAt: data.maneuver || this.room.guardianMotion ? this.tick + 87 + index * 43 : undefined })
   }
 
   private findTarget(bulletRadius: 3 | 4) {
@@ -476,7 +480,15 @@ export class Battle {
       this.result = 'dead'
       this.show('death', this.bodyCenter)
     } else if (this.targets.length && this.targets.every(target => target.hp <= 0)) {
-      if (this.room.kind !== 'training' || this.tutorial === 'stomp') {
+      if(this.room.secondFlock && this.targets.length<this.room.spawns.length){
+        if(!this.incomingFlock){
+          this.incomingFlock={at:this.tick+84,perches:this.room.spawns.slice(this.targets.length)}
+          this.sounds.push(this.room.secondFlock.cue)
+        }else if(this.tick>=this.incomingFlock.at){
+          for(let i=this.targets.length;i<this.room.spawns.length;i++)this.addTarget(i)
+          this.incomingFlock=undefined
+        }
+      }else if (this.room.kind !== 'training' || this.tutorial === 'stomp') {
         if (this.room.kind === 'training') this.tutorial = 'done'
         this.result = 'clear'
         this.sounds.push('clear')
@@ -493,6 +505,7 @@ export class Battle {
 
   openClearedField() {
     this.result = 'clear'
+    this.incomingFlock=undefined
     this.bullets.length = 0
     this.volley.length = 0
     this.targets.length = 0

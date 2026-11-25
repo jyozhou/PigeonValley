@@ -78,6 +78,12 @@ const shotTiers = [
 
 const note = (voice, midi, time, length, gain, drive = .32) => ({ voice, midi, time, length, gain, drive })
 const motifs = {
+  'flock-whistle':[note('reed',78,0,.13,.54),note('reed',85,.17,.20,.48)],
+  'flock-shift':[note('drum',48,0,.14,.69),note('drum',55,.16,.12,.60),note('horn',60,.35,.28,.45)],
+  'flock-reed':[note('harp',74,0,.17,.65),note('reed',81,.11,.12,.42),note('harp',83,.26,.24,.53)],
+  'flock-ferry':[note('chime',86,0,.30,.52),note('horn',59,.23,.25,.33),note('chime',81,.39,.23,.45)],
+  'flock-hour':[note('zither',73,0,.12,.58),note('zither',68,.11,.12,.52),note('chime',80,.30,.26,.49)],
+  'flock-beacon':[note('horn',62,0,.24,.43),note('reed',74,.19,.18,.41),note('harp',81,.38,.26,.54)],
   'vane-song':[note('reed',79,0,.11,.50,.20),note('reed',86,.066,.15,.54,.18)],
   'bellows-draw':[note('drum',49,0,.105,.70,.20),note('horn',55,.03,.14,.35,.12)],
   'bellows-fire':[note('drum',43,0,.17,.72,.68),note('horn',50,.04,.22,.60,.65),note('zither',62,.091,.14,.37,.38)],

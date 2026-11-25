@@ -195,7 +195,7 @@ export class Game {
     if(!this.gearTrial || !this.battle)return ''
     const {targets,tick}=this.battle
     const defeated=targets.filter(t=>t.hp<=0).length
-    return `${(tick*TICK_MS/1000).toFixed(1)} 秒　·　击破 ${defeated}/${targets.length}　·　受击 ${this.gearTrial.wounds} 次`
+    return `${(tick*TICK_MS/1000).toFixed(1)} 秒　·　击破 ${defeated}/${this.battle.room.spawns.length}　·　受击 ${this.gearTrial.wounds} 次`
   }
   get trialReturnLabel() { return this.gearTrial?.returnLabel }
   get isBossPractice() { return this.practiceRoom !== undefined }
@@ -371,7 +371,7 @@ export class Game {
       const hidden = bossChapters[id]?.hidden
       const clockApproach = id === 'missing-hour' || id === 'orphan-minute'
       const landmarkLabel = hidden ? '可选首领' : tideApproach ? '可赴潮镜庭' : clockApproach ? '可寻黑刻' :
-        room.kind === 'boss' ? '章节首领' : generated.echoStudy ? '回声藏谱' : generated.nestFlight ? '送雏归巢' : undefined
+        room.kind === 'boss' ? '章节首领' : generated.secondFlock ? '两队接唱' : generated.echoStudy ? '回声藏谱' : generated.nestFlight ? '送雏归巢' : undefined
       const chest = generated.chestGear && gearById(generated.chestGear.slot, generated.chestGear.id)?.name
       const chestBenefit = chest ? `宝箱含 ${chest}` : ''
       return { id, name: room.name, detail: hidden ? (tidal ? '可选首领 · 听潮鸮' : '可选首领 · 黑刻双影') :
@@ -746,7 +746,7 @@ export class Game {
       for (const id of new Set(this.battle.sounds)) this.sound(id)
     }
     if (this.world) {
-      for (const target of this.battle.targets) this.world.addDefeat(target, this.battle.targets.length)
+      for (const target of this.battle.targets) this.world.addDefeat(target, this.battle.room.spawns.length)
       this.collectResources(false)
       if(this.world.nest && this.battle.player.hp>0){
         const first=this.battle.firstChargeMs

@@ -5,7 +5,8 @@ import { bossChapters, chapters } from './migration-chapters.ts'
 import { flywaySites } from './flyway-sites.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import {crossingRooms} from './coastal-crossings.ts'
-import {CROSSING_LAYOUT} from './room-cards.ts'
+import {ANTIPHON_LAYOUT,CROSSING_LAYOUT} from './room-cards.ts'
+import {antiphonSites} from './antiphon-sites.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID } from './tide-court.ts'
 
 type Stage = { room: string; heal?: number } | { region: 'wind' | 'hollow'; exclude: string }
@@ -129,7 +130,14 @@ const coastalShowcase:readonly ShowcaseStage[]=[
     'salt-stairs':[['cool-flue','water-trough'],[TIDE_COURT_ID]],'tidal-semaphore':[['glass','lamp-wicket'],[TIDE_COURT_ID]]}},
   ...flywayShowcase.slice(7),
 ]
-const showcaseFor = (layout?: number) => layout !== undefined && layout>=CROSSING_LAYOUT ? coastalShowcase : layout !== undefined && layout >= FLYWAY_LAYOUT ? flywayShowcase :
+const antiphonShowcase:readonly ShowcaseStage[]=coastalShowcase.map((stage,depth)=>{
+  if(depth%4!==2 || !('from' in stage))return stage
+  const invitation=antiphonSites[Math.floor(depth/4)].id
+  return {from:Object.fromEntries(Object.entries(stage.from).map(([from,[left,right]])=>
+    [from,[left,right.length===1 && bossChapters[right[0]]?.hidden ? right : [...right,invitation]]]))}
+})
+const showcaseFor = (layout?: number) => layout !== undefined && layout>=ANTIPHON_LAYOUT ? antiphonShowcase :
+  layout !== undefined && layout>=CROSSING_LAYOUT ? coastalShowcase : layout !== undefined && layout >= FLYWAY_LAYOUT ? flywayShowcase :
   layout !== undefined && layout >= MIGRATION_LAYOUT ? migrationShowcase : layout !== undefined && layout >= TIDE_APPROACH_LAYOUT ? tideApproachShowcase :
   layout === TIDE_LAYOUT ? tideShowcase : layout === EXPEDITION_LAYOUT ? expandedShowcase : showcase
 
@@ -265,6 +273,7 @@ export function validateCampaigns() {
   validateShowcase(migrationShowcase)
   validateShowcase(flywayShowcase)
   validateShowcase(coastalShowcase)
+  validateShowcase(antiphonShowcase)
 }
 
 function validateShowcase(stages: readonly ShowcaseStage[]) {
