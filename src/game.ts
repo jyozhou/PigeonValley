@@ -501,7 +501,9 @@ export class Game {
         const { ending } = this
         if (!ending) return [button('返回标题', 548, () => this.open('title'))]
         const replay = ending.campaign === SHOWCASE_CAMPAIGN && ending.layout === ROOM_LAYOUT ? '重玩此种子' : '用此种子开局'
-        return [{title:'翻开航路手记',bounds:{x:52,y:414,w:256,h:34},act:()=>this.showFlightBook('ending')},
+        const loss=ending.result==='loss'
+        return [{title:'翻开航路手记',bounds:{x:loss?38:52,y:414,w:loss?138:256,h:36},act:()=>this.showFlightBook('ending')},
+          ...(loss?[{title:'重练失利房间',bounds:{x:184,y:414,w:138,h:36},act:()=>this.rehearseLoss(ending)}]:[]),
           button('再次挑战', 492, () => this.start(ending.challenge), undefined, true),
           halfButton(replay, 548, 0, () => this.start(ending.challenge, ending.seed)),
           halfButton('返回标题', 548, 1, () => this.open('title'))]
@@ -521,7 +523,11 @@ export class Game {
       case 'flightBook': {
         const book = this.flightBook
         if (!book) return []
-        const controls = [button(book.from === 'paused' ? '返回暂停' : book.from === 'ending' ? '返回结算' : '返回战绩',565,()=>this.open(book.from))]
+        const back=book.from === 'paused' ? '返回暂停' : book.from === 'ending' ? '返回结算' : '返回战绩'
+        const recent=this.journal.data.profile.lastFlight
+        const revisit=book.from==='settings' && this.settingsReturn==='title' && book.state==='loss' && book.page===book.pages.length-1 && recent?.result==='loss'
+        const controls = revisit ? [halfButton(back,565,0,()=>this.open(book.from)),
+          halfButton('重练失利房间',565,1,()=>this.rehearseLoss(recent))] : [button(back,565,()=>this.open(book.from))]
         if (book.page > 0) controls.push(halfButton('上一章',505,0,()=>{book.page--}))
         if (book.page+1 < book.pages.length) controls.push(halfButton('下一章',505,1,()=>{book.page++}))
         return controls
@@ -910,6 +916,21 @@ export class Game {
     this.flightBook = {pages,page:pages.length-1,seed:source.seed,depth:source.depth,state:'result' in source ? source.result : 'active',from,
       ...('lastBlow' in source && source.lastBlow ? {lastBlow:source.lastBlow}:{})}
     this.open('flightBook')
+  }
+
+  private rehearseLoss(record:FlightRecord) {
+    if(record.result!=='loss' || (this.scene!=='ending' && this.scene!=='flightBook'))return
+    const previous=this.scene, book=this.flightBook, battle=this.battle, world=this.world
+    const template=roomById(record.trail[record.trail.length-1])
+    if(!template)return
+    const room=previous==='ending' && battle?.room.id===template.id ? battle.room :
+      record.layout ? seededRoom(template,record.seed,record.depth,record.layout) : template
+    this.audition(room,record.loadout,previous==='ending'?'返回结算':'返回航路手记',()=>{
+      this.battle=battle
+      this.world=world
+      this.flightBook=book
+      this.open(previous)
+    },record.seed ^ record.depth)
   }
 
   private restartRun() {
