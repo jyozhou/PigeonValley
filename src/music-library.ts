@@ -79,7 +79,15 @@ const lastLetters={
   'a-minute-for-home':{title:'留一分钟给归途',pack:'belfry',style:'切分小步 · 班多钮、曼陀铃与拨奏低音'},
   'the-valley-writes-back':{title:'山谷终于回了信',pack:'aurora',style:'双声卡农 · 长笛、古提琴与颤音琴'},
 } as const
-export const recordings = { ...firstVolume,...chamberVolume,...secondMovements,...marketSongs,...shrineSongs,...nestSongs,...lastLetters }
+const flockSongs = {
+  'a-whistle-across':{title:'哨声过了河',pack:'wind',style:'对岸接唱 · 双笛六八拍与曼陀铃'},
+  'the-next-shift':{title:'把火交给下一班',pack:'kiln',style:'换班踏歌 · 弱音短号与低音单簧管'},
+  'two-woven-voices':{title:'一枝摇醒两只巢',pack:'canopy',style:'三三二轮唱 · 马林巴与陶笛'},
+  'two-ice-piers':{title:'对岸的冰比我先响',pack:'rime',style:'冰渡短歌 · 弓擦玻璃与大提琴'},
+  'two-rows-of-reeds':{title:'两排簧管的对话',pack:'belfry',style:'交错拍双声部 · 羽管键琴与低音单簧管'},
+  'the-lamps-answer':{title:'第二座白灯回话',pack:'aurora',style:'邮路双灯 · 合成器与口琴'},
+} as const
+export const recordings = { ...firstVolume,...chamberVolume,...secondMovements,...marketSongs,...shrineSongs,...nestSongs,...lastLetters,...flockSongs }
 export type RecordingId = keyof typeof recordings
 export const recordingIds = Object.keys(recordings) as RecordingId[]
 export const recordingRegions = [...new Set(recordingIds.map(id=>recordings[id].pack))]
@@ -87,7 +95,7 @@ export const regionTitles = {wind:'风谷',kiln:'星窑',tide:'潮镜支路',can
 const packs = new Map(recordingIds.map(id => {
   const region = recordings[id].pack
   const south=['wind','kiln','tide','canopy'].includes(region)
-  const pack = id in lastLetters?'last-letters':id in nestSongs?'fledglings':id in shrineSongs ? (south?'shrines-south':'shrines-north') : id in marketSongs ? (south?'market-south':'market-north') :
+  const pack = id in flockSongs?'antiphons':id in lastLetters?'last-letters':id in nestSongs?'fledglings':id in shrineSongs ? (south?'shrines-south':'shrines-north') : id in marketSongs ? (south?'market-south':'market-north') :
     id in secondMovements ? (south ? 'night-south' : 'night-north')
     : region + (id in chamberVolume ? '-chamber' : '')
   return [id,pack]

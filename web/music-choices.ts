@@ -17,6 +17,8 @@ export const musicScenes = {
   'rime-study':'霜玻 · 冰下双星','belfry-study':'钟城 · 失针的晚祷','aurora-study':'极昼 · 白昼签收',
   'wind-chick':'风谷 · 系红线的麻雀','rime-chick':'霜玻 · 错过船的燕鸥','aurora-chick':'极昼 · 送信的椋鸟',
   'kiln-last':'炉心 · 第三乐章',loss:'折返 · 战败', 'tide-ending':'归巢 · 潮声','hour-ending':'归巢 · 钟声','duet-ending':'归巢 · 双声',
+  'wind-flock':'双哨亭 · 对岸来信','kiln-flock':'换班廊 · 第二班','canopy-flock':'双巢 · 接唱',
+  'rime-flock':'双泊冰渡 · 对岸','belfry-flock':'簧管阁 · 应答','aurora-flock':'双灯 · 第二座白灯',
 } as const
 export type MusicScene = keyof typeof musicScenes
 export type MusicChoices = Partial<Record<MusicScene,RecordingId>>
@@ -33,6 +35,8 @@ const exceptions: Partial<Record<Music,MusicScene>> = {
   'red-thread-skip':'wind-chick','the-ferry-waits':'rime-chick','stamp-with-a-wing':'aurora-chick',
   'all-the-pipes':'kiln-last','fold-the-map':'loss','water-in-the-envelope':'tide-ending',
   'a-minute-for-home':'hour-ending','the-valley-writes-back':'duet-ending',
+  'a-whistle-across':'wind-flock','the-next-shift':'kiln-flock','two-woven-voices':'canopy-flock',
+  'two-ice-piers':'rime-flock','two-rows-of-reeds':'belfry-flock','the-lamps-answer':'aurora-flock',
 }
 export function sceneForSong(song: Music) {
   return exceptions[song] ?? (isRecording(song) ? recordings[song].pack : undefined)

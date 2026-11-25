@@ -38,6 +38,10 @@ const siteThemes: Readonly<Partial<Record<string,RecordingId>>> = {
   'letter-cloud':'letters-for-north','pilgrim-pier':'letters-for-north','falling-calendar':'orbit-post','polar-mail':'orbit-post',
 }
 const fledglingSongs={sparrow:'red-thread-skip',tern:'the-ferry-waits',starling:'stamp-with-a-wing'} as const
+const flockThemes: Readonly<Partial<Record<string,RecordingId>>> = {
+  'second-whistle':'a-whistle-across','shift-bell':'the-next-shift','braided-nests':'two-woven-voices',
+  'floe-ferry':'two-ice-piers','organ-loft':'two-rows-of-reeds','twin-beacons':'the-lamps-answer',
+}
 export function musicForRoom(room: Room): Music {
   if (room.kind === 'boss' && guardianThemes[room.id]) return guardianThemes[room.id]
   const site = siteThemes[room.id] ?? crossingById.get(room.id)?.song
@@ -69,6 +73,11 @@ export function musicFor(game: Game): Music | undefined {
   if(chick && game.world?.state.nest && game.battle?.result==='clear' &&
       ['field','story','equipment','reward'].includes(game.scene))return fledglingSongs[chick.species.bird]
   if(score && game.battle?.result==='clear' && ['field','story','equipment','reward','route'].includes(game.scene))return score.study.song
+  if(room?.secondFlock && (game.battle?.incomingFlock || (game.battle?.targets.length ?? 0)>room.secondFlock.after ||
+      game.battle?.result==='clear' || game.scene==='route')){
+    const theme=flockThemes[room.id]
+    if(theme)return theme
+  }
   if(room?.id==='heart' && (game.battle?.result==='clear' || game.scene==='route' || game.scene==='reward' ||
       game.battle?.targets.some(t=>t.data.id==='chorus' && t.phase>=3)))return 'all-the-pipes'
   if (room?.kind === 'boss' && secondThemes[room.id] && (game.battle?.result === 'clear' ||

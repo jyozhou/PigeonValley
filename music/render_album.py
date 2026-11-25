@@ -19,6 +19,7 @@ from stall_songs import stall_songs
 from echo_book import echo_book
 from nest_songs import nest_songs
 from last_letters import last_letters
+from second_flocks import second_flocks
 from scorebook import scores
 
 RATE = 32000
@@ -204,7 +205,7 @@ def main():
                 name='music-'+cue
                 subprocess.run([args.encoder,'-hide_banner','-loglevel','error','-y','-i',str(Path(work)/(name+'.wav')),
                                 '-map_metadata','-1','-codec:a','libmp3lame','-b:a','56k',str(dest/(name+'.mp3'))],check=True)
-    catalog=[*scores,*flyway_scores,*second_movements,*stall_songs,*echo_book,*nest_songs,*last_letters]
+    catalog=[*scores,*flyway_scores,*second_movements,*stall_songs,*echo_book,*nest_songs,*last_letters,*second_flocks]
     if set(args.cues)-{s.cue for s in catalog}:parser.error('Unknown recording')
     for score in catalog:
         if args.cues and score.cue not in args.cues:continue
@@ -215,7 +216,7 @@ def main():
                 stream.setparams((2,2,RATE,0,'NONE','not compressed'));stream.writeframes(audio.tobytes())
             target=args.out/(score.cue+'.mp3')
             subprocess.run([args.encoder,'-hide_banner','-loglevel','error','-y','-i',str(wav),'-map_metadata','-1',
-                '-codec:a','libmp3lame','-b:a','64k','-ar',str(RATE),str(target)],check=True)
+                '-codec:a','libmp3lame','-b:a','56k' if score in second_flocks else '64k','-ar',str(RATE),str(target)],check=True)
             print(f'{score.cue:18} {len(audio)/RATE:5.1f}s  {target.stat().st_size//1024} KiB',flush=True)
 
 

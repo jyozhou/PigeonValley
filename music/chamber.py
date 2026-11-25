@@ -30,6 +30,12 @@ def chamber(cue, bpm, meters, groove, voices, form, verse):
 # Bass is in semitones above its root. Negative accompaniment degrees indicate
 # a voiced chord; positive degrees pick a single note. Timings are eighths.
 RHYTHMS = {
+    'bank-whistle': ([(0,0,1.8),(3,7,1)],[(1,1,.48),(2,-1,.6),(4,2,.55),(5,1,.7)],[(3,'paper')]),
+    'shift-stamp': ([(0,0,1.25),(2,7,.8),(4,10,.84)],[(1,-1,.48),(3.5,1,.53),(5.5,-1,.54)],[(0,'forge'),(2,'rim'),(4,'heel'),(6,'chain')]),
+    'braid': ([(0,0,1.1),(3,7,.9),(6,9,1)],[(1,1,.75),(2,2,.65),(4,0,.93),(5.5,2,.64),(7,1,.55)],[(0,'seedpod'),(3,'paper'),(6,'seedpod')]),
+    'ferry-stroke': ([(0,0,3.6)],[(1,1,1.75),(3.5,2,1.32)],[(3,'water')]),
+    'loft-invention': ([(0,0,1.8),(3,7,1.1)],[(.5,2,.63),(2,0,.6),(3.5,1,.72),(5,2,.7)],[(1,'keytap'),(4,'rim')]),
+    'beacon-duet': ([(0,0,2.8),(4,7,1.05),(6.5,12,.75)],[(0,1,2.1),(3,2,1.75),(5.5,-1,1.45)],[(0,'subkick'),(2,'paper'),(4,'subkick'),(7,'clap')]),
     'last-stoke': ([(0,0,1.16),(3,0,.82),(5,7,1.12),(7,10,.83)],[(.5,-1,.61),(2,1,.58),(3.5,0,.91),(5.5,-1,.49),(7,2,.68)],[(0,'forge'),(2,'chain'),(3.5,'hide'),(5,'heel'),(7,'rim')]),
     'folded-map': ([(0,0,3.6)],[(1.5,1,1.75),(3,2,1.7)],[]),
     'sea-letter': ([(0,0,2.65),(3,7,1.85)],[(1,0,1.2),(2,1,.95),(4,2,1.1),(5,3,.78)],[(3,'water')]),
@@ -83,7 +89,7 @@ def orchestra(score):
     foot, hands, taps = RHYTHMS[score.groove]
     sections = {'a':0,'b':4,'c':8}
     held = score.groove in ('tea','cradle','estuary','underice','airmail','sled-song','shell-mirror','post-wave',
-                            'open-air','banked-coal','still-ice','radio-silence','winter-oar','folded-map','home-canon','sea-letter')
+                            'open-air','banked-coal','still-ice','radio-silence','winter-oar','folded-map','home-canon','sea-letter','ferry-stroke')
     for section_no,letter in enumerate(score.form):
         quiet = letter.islower()
         for within in range(4):
