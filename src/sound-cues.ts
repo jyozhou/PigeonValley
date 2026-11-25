@@ -1,5 +1,6 @@
 import { recordingIds, type RecordingId } from './music-library.ts'
 import type { EncounterMotion } from './migration-chapters.ts'
+import {sealCues} from './flight-song.ts'
 
 export const shotVoices = ['harp', 'zither', 'reed', 'horn', 'chime', 'drum'] as const
 const instrumentBanks = {
@@ -36,11 +37,12 @@ export type FlockCue=typeof flockCues[number]
 export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
   'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', ...Object.values(maneuverWarnings), 'warn-reply','cadence',
   'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming','chick-sparrow','chick-tern','chick-starling','nest-home',
-  'ink-dry','ink-answer',...landscapeCues,...flockCues] as const
+  'ink-dry','ink-answer',...landscapeCues,...flockCues,...sealCues] as const
 export const coreMusicCues = ['title', 'valley', 'hollow', 'tidal'] as const
 export const nativeMotifs = new Set<string>(['homecoming','tide-echo','nest-home','clear',...flockCues,
   'warn-tide','warn-forge','warn-sweep','basin-song','boss-phase','chick-tern','portal',
   'chick-starling','ice-hairline','warn-clock','warn-wind','warn-twin','brass-shutter',
+  ...sealCues,...shotVoices.flatMap(voice=>[2,3].map(level=>`shot-${voice}-${level}`)),
   ...banks.flatMap(bank=>shotVariants.map(variant=>`shot-${bank}-${variant}`))])
 export const nativeAudioFiles = [...coreMusicCues.map(cue=>'music-'+cue),...nativeMotifs]
 export const musicCues = [...coreMusicCues,...recordingIds]

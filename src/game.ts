@@ -23,6 +23,7 @@ import {birdName,readBlow} from './field-notes.ts'
 import {ObservationBook,fieldPoses,observationRoom,type FieldPose} from './observation-book.ts'
 import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
+import {flightBars,type FlightBar} from './flight-song.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void
@@ -111,7 +112,7 @@ export class Game {
   private notification?: { text: string; until: number }
   debug = false
   ending?: FlightRecord
-  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow'] }
+  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow']; bars:FlightBar[]; playing?:{index:number;until:number} }
   rewardSelection = 0
   lootScroll = 0
   equipmentSlot: GearSlot = 'tap'
@@ -577,8 +578,10 @@ export class Game {
         const revisit=book.from==='settings' && this.settingsReturn==='title' && book.state==='loss' && book.page===book.pages.length-1 && recent?.result==='loss'
         const controls = revisit ? [halfButton(back,565,0,()=>this.open(book.from)),
           halfButton('重练失利房间',565,1,()=>this.rehearseLoss(recent))] : [button(back,565,()=>this.open(book.from))]
-        if (book.page > 0) controls.push(halfButton('上一章',505,0,()=>{book.page--}))
-        if (book.page+1 < book.pages.length) controls.push(halfButton('下一章',505,1,()=>{book.page++}))
+        if (book.page > 0) controls.push(halfButton('上一章',505,0,()=>{book.playing=undefined;book.page--}))
+        if (book.page+1 < book.pages.length) controls.push(halfButton('下一章',505,1,()=>{book.playing=undefined;book.page++}))
+        if(book.bars.length) controls.push({title:book.playing?'停止演奏':'演奏航线',bounds:{x:221,y:123,w:98,h:35},
+          act:()=>{if(book.playing)book.playing=undefined;else this.playFlightBar(0,this.presentationNow??0)}})
         return controls
       }
       case 'practice': {
@@ -779,6 +782,7 @@ export class Game {
       this.sceneAge = Math.min(transitionMs, this.sceneAge + Math.max(0, now - this.presentationNow))
     }
     this.presentationNow = now
+    if(this.flightBook?.playing && now>=this.flightBook.playing.until)this.playFlightBar(this.flightBook.playing.index+1,now)
     if (this.saving) return
     this.advanceConfirm(now)
     if (this.saving || !this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
@@ -965,6 +969,7 @@ export class Game {
   }
 
   hide() {
+    if(this.flightBook)this.flightBook.playing=undefined
     if (this.saving) this.pauseAfterSave = true
     else if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
     this.presentationNow = undefined
@@ -997,9 +1002,21 @@ export class Game {
     const trail = 'room' in source ? source.trail ?? [source.room] : source.trail
     const pages = flightPages(source,trail)
     if (!pages.length) return
+    const clearedLast='result' in source ? source.result==='win' : source.phase!=='battle' || this.battle?.result==='clear'
     this.flightBook = {pages,page:pages.length-1,seed:source.seed,depth:source.depth,state:'result' in source ? source.result : 'active',from,
+      bars:flightBars(trail,source.depth,clearedLast),
       ...('lastBlow' in source && source.lastBlow ? {lastBlow:source.lastBlow}:{})}
     this.open('flightBook')
+  }
+
+  private playFlightBar(index:number,now:number) {
+    const book=this.flightBook
+    if(!book)return
+    const bar=book.bars[index]
+    if(!bar){book.playing=undefined;return}
+    book.playing={index,until:now+bar.ms}
+    book.page=book.pages.findIndex(page=>page.entries.some(entry=>entry.depth===bar.depth))
+    if(this.journal.data.profile.music)this.sound(bar.cue)
   }
 
   private rehearseLoss(record:FlightRecord) {

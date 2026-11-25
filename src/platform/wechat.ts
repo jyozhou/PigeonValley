@@ -8,6 +8,7 @@ import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
 import { audioLevels } from '../audio-levels.ts'
 import { nativeMotifs } from '../sound-cues.ts'
+import { isSealCue } from '../flight-song.ts'
 import { isRecording, recordingPack } from '../music-library.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
@@ -82,8 +83,13 @@ const game = new Game(new SaveJournal({
   set: (key, value) => wx.setStorageSync(key, value),
 }), playSound, seed === undefined ? undefined : () => seed, query?.debug === '1')
 
+let heardFlightBar=false
 function playSound(id: Sound) {
-  if (afterShow) effects.play(id,audioLevels[game.journal.data.profile.effectsLevel].gain)
+  if(afterShow){
+    const seal=isSealCue(id),profile=game.journal.data.profile
+    if(seal)heardFlightBar=true
+    effects.play(id,audioLevels[seal?profile.musicLevel:profile.effectsLevel].gain)
+  }
 }
 
 function musicFailed(cue: Music, song?: WxAudio) {
@@ -111,6 +117,7 @@ function loadPack(pack: string) {
 }
 
 function syncMusic() {
+  if(heardFlightBar && !game.flightBook?.playing){effects.stop(isSealCue);heardFlightBar=false}
   const next = afterShow ? musicFor(game) : undefined
   musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
   musicMix.step(Date.now())

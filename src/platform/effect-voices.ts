@@ -64,10 +64,10 @@ export class EffectVoices<Player extends EffectPlayer> {
     }
   }
 
-  stop() {
-    this.lastHit = -Infinity
+  stop(filter?:(id:Sound)=>boolean) {
+    if(!filter)this.lastHit = -Infinity
     for (const voice of this.voices) {
-      if (voice.startedAt === -Infinity) continue
+      if (voice.startedAt === -Infinity || filter && (!voice.id || !filter(voice.id))) continue
       try { this.rewind(voice.player) } catch { /* Keep releasing the other voices. */ }
       voice.startedAt = -Infinity
     }

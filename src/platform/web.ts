@@ -17,6 +17,7 @@ import { MAX_HP } from '../config.ts'
 import { ROOM_LAYOUT } from '../room-world.ts'
 import { chosenMusic, musicChoiceKey, readMusicChoices } from '../../web/music-choices.ts'
 import { readForagingRun } from '../../web/forage-routes.ts'
+import { isSealCue } from '../flight-song.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
 
@@ -55,17 +56,22 @@ const shouldDraw = drawCadence()
 let game: Game | undefined
 let mounting = false
 let previewReloadPending = false
+let heardFlightBar = false
 let musicChoices = readMusicChoices()
 window.addEventListener('storage', event => {
   if (event.key === musicChoiceKey || event.key === null) { musicChoices = readMusicChoices(); syncMusic() }
 })
 
 function playSound(id: Sound) {
-  if (game && !document.hidden && navigator.userActivation?.hasBeenActive !== false)
-    effects.play(id,audioLevels[game.journal.data.profile.effectsLevel].gain)
+  if (game && !document.hidden && navigator.userActivation?.hasBeenActive !== false){
+    const seal=isSealCue(id),profile=game.journal.data.profile
+    if(seal)heardFlightBar=true
+    effects.play(id,audioLevels[seal?profile.musicLevel:profile.effectsLevel].gain)
+  }
 }
 
 function syncMusic() {
+  if(heardFlightBar && !game?.flightBook?.playing){effects.stop(isSealCue);heardFlightBar=false}
   const next = game && audioReady && !document.hidden ? chosenMusic(musicFor(game),musicChoices) : undefined
   if(game)musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
   musicMix.step(performance.now())

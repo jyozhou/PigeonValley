@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { effectCues, coreMusicCues, shotVariants, shotTimbres } from '../src/sound-cues.ts'
 import { fieldVoices } from './instrument-tones.mjs'
+import { flightSeals } from '../src/flight-song.ts'
 
 const rate = 16000
 const tau = Math.PI * 2
@@ -80,6 +81,10 @@ const shotTiers = [
 
 const note = (voice, midi, time, length, gain, drive = .32) => ({ voice, midi, time, length, gain, drive })
 const motifs = {
+  ...Object.fromEntries(Object.entries(flightSeals).map(([id,score])=>[
+    'seal-'+id,[note('harp',score.bass,0,.37,.53),note('harp',score.bass+7,score.beat*2,.30,.30),
+      ...score.notes.map(([at,midi,length])=>note(score.voice,midi,score.beat*at,score.beat*length+.07,.94))],
+  ])),
   'flock-whistle':[note('reed',78,0,.13,.54),note('reed',85,.17,.20,.48)],
   'flock-shift':[note('drum',48,0,.14,.69),note('drum',55,.16,.12,.60),note('horn',60,.35,.28,.45)],
   'flock-reed':[note('harp',74,0,.17,.65),note('reed',81,.11,.12,.42),note('harp',83,.26,.24,.53)],

@@ -2248,14 +2248,24 @@ function flightJournal(ctx: Context, book: NonNullable<Game['flightBook']>) {
   text(ctx,chapter.title,44,103,26,'#fff1d7','left',true)
   text(ctx,(book.page+1)+' / '+book.pages.length,315,104,14,color,'right',true)
   const breakAt = chapter.line.indexOf('，') + 1
-  text(ctx,chapter.line.slice(0,breakAt),45,135,12,'#ccddd9')
-  text(ctx,chapter.line.slice(breakAt),45,153,12,'#ccddd9')
+  text(ctx,chapter.line.slice(0,breakAt),45,135,12,'#ccddd9','left',false,book.bars.length?165:267)
+  text(ctx,chapter.line.slice(breakAt),45,153,12,'#ccddd9','left',false,book.bars.length?165:267)
+  const playing=book.playing,bar=playing && book.bars[playing.index]
+  if(book.bars.length){
+    const start=50,dy=[0,-3,1,-4,-2,-5,0,-3]
+    line(ctx,start-5,174,start+(book.bars.length-1)*16+6,174,'#73887c80')
+    book.bars.forEach((mark,i)=>{
+      const x=start+i*16,y=173+dy[i%dy.length],tone=mark===bar?'#ffde96':'#96aa9a'
+      diamond(ctx,x,y,mark===bar?4:2.7,2.4,tone);line(ctx,x+2,y,x+2,y-6,tone)
+    })
+  }
   plate(ctx,24,184,312,301,'#142536ee','#647783aa',7)
   const rowY = (i: number) => 217+i*69
   const lastRow = rowY(chapter.entries.length-1)
   line(ctx,53,217,53,lastRow,color+'88',1.6)
   chapter.entries.forEach((entry,i)=>{
     const y = rowY(i), secret = entry.kind === 'secret'
+    if(bar?.depth===entry.depth)plate(ctx,34,y-20,292,55,'#46504588','#dabc7877',3)
     if (i) line(ctx,77,y-25,312,y-25,'#78909336')
     if (entry.kind === 'room') {
       circle(ctx,53,y,5.4,'#213747')
