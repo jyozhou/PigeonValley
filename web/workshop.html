@@ -72,6 +72,11 @@
     .visit[hidden] { display:none }
     .book { border-top:1px solid var(--line);color:var(--quiet);font-size:13px;padding:10px 21px 13px }
     .book summary { color:var(--paper);cursor:pointer }
+    #forage-trails section { padding:10px 0; border-bottom:1px solid var(--line) }
+    #forage-trails strong { color:var(--gold);font-weight:550 }
+    #forage-trails p { margin:5px 0;line-height:1.65 }
+    #forage-trails details { margin:4px 0 }
+    #forage-trails .hunt-link { display:inline-block;margin:5px 0 0;color:#d9edcf }
     .book-row { display:flex;gap:7px;margin:8px 0 0 }
     .book-row select,.book-row input { flex:1;min-width:0;width:0;margin:0;padding:5px 7px }
     .book-row button { padding:5px 10px }
@@ -118,6 +123,7 @@
           <a class="visit" id="quiet-study" hidden>直接练习本房回声谱</a>
           <a class="visit" id="market-visit" hidden>带 12 枚试用羽币逛本房商店</a>
           <a class="visit" id="nest-visit" hidden>直接体验送雏归巢</a></div>
+        <details class="book" id="forage"><summary>这件装备在哪里获得</summary><div id="forage-trails" aria-live="polite"></div></details>
         <details class="book"><summary>带这套装备连走一章</summary>
           <div class="book-row"><select id="chapter" aria-label="选择排演章节"></select>
             <a class="start" id="chapter-play">启程四房</a></div></details>

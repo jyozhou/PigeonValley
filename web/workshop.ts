@@ -19,6 +19,7 @@ import {bindBeatPreview} from './beat-preview.ts'
 import {playingStyles,stylesOf,type PlayingStyle} from './playing-styles.ts'
 import {savePickList} from './pick-list.ts'
 import {chapterTrips} from '../src/chapter-rehearsal.ts'
+import {bindForaging} from './forage-desk.ts'
 
 const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
 const request=new URLSearchParams(location.search)
@@ -34,6 +35,7 @@ try {
 
 const node = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const beatPreview=bindBeatPreview(node<HTMLButtonElement>('hear-beat'),node('beat-lights'))
+const forage=bindForaging(node<HTMLDetailsElement>('forage'),node('forage-trails'))
 const arena = node<HTMLSelectElement>('arena')
 const verse=node<HTMLSelectElement>('verse')
 const seed = node<HTMLInputElement>('seed')
@@ -122,6 +124,7 @@ function paintDetail() {
     keeper && keeper.name+'的遗音'].filter(Boolean).join(' · ')
   node('gear-name').textContent = card.name
   node('description').textContent = card.detail
+  forage(slot,card.id)
   beatPreview(slot,loadout)
   const attributes = node('attributes')
   attributes.replaceChildren()

@@ -16,6 +16,7 @@ import { SHOWCASE_CAMPAIGN } from '../campaign.ts'
 import { MAX_HP } from '../config.ts'
 import { ROOM_LAYOUT } from '../room-world.ts'
 import { chosenMusic, musicChoiceKey, readMusicChoices } from '../../web/music-choices.ts'
+import { readForagingRun } from '../../web/forage-routes.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
 
@@ -38,6 +39,7 @@ const musicMix=new MusicMix<HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const audition = params.get('audition') === '1' ? rehearsalSelection(params) : undefined
 const chapter=audition && chapterTrips.find(trip=>trip.region===params.get('chapter'))
+const forage=audition && readForagingRun(params.get('find')??'')
 const quietStudy = !!audition && params.get('study')==='1' && !!echoStudies[audition.room.id]
 const nestVisit = !quietStudy && !!audition && params.get('nest')==='1' && !!nestFlights[audition.room.id]
 const shopVisit = !quietStudy && !nestVisit && !!audition && params.get('market')==='1' && canVisitMarket(audition.room,audition.seed)
@@ -171,7 +173,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
-  if (extras) extras.hidden = quietStudy || shopVisit || nestVisit ? !['paused','title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
+  if (extras) extras.hidden = quietStudy || shopVisit || nestVisit || forage ? !['paused','title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
   if (previewReloadPending && !game.saving && !game.error) {
     previewReloadPending = false
     location.reload()
@@ -208,8 +210,12 @@ async function mount() {
     selection.delete('market')
     selection.delete('nest')
     selection.delete('chapter')
+    selection.delete('find')
     const back='./workshop.html?' + selection
-    if(chapter)game.rehearseChapter(chapter,audition.loadout,audition.seed,()=>location.replace(back))
+    if(forage){
+      game.journal.commit({profile:game.journal.data.profile,run:forage})
+      game.resume()
+    } else if(chapter)game.rehearseChapter(chapter,audition.loadout,audition.seed,()=>location.replace(back))
     else if(quietStudy || shopVisit || nestVisit) {
       const {room,seed,loadout}=audition
       game.journal.commit({profile:game.journal.data.profile,run:{
@@ -225,10 +231,12 @@ async function mount() {
         game.battle.player.y=stop.y
         if(!nestVisit)game.buttons().find(b=>b.target===target)?.act()
       }
+    } else game.audition(rehearsalArena(audition),audition.loadout,'返回试奏室',()=>location.replace(back),audition.seed,audition.openingVerse)
+    if(forage || quietStudy || shopVisit || nestVisit){
       const link=document.createElement('a')
       link.href=back;link.textContent='返回试奏室'
       extras?.replaceChildren(link)
-    } else game.audition(rehearsalArena(audition),audition.loadout,'返回试奏室',()=>location.replace(back),audition.seed,audition.openingVerse)
+    }
   }
   if(!audition && params.get('watch')==='1')game.watchBirds()
   resize()
