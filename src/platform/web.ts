@@ -6,6 +6,7 @@ import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
+import { audioLevels } from '../audio-levels.ts'
 import { openWebStorage } from './web-storage.ts'
 import { canVisitMarket,rehearsalArena, rehearsalDepth, rehearsalSelection } from '../../web/rehearsal.ts'
 import { echoStudies } from '../echo-score.ts'
@@ -56,11 +57,13 @@ window.addEventListener('storage', event => {
 })
 
 function playSound(id: Sound) {
-  if (!document.hidden && navigator.userActivation?.hasBeenActive !== false) effects.play(id)
+  if (game && !document.hidden && navigator.userActivation?.hasBeenActive !== false)
+    effects.play(id,audioLevels[game.journal.data.profile.effectsLevel].gain)
 }
 
 function syncMusic() {
   const next = game && audioReady && !document.hidden ? chosenMusic(musicFor(game),musicChoices) : undefined
+  if(game)musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
   musicMix.step(performance.now())
   if(songs.size>3){
     for(const [id,song] of songs){

@@ -13,6 +13,7 @@ import {crossingById} from './coastal-crossings.ts'
 import { bossChapters, habitats, migrationRegion } from './migration-chapters.ts'
 import { CheckpointConflict, equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type FlightRecord, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
+import { audioLevels } from './audio-levels.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
 import { deviceHints } from './habitat-devices.ts'
@@ -522,10 +523,13 @@ export class Game {
       }
       case 'settings': {
         const { music, effects, reducedMotion, leftHanded } = this.settings
+        const { musicLevel, effectsLevel } = this.journal.data.profile
         const on = (active: boolean) => active ? '开启' : '关闭'
         return [
-          button('音乐 · ' + on(music), 320, () => this.toggle('music')),
-          button('音效 · ' + on(effects), 374, () => this.toggle('muted')),
+          halfButton('音乐 · ' + on(music), 320, 0, () => this.toggle('music')),
+          halfButton('音量 · ' + audioLevels[musicLevel].name, 320, 1, () => this.cycleLevel('musicLevel')),
+          halfButton('音效 · ' + on(effects), 374, 0, () => this.toggle('muted')),
+          halfButton('音量 · ' + audioLevels[effectsLevel].name, 374, 1, () => this.cycleLevel('effectsLevel')),
           button('减弱动效 · ' + on(reducedMotion), 428, () => this.toggle('reducedMotion')),
           button(leftHanded ? '左手布局' : '右手布局', 482, () => this.toggle('leftHanded')),
           button(this.settingsReturn === 'paused' ? '返回暂停' : '返回标题', 536, () => this.open(this.settingsReturn)),
@@ -1358,6 +1362,14 @@ export class Game {
   private toggle(key: keyof Pick<Profile, 'muted' | 'music' | 'reducedMotion' | 'leftHanded'>) {
     const { profile } = this.journal.data
     this.save({ ...this.journal.data, profile: { ...profile, [key]: !profile[key] } })
+  }
+
+  private cycleLevel(key: 'musicLevel' | 'effectsLevel') {
+    const { profile } = this.journal.data
+    const level = (profile[key] + 1) % audioLevels.length
+    this.save({ ...this.journal.data, profile: { ...profile, [key]: level } }, () => {
+      if (key === 'effectsLevel') this.playEffect('shot-harp-0')
+    })
   }
 
   private save(data: Save, then: () => void = () => {}) {

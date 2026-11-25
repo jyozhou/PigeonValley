@@ -6,6 +6,7 @@ import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
+import { audioLevels } from '../audio-levels.ts'
 import { isRecording, recordingPack } from '../music-library.ts'
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
@@ -81,7 +82,7 @@ const game = new Game(new SaveJournal({
 }), playSound, seed === undefined ? undefined : () => seed, query?.debug === '1')
 
 function playSound(id: Sound) {
-  if (afterShow) effects.play(id)
+  if (afterShow) effects.play(id,audioLevels[game.journal.data.profile.effectsLevel].gain)
 }
 
 function musicFailed(cue: Music, song?: WxAudio) {
@@ -110,6 +111,7 @@ function loadPack(pack: string) {
 
 function syncMusic() {
   const next = afterShow ? musicFor(game) : undefined
+  musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
   musicMix.step(Date.now())
   if(songs.size>3){
     for(const [id,song] of songs){

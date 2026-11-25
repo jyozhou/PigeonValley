@@ -6,6 +6,7 @@ import { inside, type Rect } from './math.ts'
 import { MARKET_LAYOUT,NEST_LAYOUT } from './room-cards.ts'
 import {nestFlights,nestGift} from './nest-flight.ts'
 import {validBlow,type LastBlow} from './field-notes.ts'
+import { normalLevel, readLevel } from './audio-levels.ts'
 import { isRoomLayout, seededRoom, type Expedition, type FieldState, type RoomLayout } from './room-world.ts'
 
 type CheckpointUpdate = readonly [key: string, value: string]
@@ -32,6 +33,8 @@ export interface FlightRecord {
 export interface Profile {
   muted: boolean
   music: boolean
+  musicLevel: number
+  effectsLevel: number
   reducedMotion: boolean
   leftHanded: boolean
   tutorial: boolean
@@ -74,7 +77,7 @@ export interface Save { profile: Profile; run: Run | null }
 type Envelope = Save & { version: 4; revision: number }
 
 const defaults: Profile = {
-  muted: false, music: true, reducedMotion: false, leftHanded: false, tutorial: false,
+  muted: false, music: true, musicLevel: normalLevel, effectsLevel: normalLevel, reducedMotion: false, leftHanded: false, tutorial: false,
   wins: 0, losses: 0, challengeWins: 0, bestDepth: 0, feathers: 0, lifeBonus: 0, bosses: [],
 }
 export const checkpointSlots = ['pigeon-valley.a', 'pigeon-valley.b'] as const
@@ -195,6 +198,8 @@ function decode(raw: string | undefined): Envelope | undefined {
     if (!object(value) || !count(value.revision) || !object(value.profile)) return undefined
     if (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4) return undefined
     const profile = { ...defaults, ...(value.version < 4 ? { music: value.profile.muted !== true } : {}), ...value.profile }
+    profile.musicLevel = readLevel(profile.musicLevel)
+    profile.effectsLevel = readLevel(profile.effectsLevel)
     if (typeof profile.muted !== 'boolean' || typeof profile.music !== 'boolean' ||
         typeof profile.reducedMotion !== 'boolean' || typeof profile.leftHanded !== 'boolean' ||
         typeof profile.tutorial !== 'boolean' || !count(profile.wins) || !count(profile.losses) ||

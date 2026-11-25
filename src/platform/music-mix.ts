@@ -8,11 +8,18 @@ export class MusicMix<T extends Voice> {
   current?:T
   private levels=new Map<T,Fader>()
   private since?:number
+  private gain=1
+
+  setGain(gain:number){
+    if(this.gain===gain)return
+    this.gain=gain
+    for(const [voice,level] of this.levels)voice.volume=level.gain*gain
+  }
 
   has(voice:T|undefined){return voice!==undefined && this.levels.has(voice)}
 
   prepare(voice:T){
-    if(!this.has(voice))voice.volume=this.current?0:peak
+    if(!this.has(voice))voice.volume=this.current?0:peak*this.gain
   }
 
   join(voice:T,now:number) {
@@ -21,7 +28,7 @@ export class MusicMix<T extends Voice> {
     const outgoing=this.current
     this.current=voice
     if(!outgoing){
-      voice.volume=peak
+      voice.volume=peak*this.gain
       this.levels.set(voice,{from:peak,to:peak,gain:peak})
       return
     }
@@ -30,7 +37,7 @@ export class MusicMix<T extends Voice> {
       level.to=0
     }
     const from=this.levels.get(voice)?.gain ?? 0
-    voice.volume=from
+    voice.volume=from*this.gain
     this.levels.set(voice,{from,to:peak,gain:from})
     this.since=now
   }
@@ -41,7 +48,7 @@ export class MusicMix<T extends Voice> {
     const t=p*p*(3-2*p)
     for(const [voice,level] of this.levels){
       level.gain=Math.sqrt((1-t)*level.from**2+t*level.to**2)
-      voice.volume=level.gain
+      voice.volume=level.gain*this.gain
       if(p===1 && level.to===0){
         try{voice.pause()}catch{ /* A platform can reclaim a context on suspend. */ }
         this.levels.delete(voice)
