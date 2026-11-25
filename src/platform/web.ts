@@ -219,7 +219,7 @@ async function mount() {
     selection.delete('find')
     const back='./workshop.html?' + selection
     if(forage){
-      game.journal.commit({profile:game.journal.data.profile,run:forage})
+      game.journal.commit({profile:game.journal.data.profile,run:{...forage,trail:[forage.room]}})
       game.resume()
     } else if(chapter)game.rehearseChapter(chapter,audition.loadout,audition.seed,()=>location.replace(back))
     else if(quietStudy || shopVisit || nestVisit) {
