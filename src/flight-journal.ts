@@ -18,7 +18,7 @@ export function homecoming(record:Pick<FlightRecord,'campaign'|'trail'>,heardTid
   return {title:'归音',line:tide?'回声绕过水门，候鸟循第二声归巢。':'阿翎敲响风钟，候鸟循声翻过山脊。',song:'title',art:'dawn'} as const
 }
 
-const chapterPlaces = {
+export const chapterPlaces = {
   wind:{title:'风谷',color:'#b5dac3',line:'羽弦的第一声，从山风里传回来。'},
   hollow:{title:'星窑',color:'#eeb88f',line:'熄炉的余温还在，铜羽把火星送上夜空。'},
   canopy:{...habitats.canopy,line:'花房系在芦苇上，风一过，万盏小灯一起点头。'},

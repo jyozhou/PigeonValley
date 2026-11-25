@@ -14,6 +14,7 @@ import { bossChapters, habitats, migrationRegion } from './migration-chapters.ts
 import { CheckpointConflict, equipment, gearSlots, MAX_LIFE_BONUS, PURSE_LIMIT, SaveJournal, type FlightRecord, type Offer, type Profile, type Run, type RunBase, type Save } from './save.ts'
 import type { EffectSound } from './sound-cues.ts'
 import { audioLevels } from './audio-levels.ts'
+import { chapterTrips, openChapterJournal, type ChapterTrip } from './chapter-rehearsal.ts'
 import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import { trialRoom } from './trial-room.ts'
 import { deviceHints } from './habitat-devices.ts'
@@ -23,7 +24,7 @@ import {ObservationBook,fieldPoses,observationRoom,type FieldPose} from './obser
 import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook'
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void
   ware?:{item:Offer|'medicine'|'crystal';name:string;detail:string;price:number;sold:boolean} }
 export interface CombatViewport { screen: Rect; safe: Rect }
@@ -116,6 +117,8 @@ export class Game {
   equipmentSlot: GearSlot = 'tap'
   practiceStatus?: string
   practicePage = 0
+  chapterPage = 0
+  private chapterTrip?: { chapter: ChapterTrip; journal: SaveJournal; seed:number; loadout:Loadout; leave?:()=>void }
   private practiceVerse=1
   observation?:ObservationBook
   error?: string
@@ -147,7 +150,7 @@ export class Game {
   private viewport: CombatViewport = { screen: COMBAT_VIEW, safe: COMBAT_VIEW }
 
   constructor(
-    readonly journal: SaveJournal,
+    private readonly career: SaveJournal,
     private readonly sound: (id: EffectSound) => void = () => {},
     private readonly seed: () => number = () => (Math.random() * 4294967296) >>> 0,
     private readonly diagnostics = false,
@@ -190,7 +193,29 @@ export class Game {
     const held = this.heldButton
     return held?.button.hold && !held.finished ? clamp(((this.presentationNow ?? held.since) - held.since) / confirmHoldMs, 0, 1) : 0
   }
+  get journal() { return this.chapterTrip?.journal ?? this.career }
   get run() { return this.journal.data.run }
+  get rehearsingChapter() { return this.chapterTrip?.chapter }
+  get selectedChapter() { return chapterTrips[this.chapterPage] }
+
+  rehearseChapter(chapter:ChapterTrip,loadout=this.career.data.run?.loadout??STARTER_LOADOUT,seed=this.seed(),leave?:()=>void) {
+    if(this.saving || this.error)return
+    const journal=openChapterJournal(chapter,seed,loadout,this.career.data.profile)
+    this.chapterTrip={chapter,journal,loadout,seed,leave}
+    this.chapterPage=chapterTrips.indexOf(chapter)
+    this.ending=undefined
+    this.resume()
+  }
+
+  private closeChapter() {
+    const leave=this.chapterTrip?.leave
+    this.chapterTrip=undefined
+    this.battle=undefined
+    this.world=undefined
+    this.ending=undefined
+    this.open('chapterBook')
+    leave?.()
+  }
   get inBattle() { return (this.scene === 'training' || this.scene === 'battle' || this.scene === 'field') && !this.error }
   get isGearTrial() { return this.gearTrial !== undefined }
   get trialResultLine() {
@@ -446,6 +471,10 @@ export class Game {
           button('重开试奏', 393, () => this.retryGearTrial()),
           halfButton('角色装备', 452, 0, () => this.showEquipment()),
           halfButton('结束试奏', 452, 1, () => this.finishGearTrial()), settings]
+        if(this.chapterTrip)return [button('继续排演',334,()=>this.open(this.pausedScene),undefined,true),
+          button('回到本房检查点',393,()=>this.resume()),
+          halfButton('角色装备',452,0,()=>this.showEquipment()),halfButton('结束排演',452,1,()=>this.closeChapter()),
+          button('本章航路',508,()=>this.showFlightBook('paused'))]
         const bottom = this.run && !this.practiceRoom && this.pausedScene !== 'training' ? [
           { ...settings, bounds: { ...settings.bounds, w: 173 } },
           { title: '开新局', bounds: { x: 219, y: 508, w: 103, h: 48 }, act: () => this.open('restart') },
@@ -513,6 +542,10 @@ export class Game {
       case 'ending': {
         const { ending } = this
         if (!ending) return [button('返回标题', 548, () => this.open('title'))]
+        const trip=this.chapterTrip
+        if(trip)return [button('翻开航路手记',407,()=>this.showFlightBook('ending')),
+          button('同种子再走本章',492,()=>this.rehearseChapter(trip.chapter,trip.loadout,trip.seed,trip.leave),undefined,true),
+          button(trip.leave?'返回试奏室':'返回分章排演',548,()=>this.closeChapter())]
         const replay = ending.campaign === SHOWCASE_CAMPAIGN && ending.layout === ROOM_LAYOUT ? '重玩此种子' : '用此种子开局'
         const loss=ending.result==='loss'
         return [{title:'翻开航路手记',bounds:{x:loss?38:52,y:414,w:loss?138:256,h:36},act:()=>this.showFlightBook('ending')},
@@ -572,8 +605,15 @@ export class Game {
         if (lifeBonus < MAX_LIFE_BONUS && feathers >= this.lifeCost)
           actions.push(halfButton(`生命 +1 · ${this.lifeCost} 回声`,493,0,()=>this.upgradeLife()))
         if (wins && !this.run) actions.push(halfButton('单生命挑战',493,1,()=>this.start(true)))
-        return [...actions,halfButton('返回标题',551,0,()=>this.open('title')),halfButton('谷中鸟谱',551,1,()=>this.watchBirds())]
+        const nav=(title:string,x:number,act:Button['act'])=>({title,bounds:{x,y:551,w:94,h:48},act})
+        return [...actions,nav('返回标题',33,()=>this.open('title')),nav('分章排演',133,()=>this.open('chapterBook')),
+          nav('谷中鸟谱',233,()=>this.watchBirds())]
       }
+      case 'chapterBook':
+        return [halfButton('上一章',420,0,()=>{this.chapterPage=(this.chapterPage+chapterTrips.length-1)%chapterTrips.length}),
+          halfButton('下一章',420,1,()=>{this.chapterPage=(this.chapterPage+1)%chapterTrips.length}),
+          button('从本章启程',484,()=>this.rehearseChapter(this.selectedChapter),undefined,true),
+          button('返回训练册',548,()=>this.open('practice'))]
       case 'birdBook': {
         const book=this.observation
         if(!book)return []
@@ -1111,6 +1151,15 @@ export class Game {
 
   private finishRoom(battle: Battle) {
     const run = this.run!
+    if(this.chapterTrip && (battle.result==='dead' || run.room===this.chapterTrip.chapter.boss)){
+      const won=battle.result==='clear'
+      this.ending={result:won?'win':'loss',seed:run.seed,depth:run.depth,campaign:run.campaign,layout:run.layout,
+        trail:run.trail??[run.room],loadout:battle.loadout,feathers:0,challenge:false,
+        ...(!won && battle.lastBlow?{lastBlow:battle.lastBlow}:{})}
+      this.open('ending')
+      if(won)this.playEffect('homecoming')
+      return
+    }
     if (battle.result === 'dead' || isFinal(run)) {
       const result = battle.result === 'dead' ? 'loss' : 'win'
       const profile = { ...this.journal.data.profile }

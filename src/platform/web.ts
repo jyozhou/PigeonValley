@@ -7,6 +7,7 @@ import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
 import { audioLevels } from '../audio-levels.ts'
+import {chapterTrips} from '../chapter-rehearsal.ts'
 import { openWebStorage } from './web-storage.ts'
 import { canVisitMarket,rehearsalArena, rehearsalDepth, rehearsalSelection } from '../../web/rehearsal.ts'
 import { echoStudies } from '../echo-score.ts'
@@ -36,6 +37,7 @@ const songs = new Map<Music, HTMLAudioElement>()
 const musicMix=new MusicMix<HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const audition = params.get('audition') === '1' ? rehearsalSelection(params) : undefined
+const chapter=audition && chapterTrips.find(trip=>trip.region===params.get('chapter'))
 const quietStudy = !!audition && params.get('study')==='1' && !!echoStudies[audition.room.id]
 const nestVisit = !quietStudy && !!audition && params.get('nest')==='1' && !!nestFlights[audition.room.id]
 const shopVisit = !quietStudy && !nestVisit && !!audition && params.get('market')==='1' && canVisitMarket(audition.room,audition.seed)
@@ -208,8 +210,10 @@ async function mount() {
     selection.delete('study')
     selection.delete('market')
     selection.delete('nest')
+    selection.delete('chapter')
     const back='./workshop.html?' + selection
-    if(quietStudy || shopVisit || nestVisit) {
+    if(chapter)game.rehearseChapter(chapter,audition.loadout,audition.seed,()=>location.replace(back))
+    else if(quietStudy || shopVisit || nestVisit) {
       const {room,seed,loadout}=audition
       game.journal.commit({profile:game.journal.data.profile,run:{
         campaign:SHOWCASE_CAMPAIGN,layout:ROOM_LAYOUT,depth:rehearsalDepth(room,seed),room:room.id,seed,loadout,

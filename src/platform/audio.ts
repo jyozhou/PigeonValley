@@ -60,8 +60,10 @@ export function musicForRoom(room: Room): Music {
 
 export function musicFor(game: Game): Music | undefined {
   if (!game.settings.music || game.battlePaused && game.scene!=='settings') return
+  if(game.scene==='chapterBook')return musicForRoom(roomById(game.selectedChapter.entry)!)
   if (game.scene === 'ending' || game.scene === 'flightBook' && game.flightBook?.from === 'ending') {
     if(game.ending?.result==='loss')return 'fold-the-map'
+    if(game.rehearsingChapter)return secondThemes[game.rehearsingChapter.boss]
     return game.ending?.result==='win'?homecoming(game.ending,!!game.journal.data.profile.tideEcho).song:'title'
   }
   if (game.scene === 'flightBook' || game.scene === 'birdBook') return 'title'

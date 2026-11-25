@@ -2284,7 +2284,8 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
     shade.addColorStop(1, '#111b33dc')
     ctx.fillStyle = shade
     ctx.fillRect(view.x, top, view.w, view.y + view.h - top)
-  } else rect(ctx, view.x, view.y, view.w, view.h, game.scene==='flightBook' ? '#101a2b55' : '#101a2bd9')
+  } else rect(ctx, view.x, view.y, view.w, view.h,
+    game.scene==='chapterBook' ? '#101a2b28' : game.scene==='flightBook' ? '#101a2b55' : '#101a2bd9')
   const run = game.run
   if (game.error) {
     plate(ctx, 25, 235, 310, 251, surface, stroke, 8)
@@ -2358,12 +2359,15 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
     const blow=ending?.lastBlow && readBlow(ending.lastBlow)
     if (ending?.result === 'loss') defeatArt(ctx, drawBird, ending.loadout.tap)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
-    header(ctx,coda?.title ?? '挑战结束',336,coda?.line ?? (blow?'最后一击　'+blow.name:'风声暂歇，羽弦仍有余音。'))
+    const chapter=game.rehearsingChapter
+    const title=chapter?chapter.title+(won?' · 排演完成':' · 排演止步'):coda?.title
+    header(ctx,title ?? '挑战结束',336,coda?.line ?? (blow?'最后一击　'+blow.name:chapter?'本章的最后一声，有了回音。':'风声暂歇，羽弦仍有余音。'))
     if(blow)text(ctx,blow.tip,180,380,11,'#dbceba','center',false,282)
     if (ending) {
       const progress = ending.challenge ? '单生命 · ' : ''
       const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
-      text(ctx, `种子 ${ending.seed} · ${reached} · 回声 +${ending.feathers}`, 180, 395, 12, won ? gold : mint, 'center', false, 275)
+      const progressLine=chapter?`种子 ${ending.seed} · 行经 ${ending.trail.length} / 4 房`:`种子 ${ending.seed} · ${reached} · 回声 +${ending.feathers}`
+      text(ctx,progressLine,180,395,12,won?gold:mint,'center',false,275)
       const kit = (['tap', 'charge', 'accessory'] as const).map(slot => equipment(slot, ending.loadout[slot])?.name)
       text(ctx, kit.filter(Boolean).join(' · '), 180, 468, 11, '#add5ce', 'center', false, 275)
     }
@@ -2376,6 +2380,19 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
       diamond(ctx, 151, 274, 3.5, 5, '#a7e2df', '#487486')
       text(ctx, '潮镜回声', 160, 274, 11, '#ade1dd')
     }
+  } else if (game.scene === 'chapterBook') {
+    const page=game.selectedChapter
+    plate(ctx,24,42,312,48,'#14252be8',page.color,6)
+    text(ctx,'分章排演',41,65,17,ink,'left',true)
+    text(ctx,(game.chapterPage+1)+' / 6',314,65,13,page.color,'right')
+    if(boss)drawPortrait(ctx,boss,{x:198,y:99,w:128,h:149})
+    plate(ctx,24,254,312,362,'#15262bed',page.color,7)
+    text(ctx,page.title,44,290,28,'#fff0cf','left',true)
+    const split=page.line.indexOf('，')+1
+    text(ctx,page.line.slice(0,split)||page.line,45,321,13,ink,'left',false,272)
+    if(split)text(ctx,page.line.slice(split),45,342,13,ink,'left',false,272)
+    text(ctx,roomById(page.entry)!.name+'  →  双岔路  →  '+roomById(page.boss)!.name,45,374,12,page.color,'left',true,269)
+    text(ctx,'携当前配装走四房。排演进度只在本次保留。',45,396,11,muted,'left',false,268)
   } else if (game.scene === 'practice') {
     plate(ctx, 25, 61, 310, 550, surface, stroke, 8)
     header(ctx, '首领训练', 97, game.practiceStatus ?? (game.run?'使用本局配装':'携带初始乐器'))
@@ -2762,13 +2779,15 @@ export class Renderer {
     const now = Date.now()
     const scale = this.ratio * this.scale
     const view = this.viewport.screen
-    const coda=game.scene==='ending' && game.ending?.result==='win' ? homecoming(game.ending,!!game.journal.data.profile.tideEcho):undefined
+    const chapterEnding=game.scene==='ending' && game.rehearsingChapter && game.ending?.result==='win'
+    const coda=game.scene==='ending' && game.ending?.result==='win' && !chapterEnding ? homecoming(game.ending,!!game.journal.data.profile.tideEcho):undefined
     const illustratedEnding=!!coda?.art
     const watching=game.scene==='birdBook'?game.observation:undefined
-    const battle = illustratedEnding || watching ? undefined : game.battle
+    const battle = illustratedEnding || watching || chapterEnding ? undefined : game.battle
     const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
     const book = game.flightBook
-    const place = watching?.page.region ?? book?.pages[book.page].place
+    const place = watching?.page.region ?? book?.pages[book.page].place ??
+      (game.scene==='chapterBook' ? game.selectedChapter.region : chapterEnding ? game.rehearsingChapter?.region : undefined)
     const key = place ? place === 'wind' ? 'valley' : place : coda?.art ? coda.art : room?.region === 'hollow' || room?.region === 'tidal' ? room.region :
       migrationRegion(room?.region) ?? (room ? 'valley' : 'title')
     if (battle) this.follow(battle, battle !== this.previousBattle)
@@ -2796,7 +2815,8 @@ export class Renderer {
     this.updateEffects(battle, now)
     const onTitle = game.scene === 'title' || game.scene === 'settings' || game.scene === 'practice'
     const portrait = (onTitle || game.scene === 'equipment') ? this.image('aling') : undefined
-    const boss = game.scene === 'paused' && battle ? this.bossPortrait(battle.room.id) : undefined
+    const boss = game.scene==='chapterBook' ? this.bossPortrait(game.selectedChapter.boss) :
+      game.scene === 'paused' && battle ? this.bossPortrait(battle.room.id) : undefined
     const trainingArt = game.scene === 'practice' ? game.practicePageRooms.map(arena => this.bossPortrait(arena.id)) : undefined
     const enclosed = key === 'hollow' || key === 'tidal'
     if (battle && !book) combat(ctx, game, battle, this.camera, view, this.effects, now,

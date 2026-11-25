@@ -18,6 +18,7 @@ import {bindEnsembles} from './ensemble-book.ts'
 import {bindBeatPreview} from './beat-preview.ts'
 import {playingStyles,stylesOf,type PlayingStyle} from './playing-styles.ts'
 import {savePickList} from './pick-list.ts'
+import {chapterTrips} from '../src/chapter-rehearsal.ts'
 
 const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
 const request=new URLSearchParams(location.search)
@@ -161,6 +162,11 @@ function stageOptions() {
 }
 
 let previousMarket:{room:Room;seed:number;available:boolean}|undefined
+const chapterSelect=node<HTMLSelectElement>('chapter')
+for(const chapter of chapterTrips)chapterSelect.add(new Option(chapter.title,chapter.region))
+const requestedChapter=request.get('trip')
+if(chapterTrips.some(c=>c.region===requestedChapter))chapterSelect.value=requestedChapter!
+chapterSelect.onchange=()=>updateLink()
 let verseRoom:Room|undefined
 function updateLink() {
   const room: Room = recitalById(arena.value) ?? rooms.find(room => room.id === arena.value) ?? trialRoom
@@ -188,6 +194,7 @@ function updateLink() {
     seed.setAttribute('aria-invalid', 'true')
     hint.textContent = '地图种子可以填 0 到 4294967295 的整数。'
     launch.removeAttribute('href')
+    node<HTMLAnchorElement>('chapter-play').removeAttribute('href')
     launch.setAttribute('aria-disabled', 'true')
     return
   }
@@ -200,6 +207,7 @@ function updateLink() {
     recitalById(room.id) ? room.hint : [room.hint, visitor ? fieldSpecies[visitor].hint : road ? roadHints[road] : region && deviceHints[region]].filter(Boolean).join(' ')
   const params = new URLSearchParams({ tap: loadout.tap, charge: loadout.charge, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
+  params.set('trip',chapterSelect.value)
   if(method.value)params.set('method',method.value)
   if(Number(verse.value)>1)params.set('verse',verse.value)
   if(search.value.trim())params.set('q',search.value.trim())
@@ -207,6 +215,7 @@ function updateLink() {
   try { history.replaceState(null, '', './workshop.html?' + params) } catch { /* Local file preview. */ }
   params.set('audition', '1')
   launch.href = './index.html?' + params
+  node<HTMLAnchorElement>('chapter-play').href=launch.href+'&chapter='+chapterSelect.value
   if(nestFlights[room.id]){
     nest.href=launch.href+'&nest=1'
     nest.hidden=false
