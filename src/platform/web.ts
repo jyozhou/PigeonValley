@@ -8,7 +8,7 @@ import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
 import { audioLevels } from '../audio-levels.ts'
 import {chapterTrips} from '../chapter-rehearsal.ts'
-import { openWebStorage } from './web-storage.ts'
+import { openAuditionJournal, openWebStorage } from './web-storage.ts'
 import { canVisitMarket,rehearsalArena, rehearsalDepth, rehearsalSelection } from '../../web/rehearsal.ts'
 import { echoStudies } from '../echo-score.ts'
 import {nestFlights} from '../nest-flight.ts'
@@ -189,12 +189,9 @@ async function mount() {
   mounting = true
   bootRetry.hidden = true
   bootStatus.textContent = '正在读取本地进度'
-  let storage: Awaited<ReturnType<typeof openWebStorage>>
+  let journal: SaveJournal
   try {
-    if (audition) {
-      const memory = new Map<string, string>()
-      storage = { get: key => memory.get(key), set: (key, value) => { memory.set(key, value) } }
-    } else storage = await openWebStorage()
+    journal = audition ? await openAuditionJournal() : new SaveJournal(await openWebStorage())
   } catch {
     bootStatus.textContent = '暂时无法读取本地进度'
     bootRetry.hidden = false
@@ -202,7 +199,7 @@ async function mount() {
   } finally {
     mounting = false
   }
-  game = new Game(new SaveJournal(storage), playSound, seed === undefined ? undefined : () => seed,
+  game = new Game(journal, playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
   if (audition) {
     const selection = new URLSearchParams(params)

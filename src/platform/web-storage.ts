@@ -1,4 +1,4 @@
-import { CheckpointConflict, checkpointRevision, checkpointSlots, type StoragePort } from '../save.ts'
+import { CheckpointConflict, checkpointRevision, checkpointSlots, SaveJournal, type StoragePort } from '../save.ts'
 
 const databaseName = 'pigeon-valley-checkpoints'
 const storeName = 'slots'
@@ -105,6 +105,25 @@ function openDatabase() {
 }
 
 type Updates = readonly (readonly [string, string])[]
+
+/** A workshop visit inherits comfort settings, with its own disposable checkpoint slots. */
+export async function openAuditionJournal() {
+  let slots: Slots = new Map()
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      const opened = await openDatabase()
+      slots = opened.slots
+      opened.db.close()
+    }
+  } catch { /* A rehearsal can use the local mirror when the career cannot be opened. */ }
+  const saved = mergeLegacy(slots)
+  const { music, muted, musicLevel, effectsLevel, reducedMotion, leftHanded } =
+    new SaveJournal({ get: key => saved.get(key), set() {} }).data.profile
+  const scratch: Slots = new Map()
+  const journal = new SaveJournal({ get: key => scratch.get(key), set: (key,value) => { scratch.set(key,value) } })
+  journal.commit({profile:{...journal.data.profile,music,muted,musicLevel,effectsLevel,reducedMotion,leftHanded},run:null})
+  return journal
+}
 
 function writeSlots(db: IDBDatabase, updates: Updates, baseRevision: number) {
   return new Promise<Slots>((resolve, reject) => {
