@@ -16,6 +16,7 @@ export const musicScenes = {
   'wind-study':'风谷 · 山雀的第一声','kiln-study':'星窑 · 拉风箱的人','canopy-study':'苇海 · 摇篮轮唱',
   'rime-study':'霜玻 · 冰下双星','belfry-study':'钟城 · 失针的晚祷','aurora-study':'极昼 · 白昼签收',
   'wind-chick':'风谷 · 系红线的麻雀','rime-chick':'霜玻 · 错过船的燕鸥','aurora-chick':'极昼 · 送信的椋鸟',
+  'kiln-last':'炉心 · 第三乐章',loss:'折返 · 战败', 'tide-ending':'归巢 · 潮声','hour-ending':'归巢 · 钟声','duet-ending':'归巢 · 双声',
 } as const
 export type MusicScene = keyof typeof musicScenes
 export type MusicChoices = Partial<Record<MusicScene,RecordingId>>
@@ -30,6 +31,8 @@ const exceptions: Partial<Record<Music,MusicScene>> = {
   'where-the-tit-calls':'wind-study','the-last-bellows':'kiln-study','one-nest-then-two':'canopy-study',
   'two-stars-under-ice':'rime-study','vespers-without-hands':'belfry-study','postmark-in-daylight':'aurora-study',
   'red-thread-skip':'wind-chick','the-ferry-waits':'rime-chick','stamp-with-a-wing':'aurora-chick',
+  'all-the-pipes':'kiln-last','fold-the-map':'loss','water-in-the-envelope':'tide-ending',
+  'a-minute-for-home':'hour-ending','the-valley-writes-back':'duet-ending',
 }
 export function sceneForSong(song: Music) {
   return exceptions[song] ?? (isRecording(song) ? recordings[song].pack : undefined)

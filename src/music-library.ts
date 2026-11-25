@@ -72,7 +72,14 @@ const nestSongs={
   'the-ferry-waits':{title:'渡船为你慢一拍',pack:'rime',style:'五拍船歌 · 口琴与维奥尔琴'},
   'stamp-with-a-wing':{title:'邮戳上还有一道翼印',pack:'aurora',style:'长短信号 · 拇指琴、颤音琴与低频脉冲'},
 } as const
-export const recordings = { ...firstVolume,...chamberVolume,...secondMovements,...marketSongs,...shrineSongs,...nestSongs }
+const lastLetters={
+  'all-the-pipes':{title:'打开所有的音管',pack:'kiln',style:'七拍急板 · 弱音铜号、拨弦键琴与炉链'},
+  'fold-the-map':{title:'把地图折回口袋',pack:'wind',style:'五六拍交替 · 毡槌琴与轻口琴'},
+  'water-in-the-envelope':{title:'信封里带来的潮水',pack:'tide',style:'六八拍船歌 · 陶笛、大提琴与竖琴'},
+  'a-minute-for-home':{title:'留一分钟给归途',pack:'belfry',style:'切分小步 · 班多钮、曼陀铃与拨奏低音'},
+  'the-valley-writes-back':{title:'山谷终于回了信',pack:'aurora',style:'双声卡农 · 长笛、古提琴与颤音琴'},
+} as const
+export const recordings = { ...firstVolume,...chamberVolume,...secondMovements,...marketSongs,...shrineSongs,...nestSongs,...lastLetters }
 export type RecordingId = keyof typeof recordings
 export const recordingIds = Object.keys(recordings) as RecordingId[]
 export const recordingRegions = [...new Set(recordingIds.map(id=>recordings[id].pack))]
@@ -80,7 +87,7 @@ export const regionTitles = {wind:'风谷',kiln:'星窑',tide:'潮镜支路',can
 const packs = new Map(recordingIds.map(id => {
   const region = recordings[id].pack
   const south=['wind','kiln','tide','canopy'].includes(region)
-  const pack = id in nestSongs?'fledglings':id in shrineSongs ? (south?'shrines-south':'shrines-north') : id in marketSongs ? (south?'market-south':'market-north') :
+  const pack = id in lastLetters?'last-letters':id in nestSongs?'fledglings':id in shrineSongs ? (south?'shrines-south':'shrines-north') : id in marketSongs ? (south?'market-south':'market-north') :
     id in secondMovements ? (south ? 'night-south' : 'night-north')
     : region + (id in chamberVolume ? '-chamber' : '')
   return [id,pack]

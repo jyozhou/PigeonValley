@@ -1,5 +1,6 @@
 import { roomById, type Room } from '../content.ts'
 import {crossingById} from '../coastal-crossings.ts'
+import {homecoming} from '../flight-journal.ts'
 import { isRecording, recordingPath, type RecordingId } from '../music-library.ts'
 import { migrationRegion } from '../migration-chapters.ts'
 import type { Game } from '../game.ts'
@@ -56,7 +57,8 @@ export function musicForRoom(room: Room): Music {
 export function musicFor(game: Game): Music | undefined {
   if (!game.settings.music || game.battlePaused) return
   if (game.scene === 'ending' || game.scene === 'flightBook' && game.flightBook?.from === 'ending') {
-    return game.ending?.result === 'win' && game.ending.trail.includes('return-beacon') ? 'roost-reprise' : 'title'
+    if(game.ending?.result==='loss')return 'fold-the-map'
+    return game.ending?.result==='win'?homecoming(game.ending,!!game.journal.data.profile.tideEcho).song:'title'
   }
   if (game.scene === 'flightBook') return 'title'
   const room = game.battle?.room ??
@@ -67,6 +69,8 @@ export function musicFor(game: Game): Music | undefined {
   if(chick && game.world?.state.nest && game.battle?.result==='clear' &&
       ['field','story','equipment','reward'].includes(game.scene))return fledglingSongs[chick.species.bird]
   if(score && game.battle?.result==='clear' && ['field','story','equipment','reward','route'].includes(game.scene))return score.study.song
+  if(room?.id==='heart' && (game.battle?.result==='clear' || game.scene==='route' || game.scene==='reward' ||
+      game.battle?.targets.some(t=>t.data.id==='chorus' && t.phase>=3)))return 'all-the-pipes'
   if (room?.kind === 'boss' && secondThemes[room.id] && (game.battle?.result === 'clear' ||
       game.scene === 'route' || game.scene === 'reward' || game.battle?.targets.some(t => t.phase > 1 && t.data.behavior === 'boss'))) {
     return secondThemes[room.id]

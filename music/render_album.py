@@ -18,6 +18,7 @@ from night_flights import second_movements
 from stall_songs import stall_songs
 from echo_book import echo_book
 from nest_songs import nest_songs
+from last_letters import last_letters
 from scorebook import scores
 
 RATE = 32000
@@ -203,7 +204,7 @@ def main():
                 name='music-'+cue
                 subprocess.run([args.encoder,'-hide_banner','-loglevel','error','-y','-i',str(Path(work)/(name+'.wav')),
                                 '-map_metadata','-1','-codec:a','libmp3lame','-b:a','56k',str(dest/(name+'.mp3'))],check=True)
-    catalog=[*scores,*flyway_scores,*second_movements,*stall_songs,*echo_book,*nest_songs]
+    catalog=[*scores,*flyway_scores,*second_movements,*stall_songs,*echo_book,*nest_songs,*last_letters]
     if set(args.cues)-{s.cue for s in catalog}:parser.error('Unknown recording')
     for score in catalog:
         if args.cues and score.cue not in args.cues:continue

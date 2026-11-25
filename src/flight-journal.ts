@@ -8,14 +8,14 @@ export function homecoming(record:Pick<FlightRecord,'campaign'|'trail'>,heardTid
   const tide=heardTide && record.trail.includes(TIDE_COURT_ID)
   if(record.trail.includes('return-beacon')){
     const hour=record.trail.includes('black-hour')
-    let line='阿翎拨响码头的最后一根弦。鸟群起飞了。'
-    if(tide && hour)line='水声合上钟声。六地的风，终于有了回信。'
-    else if(hour)line='钟城遗落的那一拍，随末班邮船回了家。'
-    else if(tide)line='北方的白灯亮起，潮镜的第二声仍跟着鸟群。'
-    return {title:'极昼来信',line,art:'north'} as const
+    const [line,song]=tide && hour?['水声合上钟声。六地的风，终于有了回信。','the-valley-writes-back'] as const:
+      hour?['钟城遗落的那一拍，随末班邮船回了家。','a-minute-for-home'] as const:
+      tide?['北方的白灯亮起，潮镜的第二声仍跟着鸟群。','water-in-the-envelope'] as const:
+      ['阿翎拨响码头的最后一根弦。鸟群起飞了。','roost-reprise'] as const
+    return {title:'极昼来信',line,song,art:'north'} as const
   }
-  if(record.campaign==='prototype')return {title:'风门之外',line:'通往谷底的风门敞开了。',art:undefined} as const
-  return {title:'归音',line:tide?'回声绕过水门，候鸟循第二声归巢。':'阿翎敲响风钟，候鸟循声翻过山脊。',art:'dawn'} as const
+  if(record.campaign==='prototype')return {title:'风门之外',line:'通往谷底的风门敞开了。',song:'title',art:undefined} as const
+  return {title:'归音',line:tide?'回声绕过水门，候鸟循第二声归巢。':'阿翎敲响风钟，候鸟循声翻过山脊。',song:'title',art:'dawn'} as const
 }
 
 const chapterPlaces = {
