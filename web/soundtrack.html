@@ -35,5 +35,7 @@
     <div class="listen-options"><label><input type="checkbox" id="excerpt"> 每首试听 15 秒</label>
       <button id="keep-current" type="button" disabled>留选当前曲</button></div>
     <details><summary>给游戏选配乐</summary><div class="assign"><select id="scene" aria-label="游戏场景"></select><button id="apply" type="button">使用当前曲</button>
-    <button id="reset" type="button">恢复原配</button><span id="assigned" aria-live="polite"></span></div></details></footer>
+    <button id="reset" type="button">恢复原配</button><span id="assigned" aria-live="polite"></span></div>
+    <div class="assign"><button id="export-program" type="button">导出配乐单</button><button id="import-program" type="button">导入配乐单</button>
+    <input id="program-file" type="file" accept=".json,application/json" hidden><span id="program-status" role="status"></span></div></details></footer>
   <script src="album.js" defer></script></body></html>

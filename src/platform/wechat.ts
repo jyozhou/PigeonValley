@@ -10,6 +10,8 @@ import { audioLevels } from '../audio-levels.ts'
 import { nativeMotifs } from '../sound-cues.ts'
 import { isSealCue } from '../flight-song.ts'
 import { isRecording, recordingPack } from '../music-library.ts'
+import {chosenMusic, type MusicChoices} from '../music-program.ts'
+declare const __PIGEON_SCORE_PROGRAM__: MusicChoices | null
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
 interface TouchEvent { changedTouches: WxTouch[] }
@@ -118,7 +120,8 @@ function loadPack(pack: string) {
 
 function syncMusic() {
   if(heardFlightBar && !game.flightBook?.playing){effects.stop(isSealCue);heardFlightBar=false}
-  const next = afterShow ? musicFor(game) : undefined
+  const original = afterShow ? musicFor(game) : undefined
+  const next = __PIGEON_SCORE_PROGRAM__ ? chosenMusic(original,__PIGEON_SCORE_PROGRAM__) : original
   musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
   musicMix.step(Date.now())
   if(songs.size>3){

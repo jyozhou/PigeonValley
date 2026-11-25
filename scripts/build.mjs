@@ -1,15 +1,16 @@
 import { build, context } from 'esbuild'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
-import { nativeAudioFiles } from '../src/sound-cues.ts'
-import { recordingIds, recordingPacks, recordingPath } from '../src/music-library.ts'
+import { musicCues, nativeAudioFiles } from '../src/sound-cues.ts'
+import { isRecording, recordingIds, recordingPack, recordingPath } from '../src/music-library.ts'
+import { chosenMusic, parseMusicProgram } from '../src/music-program.ts'
 
 const target = process.argv[2] ?? 'all'
 const serve = process.argv.includes('--serve')
@@ -18,8 +19,32 @@ if (!['web', 'wechat', 'all'].includes(target) || (serve && target !== 'web')) {
 }
 validateContent()
 validateCampaigns()
+const scoreFlag = process.argv.indexOf('--score')
+if (scoreFlag !== -1 && (target !== 'wechat' || !process.argv[scoreFlag+1]))
+  throw new Error('Use wechat --score <exported music program.json>')
+const program = scoreFlag === -1 ? null : parseMusicProgram(JSON.parse(await readFile(process.argv[scoreFlag+1], 'utf8')))
 
-async function prepare(name, out = `dist/${name}`) {
+async function pruneOldMusic(out, tracks) {
+  const music = out + '/music'
+  await mkdir(music, {recursive:true})
+  const keep = new Set(tracks.map(recordingPath))
+  const packs = new Set(tracks.map(recordingPack))
+  for (const pack of await readdir(music, {withFileTypes:true})) {
+    if (!pack.isDirectory()) continue
+    const directory = music + '/' + pack.name
+    for (const file of await readdir(directory, {withFileTypes:true})) {
+      if (!file.isFile()) continue
+      const path = `music/${pack.name}/${file.name}`
+      if ((file.name.endsWith('.mp3') && !keep.has(path)) || (file.name === 'game.js' && !packs.has(pack.name)))
+        await rm(out + '/' + path)
+    }
+    if (!(await readdir(directory)).length) await rmdir(directory)
+  }
+}
+
+async function prepare(name, out = program ? 'dist/wechat-curated' : `dist/${name}`) {
+  const tracks = program ? [...new Set(musicCues.map(cue=>chosenMusic(cue,program)).filter(isRecording))] : recordingIds
+  const packs = [...new Set(tracks.map(recordingPack))]
   await mkdir(out, { recursive: true })
   await mkdir(out + '/gallery', { recursive: true })
   if (!serve) await writeSounds(out + '/sound', name !== 'wechat')
@@ -29,12 +54,13 @@ async function prepare(name, out = `dist/${name}`) {
       await rm(out + '/sound/' + base + '.wav', {force:true})
     }
   }
-  for (const pack of recordingPacks) {
+  if (program) await pruneOldMusic(out, tracks)
+  for (const pack of packs) {
     const dir = `${out}/music/${pack}`
     await mkdir(dir, { recursive: true })
     if (name === 'wechat') await writeFile(dir + '/game.js','// Music subpackage.\n')
   }
-  await Promise.all(recordingIds.map(id => copyFile(`art/music/${id}.mp3`,`${out}/${recordingPath(id)}`)))
+  await Promise.all(tracks.map(id => copyFile(`art/music/${id}.mp3`,`${out}/${recordingPath(id)}`)))
 
   const options = {
     bundle: true,
@@ -65,7 +91,7 @@ async function prepare(name, out = `dist/${name}`) {
     }
   }
   const manifest = JSON.parse(await readFile('wechat/game.json','utf8'))
-  manifest.subpackages = recordingPacks.map(pack => ({ name: 'score-' + pack, root: `music/${pack}/` }))
+  manifest.subpackages = packs.map(pack => ({ name: 'score-' + pack, root: `music/${pack}/` }))
   manifest.subpackages.push({ name: 'gallery', root: 'gallery/' })
   await writeFile(out + '/gallery/game.js', '// Chapter artwork.\n')
   await writeFile(`${out}/game.json`,JSON.stringify(manifest,null,2)+'\n')
@@ -78,6 +104,7 @@ async function prepare(name, out = `dist/${name}`) {
   await writeFile(`${out}/project.config.json`, JSON.stringify(config, null, 2) + '\n')
   return {
     ...options,
+    define: { __PIGEON_SCORE_PROGRAM__: JSON.stringify(program) },
     entryPoints: [`src/platform/${name}.ts`],
     outfile: `${out}/game.js`,
   }
@@ -145,6 +172,6 @@ if (serve) {
   await Promise.all(targets.map(async name => {
     const options = await prepare(name)
     await build(options)
-    console.log(`dist/${name}/game.js`)
+    console.log(options.outfile ?? options.outdir + '/game.js')
   }))
 }

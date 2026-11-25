@@ -1,6 +1,6 @@
 import { recordingIds, recordingRegions, recordingPath, recordings, regionTitles, type RecordingId } from '../src/music-library.ts'
-import { musicChoiceKey,musicScenes,readMusicChoices,sceneForSong,type MusicScene } from './music-choices.ts'
-import {savePickList} from './pick-list.ts'
+import { musicChoiceKey,musicScenes,parseMusicProgram,readMusicChoices,sceneForSong,type MusicScene } from './music-choices.ts'
+import {downloadFile,savePickList} from './pick-list.ts'
 
 const node = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const filters = node<HTMLElement>('#filters'), list = node<HTMLElement>('#tracks'), audio = node<HTMLAudioElement>('audio')
@@ -15,14 +15,15 @@ exportPicks.onclick=()=>savePickList('鸽谷曲目留选',recordingRegions.map(p
   label:regionTitles[pack],entries:recordingIds.filter(id=>saved.has(id)&&recordings[id].pack===pack)
     .map(id=>recordings[id].title+'  '+recordings[id].style),
 })))
-const choices = readMusicChoices()
+let choices = readMusicChoices()
 const selection = node<HTMLSelectElement>('#scene')
 const apply = node<HTMLButtonElement>('#apply'), reset = node<HTMLButtonElement>('#reset')
-const scene = () => selection.value as MusicScene
+const scene = () => (selection.value || (current && sceneForSong(current)) || 'wind') as MusicScene
+selection.add(new Option('跟随试听曲的场景',''))
 for (const [id,label] of Object.entries(musicScenes)) selection.add(new Option(label,id))
 function showChoice() {
   const id = choices[scene()]
-  node<HTMLElement>('#assigned').textContent = id ? `此场景使用《${recordings[id].title}》` : '此场景使用原配曲目'
+  node<HTMLElement>('#assigned').textContent = musicScenes[scene()] + (id ? `使用《${recordings[id].title}》` : '使用原配曲目')
   apply.disabled = !current || id === current
   reset.disabled = !id
 }
@@ -34,6 +35,23 @@ function storeChoice() {
 selection.onchange=showChoice
 apply.onclick=()=>{ if(current){ choices[scene()]=current;storeChoice() } }
 reset.onclick=()=>{ delete choices[scene()];storeChoice() }
+const programFile=node<HTMLInputElement>('#program-file'), programStatus=node<HTMLElement>('#program-status')
+node<HTMLButtonElement>('#export-program').onclick=()=>{
+  const data=JSON.stringify({version:1,scenes:choices},null,2)+'\n'
+  downloadFile('鸽谷配乐单.json',new Blob([data],{type:'application/json'}))
+}
+node<HTMLButtonElement>('#import-program').onclick=()=>programFile.click()
+programFile.onchange=async()=>{
+  const file=programFile.files?.[0]
+  if(!file)return
+  try{
+    const imported=parseMusicProgram(JSON.parse(await file.text()))
+    choices=imported
+    storeChoice()
+    programStatus.textContent=`已导入 ${Object.keys(imported).length} 处选曲`
+  }catch(error){programStatus.textContent=error instanceof SyntaxError?'文件不是有效的配乐单':String(error instanceof Error?error.message:error)}
+  finally{programFile.value=''}
+}
 const playingOrder = recordingRegions.flatMap(pack => recordingIds.filter(id => recordings[id].pack === pack))
 const filtered = () => playingOrder.filter(id => filter === 'all' || (filter === 'saved' ? saved.has(id) : recordings[id].pack === filter))
 function button(label: string, act: () => void) {
@@ -65,7 +83,6 @@ function play(id: RecordingId,restart=false) {
   if (current !== id) { current = id; audio.src = recordingPath(id) }
   else if(excerpt.checked)seekExcerpt()
   else if(restart)audio.currentTime=0
-  selection.value=sceneForSong(id)!
   showChoice()
   status.textContent = recordings[id].title
   markCurrent()

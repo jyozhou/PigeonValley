@@ -42,6 +42,8 @@ export const coreMusicCues = ['title', 'valley', 'hollow', 'tidal'] as const
 export const nativeMotifs = new Set<string>(['homecoming','tide-echo','nest-home','clear',...flockCues,
   'warn-tide','warn-forge','warn-sweep','basin-song','boss-phase','chick-tern','portal',
   'chick-starling','ice-hairline','warn-clock','warn-wind','warn-twin','brass-shutter',
+  'warn-hive','warn-glass','ice-ground','bellows-fire','cadence','reed-lift','post-answer','vane-song',
+  'ink-answer','pickup','charge-ready','bellows-draw','warn-reply',
   ...sealCues,...shotVoices.flatMap(voice=>[2,3].map(level=>`shot-${voice}-${level}`)),
   ...banks.flatMap(bank=>shotVariants.map(variant=>`shot-${bank}-${variant}`))])
 export const nativeAudioFiles = [...coreMusicCues.map(cue=>'music-'+cue),...nativeMotifs]
