@@ -27,8 +27,13 @@ interface WxAudio {
   onPlay?(callback: () => void): void
 }
 interface WxImage { src: string; width: number; height: number; onload: () => void; onerror: () => void }
+interface WxCanvas {
+  width:number;height:number;getContext(type:'2d'):CanvasRenderingContext2D
+  toTempFilePath?(options:{fileType:'png';success:(result:{tempFilePath:string})=>void;fail:()=>void}):void
+}
 declare const wx: {
-  createCanvas(): { width: number; height: number; getContext(type: '2d'): CanvasRenderingContext2D }
+  createCanvas(): WxCanvas
+  saveImageToPhotosAlbum?(options:{filePath:string;success:()=>void;fail:()=>void}):void
   createImage?(): WxImage
   getWindowInfo?(): WindowInfo
   getMenuButtonBoundingClientRect?(): { top: number; bottom: number }
@@ -84,6 +89,18 @@ const game = new Game(new SaveJournal({
   },
   set: (key, value) => wx.setStorageSync(key, value),
 }), playSound, seed === undefined ? undefined : () => seed, query?.debug === '1')
+if(wx.saveImageToPhotosAlbum && canvas.toTempFilePath){
+  game.savePostcard=async card=>{
+    const sheet=wx.createCanvas()
+    renderer.drawPostcard(sheet,card)
+    const path=await new Promise<string>((resolve,reject)=>{
+      if(!sheet.toTempFilePath)return reject()
+      sheet.toTempFilePath({fileType:'png',fail:reject,success:result=>resolve(result.tempFilePath)})
+    })
+    await new Promise<void>((resolve,reject)=>wx.saveImageToPhotosAlbum!({filePath:path,success:resolve,fail:reject}))
+    return '明信片已保存到相册'
+  }
+}
 
 let heardFlightBar=false
 function playSound(id: Sound) {

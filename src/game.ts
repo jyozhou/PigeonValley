@@ -2,6 +2,7 @@ import { Battle } from './battle.ts'
 import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { flightPages, type FlightPage } from './flight-journal.ts'
+import {flightPostcard,type Postcard} from './flight-postcard.ts'
 import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
@@ -112,7 +113,9 @@ export class Game {
   private notification?: { text: string; until: number }
   debug = false
   ending?: FlightRecord
-  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow']; bars:FlightBar[]; playing?:{index:number;until:number} }
+  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow']; bars:FlightBar[]; playing?:{index:number;until:number};
+    record?:FlightRecord;card?:Postcard;cardMessage?:string;exporting?:boolean }
+  savePostcard?: (card:Postcard)=>Promise<string>
   rewardSelection = 0
   lootScroll = 0
   equipmentSlot: GearSlot = 'tap'
@@ -573,6 +576,11 @@ export class Game {
       case 'flightBook': {
         const book = this.flightBook
         if (!book) return []
+        if(book.card){
+          const back=()=>{book.card=undefined;book.cardMessage=undefined}
+          if(!this.savePostcard)return [button('收回明信片',565,back)]
+          return [halfButton('收回明信片',565,0,back),halfButton(book.exporting?'正在生成':'保存明信片',565,1,()=>this.exportCard())]
+        }
         const back=book.from === 'paused' ? '返回暂停' : book.from === 'ending' ? '返回结算' : '返回战绩'
         const recent=this.journal.data.profile.lastFlight
         const revisit=book.from==='settings' && this.settingsReturn==='title' && book.state==='loss' && book.page===book.pages.length-1 && recent?.result==='loss'
@@ -580,6 +588,10 @@ export class Game {
           halfButton('重练失利房间',565,1,()=>this.rehearseLoss(recent))] : [button(back,565,()=>this.open(book.from))]
         if (book.page > 0) controls.push(halfButton('上一章',505,0,()=>{book.playing=undefined;book.page--}))
         if (book.page+1 < book.pages.length) controls.push(halfButton('下一章',505,1,()=>{book.playing=undefined;book.page++}))
+        else if(book.record)controls.push(halfButton('航路明信片',505,1,()=>{
+          book.playing=undefined
+          book.card=flightPostcard(book.record!,book.from==='ending'?this.rehearsingChapter?.title:undefined)
+        }))
         if(book.bars.length) controls.push({title:book.playing?'停止演奏':'演奏航线',bounds:{x:221,y:123,w:98,h:35},
           act:()=>{if(book.playing)book.playing=undefined;else this.playFlightBar(0,this.presentationNow??0)}})
         return controls
@@ -1004,7 +1016,7 @@ export class Game {
     if (!pages.length) return
     const clearedLast='result' in source ? source.result==='win' : source.phase!=='battle' || this.battle?.result==='clear'
     this.flightBook = {pages,page:pages.length-1,seed:source.seed,depth:source.depth,state:'result' in source ? source.result : 'active',from,
-      bars:flightBars(trail,source.depth,clearedLast),
+      bars:flightBars(trail,source.depth,clearedLast),record:'result' in source?source:undefined,
       ...('lastBlow' in source && source.lastBlow ? {lastBlow:source.lastBlow}:{})}
     this.open('flightBook')
   }
@@ -1017,6 +1029,17 @@ export class Game {
     book.playing={index,until:now+bar.ms}
     book.page=book.pages.findIndex(page=>page.entries.some(entry=>entry.depth===bar.depth))
     if(this.journal.data.profile.music)this.sound(bar.cue)
+  }
+
+  private async exportCard(){
+    const book=this.flightBook,card=book?.card
+    if(!book || !card || book.exporting || !this.savePostcard)return
+    book.exporting=true
+    try{
+      const message=await this.savePostcard(card)
+      if(book.card===card)book.cardMessage=message
+    }catch{if(book.card===card)book.cardMessage='图片未保存，可以再试一次。'}
+    finally{book.exporting=false}
   }
 
   private rehearseLoss(record:FlightRecord) {

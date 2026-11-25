@@ -18,6 +18,7 @@ import { ROOM_LAYOUT } from '../room-world.ts'
 import { chosenMusic, musicChoiceKey, readMusicChoices } from '../../web/music-choices.ts'
 import { readForagingRun } from '../../web/forage-routes.ts'
 import { isSealCue } from '../flight-song.ts'
+import {downloadFile} from '../../web/pick-list.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
 
@@ -209,6 +210,13 @@ async function mount() {
   }
   game = new Game(journal, playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
+  game.savePostcard=async card=>{
+    const sheet=document.createElement('canvas')
+    renderer.drawPostcard(sheet,card)
+    const file=await new Promise<Blob>((resolve,reject)=>sheet.toBlob(blob=>blob?resolve(blob):reject(Error('无法生成图片')),'image/png'))
+    downloadFile('鸽谷航路-'+card.record.seed+'-'+(card.record.depth+1)+'.png',file)
+    return '已生成 PNG 明信片'
+  }
   if (audition) {
     const selection = new URLSearchParams(params)
     selection.delete('audition')

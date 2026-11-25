@@ -53,7 +53,7 @@ export function parseMusicProgram(value: unknown): MusicChoices {
     throw new Error('请选择第一版鸽谷配乐单')
   const choices: MusicChoices = {}
   for (const [scene, id] of Object.entries(value.scenes)) {
-    if (!Object.hasOwn(musicScenes, scene)) throw new Error('无法识别游戏场景「' + scene + '」')
+    if (!Object.prototype.hasOwnProperty.call(musicScenes, scene)) throw new Error('无法识别游戏场景「' + scene + '」')
     if (typeof id !== 'string' || !isRecording(id)) throw new Error(musicScenes[scene as MusicScene] + '的曲目不存在')
     choices[scene as MusicScene] = id
   }

@@ -38,6 +38,8 @@ import { roomById, type AttackKind } from './content.ts'
 import { railColor, railReplyColor } from './enemy-patterns.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
+import {cardPaper,paintPostcard} from './postcard-art.ts'
+import type {Postcard} from './flight-postcard.ts'
 import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
 import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, slotLabels } from './loot.ts'
@@ -2835,7 +2837,13 @@ export class Renderer {
     if (battle && !book) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
-    if(watching && !game.error)birdBook(ctx,watching,view,this.flight)
+    if(book?.card && !game.error){
+      rect(ctx,view.x,view.y,view.w,view.h,'#14232cd9')
+      ctx.save();ctx.translate(20,59)
+      paintPostcard(ctx,book.card,this.image(book.card.picture))
+      ctx.restore()
+      if(book.cardMessage)text(ctx,book.cardMessage,180,536,12,ink,'center',false,306)
+    }else if(watching && !game.error)birdBook(ctx,watching,view,this.flight)
     else if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
       overlay(ctx, game, view, coda, this.playerPainter, portrait, boss, game.scene==='shop' ? this.image('merchant') : undefined)
     controls(ctx, game, this.flight, trainingArt)
@@ -2870,6 +2878,15 @@ export class Renderer {
       }, failed)
     }
     return this.artwork.get(key)
+  }
+
+  drawPostcard(canvas:Layer,card:Postcard) {
+    canvas.width=cardPaper.w*3
+    canvas.height=cardPaper.h*3
+    const ctx=canvas.getContext('2d')
+    if(!ctx)throw Error('无法生成明信片')
+    ctx.setTransform(3,0,0,3,0,0)
+    paintPostcard(ctx,card,this.image(card.picture))
   }
 
   private bossPortrait(room: string) {
