@@ -31,11 +31,17 @@ import weaver from '../art/gallery/flight-weaver.png'
 import keeper from '../art/gallery/flight-keeper.png'
 import organ from '../art/gallery/flight-chorus.png'
 import owl from '../art/gallery/flight-tide-owl.png'
+import knot from '../art/gallery/flight-wind-knot.png'
+import sail from '../art/gallery/flight-sail-ray.png'
+import emberMoth from '../art/gallery/flight-cinder-moth.png'
+import mirror from '../art/gallery/flight-tide-mirror.png'
+import porcelain from '../art/gallery/flight-porcelain-ray.png'
 import type { Battle } from './battle.ts'
 
 export const flightSheets = { 'comb-queen':queen, 'keel-crane':crane, 'dial-heron':heron, 'eclipse-twin':twins, 'north-albatross':albatross,
   sentry,skimmer,drummer,lantern,needle,weaver,
   keeper,chorus:organ,'tide-owl':owl,
+  'wind-knot':knot,'sail-ray':sail,'cinder-moth':emberMoth,'tide-mirror':mirror,'porcelain-ray':porcelain,
   'spool-shrike':shrike,'ember-redstart':redstart,'china-sandpiper':sandpiper,
   'basket-sower':sower, 'shear-gull':gull, 'brass-luthier':luthier, 'lantern-swift':swift,
   'wax-bee':bee, 'seed-wren':wren, 'gall-moth':moth, 'sleet-piper':piper, 'ice-skate':skate, 'shard-fly':shard,
