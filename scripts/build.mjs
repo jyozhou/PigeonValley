@@ -104,7 +104,7 @@ async function prepare(name, out = program ? 'dist/wechat-curated' : `dist/${nam
   await writeFile(`${out}/project.config.json`, JSON.stringify(config, null, 2) + '\n')
   return {
     ...options,
-    define: { __PIGEON_SCORE_PROGRAM__: JSON.stringify(program) },
+    define: { __PIGEON_SCORE_PROGRAM__: JSON.stringify(program),__PIGEON_PACKED_TRACKS__: JSON.stringify(program?tracks:null) },
     entryPoints: [`src/platform/${name}.ts`],
     outfile: `${out}/game.js`,
   }

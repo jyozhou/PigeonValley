@@ -2,7 +2,7 @@ import { Game, gearEffectList, gearEffectRowHeight, type Scene } from '../game.t
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
-import { musicFor, musicPath, type Music, type Sound } from './audio.ts'
+import { musicFor, musicPath, scoreFor, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
@@ -19,6 +19,7 @@ import { chosenMusic, musicChoiceKey, readMusicChoices } from '../../web/music-c
 import { readForagingRun } from '../../web/forage-routes.ts'
 import { isSealCue } from '../flight-song.ts'
 import {downloadFile} from '../../web/pick-list.ts'
+import {pocketKey} from '../pocket-music.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
 
@@ -73,7 +74,10 @@ function playSound(id: Sound) {
 
 function syncMusic() {
   if(heardFlightBar && !game?.flightBook?.playing){effects.stop(isSealCue);heardFlightBar=false}
-  const next = game && audioReady && !document.hidden ? chosenMusic(musicFor(game),musicChoices) : undefined
+  const score=game && musicFor(game)
+  const selection=game?.scene==='pocketMusic'?score:chosenMusic(score,musicChoices)
+  if(game?.inBattle)game.pocket.last=selection??chosenMusic(scoreFor(game),musicChoices)
+  const next = audioReady && !document.hidden ? selection : undefined
   if(game)musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
   musicMix.step(performance.now())
   if(songs.size>3){
@@ -210,6 +214,7 @@ async function mount() {
   }
   game = new Game(journal, playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
+  game.pocket.attach({read:()=>localStorage.getItem(pocketKey),write:value=>localStorage.setItem(pocketKey,value)})
   game.savePostcard=async card=>{
     const sheet=document.createElement('canvas')
     renderer.drawPostcard(sheet,card)

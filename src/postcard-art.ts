@@ -28,7 +28,7 @@ function vignette(ctx:Ctx,image:CardImage|undefined,north:boolean){
   if(image){
     const {width,height}=image,ratio=296/152,w=Math.min(width,height*ratio),h=w/ratio
     ctx.imageSmoothingEnabled=true
-    ctx.drawImage(image.image,(width-w)/2,(height-h)*(north?.12:.37),w,h,12,39,296,152)
+    ctx.drawImage(image.image,(width-w)/2,(height-h)*(north ? 0.12 : 0.37),w,h,12,39,296,152)
   }else{
     for(const [y,color] of [[76,'#97ada3'],[118,'#687c84'],[146,'#496571']] as const){
       ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(12,191);ctx.lineTo(12,y+19)

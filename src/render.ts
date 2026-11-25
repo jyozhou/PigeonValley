@@ -40,6 +40,7 @@ import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
 import {cardPaper,paintPostcard} from './postcard-art.ts'
 import type {Postcard} from './flight-postcard.ts'
+import {scoreInfo,scoreRegion} from './pocket-music.ts'
 import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
 import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, slotLabels } from './loot.ts'
@@ -2798,7 +2799,7 @@ export class Renderer {
     const coda=game.scene==='ending' && game.ending?.result==='win' && !chapterEnding ? homecoming(game.ending,!!game.journal.data.profile.tideEcho):undefined
     const illustratedEnding=!!coda?.art
     const watching=game.scene==='birdBook'?game.observation:undefined
-    const battle = illustratedEnding || watching || chapterEnding ? undefined : game.battle
+    const battle = illustratedEnding || watching || chapterEnding || game.scene==='pocketMusic' ? undefined : game.battle
     const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
     const book = game.flightBook
     const place = watching?.page.region ?? book?.pages[book.page].place ??
@@ -2837,7 +2838,26 @@ export class Renderer {
     if (battle && !book) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
-    if(book?.card && !game.error){
+    if(game.scene==='pocketMusic' && !game.error){
+      const p=game.pocket,item=scoreInfo(p.current),region=item.pack
+      const picture=this.image(region==='wind'?'valley':region==='tide'?'tidal':region==='kiln'?'hollow':region)
+      rect(ctx,view.x,view.y,view.w,view.h,'#102132db')
+      plate(ctx,24,36,312,584,'#1b303b','#788b7e',6)
+      text(ctx,'归音曲匣',43,64,19,ink,'left',true)
+      text(ctx,p.picksOnly?'我的留选':scoreRegion(p.current),317,65,12,gold,'right')
+      if(picture){
+        const w=280,h=151,ratio=Math.max(w/picture.width,h/picture.height)
+        const sw=w/ratio,sh=h/ratio
+        ctx.save();ctx.imageSmoothingEnabled=true;ctx.drawImage(picture.image,(picture.width-sw)/2,(picture.height-sh)*.32,sw,sh,40,88,w,h);ctx.restore()
+      }else{
+        for(let j=0;j<5;j++)line(ctx,48,130+j*14,311,130+j*14,'#708d8a',1)
+        for(let j=0;j<9;j++)diamond(ctx,60+j*27,150+Math.sin(j*.9)*20,4,3,gold)
+      }
+      text(ctx,item.title,180,268,23,'#fff0d5','center',true,276)
+      text(ctx,item.style,180,302,12,'#cbdad4','center',false,274)
+      const list=p.list
+      text(ctx,p.message || (p.playing?'正在试听　':'')+(list.indexOf(p.current)+1)+' / '+list.length,180,341,11,mint,'center',false,272)
+    }else if(book?.card && !game.error){
       rect(ctx,view.x,view.y,view.w,view.h,'#14232cd9')
       ctx.save();ctx.translate(20,59)
       paintPostcard(ctx,book.card,this.image(book.card.picture))

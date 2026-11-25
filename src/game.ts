@@ -3,6 +3,7 @@ import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { flightPages, type FlightPage } from './flight-journal.ts'
 import {flightPostcard,type Postcard} from './flight-postcard.ts'
+import {PocketMusic} from './pocket-music.ts'
 import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
@@ -26,7 +27,7 @@ import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
 import {flightBars,type FlightBar} from './flight-song.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook'
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook' | 'pocketMusic'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void
   ware?:{item:Offer|'medicine'|'crystal';name:string;detail:string;price:number;sold:boolean} }
 export interface CombatViewport { screen: Rect; safe: Rect }
@@ -116,6 +117,7 @@ export class Game {
   flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow']; bars:FlightBar[]; playing?:{index:number;until:number};
     record?:FlightRecord;card?:Postcard;cardMessage?:string;exporting?:boolean }
   savePostcard?: (card:Postcard)=>Promise<string>
+  pocket=new PocketMusic()
   rewardSelection = 0
   lootScroll = 0
   equipmentSlot: GearSlot = 'tap'
@@ -469,16 +471,27 @@ export class Game {
           button('再试一次', 418, () => this.retryGearTrial())]
         return [button(this.run ? '继续挑战' : '开始挑战', 359, () => this.run ? this.resume() : this.start(), undefined, true),
           button('再练一次', 418, () => this.train()), button('返回标题', 477, () => this.open('title'))]
+      case 'pocketMusic':{
+        const p=this.pocket
+        return [halfButton('上一首',369,0,()=>p.step(-1)),halfButton('下一首',369,1,()=>p.step(1)),
+          halfButton(p.playing?'停止试听':'试听',428,0,()=>{
+            if(this.settings.music)p.playing=!p.playing
+            else p.message='可在设置中开启音乐。'
+          }),halfButton(p.picks.has(p.current)?'取消留选':'留选这首',428,1,()=>p.mark()),
+          button(p.picksOnly?'浏览全部曲目':'查看留选曲目',489,()=>p.filter()),
+          button(p.from==='paused'?'返回暂停':'返回设置',551,()=>{p.playing=false;this.open(p.from)})]
+      }
       case 'paused': {
+        const score={title:'本房曲目',bounds:{x:239,y:245,w:77,h:33},act:()=>this.showPocket('paused')}
         const settings = button('设置', 508, () => this.showSettings('paused'))
         if (this.gearTrial) return [button('继续试奏', 334, () => this.open('training'), undefined, true),
           button('重开试奏', 393, () => this.retryGearTrial()),
           halfButton('角色装备', 452, 0, () => this.showEquipment()),
-          halfButton('结束试奏', 452, 1, () => this.finishGearTrial()), settings]
+          halfButton('结束试奏', 452, 1, () => this.finishGearTrial()), settings,score]
         if(this.chapterTrip)return [button('继续排演',334,()=>this.open(this.pausedScene),undefined,true),
           button('回到本房检查点',393,()=>this.resume()),
           halfButton('角色装备',452,0,()=>this.showEquipment()),halfButton('结束排演',452,1,()=>this.closeChapter()),
-          button('本章航路',508,()=>this.showFlightBook('paused'))]
+          button('本章航路',508,()=>this.showFlightBook('paused')),score]
         const bottom = this.run && !this.practiceRoom && this.pausedScene !== 'training' ? [
           { ...settings, bounds: { ...settings.bounds, w: 173 } },
           { title: '开新局', bounds: { x: 219, y: 508, w: 103, h: 48 }, act: () => this.open('restart') },
@@ -488,7 +501,7 @@ export class Game {
           button(this.pausedScene === 'training' ? '重开训练房' : this.pausedScene === 'field' ? '回到检查点' : '重进当前房间', 393,
             () => this.practiceRoom ? this.trainBoss(this.practiceRoom) : this.pausedScene === 'training' ? this.train() : this.resume()),
           halfButton('角色装备', 452, 0, () => this.showEquipment()),
-          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title')), ...bottom]
+          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title')), ...bottom,score]
       }
       case 'restart':
         return [{ ...halfButton('保留本局', 422, 0, () => this.open('paused')), primary: true },
@@ -571,6 +584,7 @@ export class Game {
           button(leftHanded ? '左手布局' : '右手布局', 482, () => this.toggle('leftHanded')),
           button(this.settingsReturn === 'paused' ? '返回暂停' : '返回标题', 536, () => this.open(this.settingsReturn)),
           ...(this.journal.data.profile.lastFlight ? [{title:'上次航路',bounds:{x:38,y:590,w:284,h:34},act:()=>this.showFlightBook('settings')}] : []),
+          {title:'归音曲匣',bounds:{x:234,y:247,w:81,h:36},act:()=>this.showPocket('settings')},
         ]
       }
       case 'flightBook': {
@@ -981,6 +995,7 @@ export class Game {
   }
 
   hide() {
+    this.pocket.playing=false
     if(this.flightBook)this.flightBook.playing=undefined
     if (this.saving) this.pauseAfterSave = true
     else if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
@@ -1019,6 +1034,11 @@ export class Game {
       bars:flightBars(trail,source.depth,clearedLast),record:'result' in source?source:undefined,
       ...('lastBlow' in source && source.lastBlow ? {lastBlow:source.lastBlow}:{})}
     this.open('flightBook')
+  }
+
+  private showPocket(from:'paused'|'settings'){
+    this.pocket.open(from)
+    this.open('pocketMusic')
   }
 
   private playFlightBar(index:number,now:number) {

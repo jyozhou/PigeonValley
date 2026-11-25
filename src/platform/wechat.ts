@@ -2,16 +2,18 @@ import { Game } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
-import { musicFor, musicPath, soundPath, type Music, type Sound } from './audio.ts'
+import { musicFor, musicPath, scoreFor,soundPath, type Music, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
 import {MusicMix} from './music-mix.ts'
 import { audioLevels } from '../audio-levels.ts'
 import { nativeMotifs } from '../sound-cues.ts'
 import { isSealCue } from '../flight-song.ts'
-import { isRecording, recordingPack } from '../music-library.ts'
+import { isRecording, recordingPack,type RecordingId } from '../music-library.ts'
+import {PocketMusic,pocketKey} from '../pocket-music.ts'
 import {chosenMusic, type MusicChoices} from '../music-program.ts'
 declare const __PIGEON_SCORE_PROGRAM__: MusicChoices | null
+declare const __PIGEON_PACKED_TRACKS__: readonly RecordingId[] | null
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
 interface TouchEvent { changedTouches: WxTouch[] }
@@ -89,6 +91,9 @@ const game = new Game(new SaveJournal({
   },
   set: (key, value) => wx.setStorageSync(key, value),
 }), playSound, seed === undefined ? undefined : () => seed, query?.debug === '1')
+if(__PIGEON_PACKED_TRACKS__)game.pocket=new PocketMusic(__PIGEON_PACKED_TRACKS__)
+game.pocket.attach({read:()=>{const value=wx.getStorageSync(pocketKey);return typeof value==='string'?value:undefined},
+  write:value=>wx.setStorageSync(pocketKey,value)})
 if(wx.saveImageToPhotosAlbum && canvas.toTempFilePath){
   game.savePostcard=async card=>{
     const sheet=wx.createCanvas()
@@ -138,7 +143,8 @@ function loadPack(pack: string) {
 function syncMusic() {
   if(heardFlightBar && !game.flightBook?.playing){effects.stop(isSealCue);heardFlightBar=false}
   const original = afterShow ? musicFor(game) : undefined
-  const next = __PIGEON_SCORE_PROGRAM__ ? chosenMusic(original,__PIGEON_SCORE_PROGRAM__) : original
+  const next = __PIGEON_SCORE_PROGRAM__ && game.scene!=='pocketMusic' ? chosenMusic(original,__PIGEON_SCORE_PROGRAM__) : original
+  if(afterShow && game.inBattle)game.pocket.last=next ?? (__PIGEON_SCORE_PROGRAM__?chosenMusic(scoreFor(game),__PIGEON_SCORE_PROGRAM__):scoreFor(game))
   musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
   musicMix.step(Date.now())
   if(songs.size>3){

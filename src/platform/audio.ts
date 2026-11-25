@@ -60,6 +60,10 @@ export function musicForRoom(room: Room): Music {
 
 export function musicFor(game: Game): Music | undefined {
   if (!game.settings.music || game.flightBook?.playing || game.battlePaused && game.scene!=='settings') return
+  return scoreFor(game)
+}
+export function scoreFor(game:Game):Music|undefined {
+  if(game.scene==='pocketMusic')return game.pocket.playing?game.pocket.current:undefined
   if(game.scene==='chapterBook')return musicForRoom(roomById(game.selectedChapter.entry)!)
   if (game.scene === 'ending' || game.scene === 'flightBook' && game.flightBook?.from === 'ending') {
     if(game.ending?.result==='loss')return 'fold-the-map'

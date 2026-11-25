@@ -1,19 +1,23 @@
-import { recordingIds, recordingRegions, recordingPath, recordings, regionTitles, type RecordingId } from '../src/music-library.ts'
+import { isRecording,recordingIds, recordingRegions, recordings, regionTitles } from '../src/music-library.ts'
+import {coreMusicCues,type MusicCue} from '../src/sound-cues.ts'
+import {pocketKey,readPicks,scoreInfo} from '../src/pocket-music.ts'
+import {musicPath} from '../src/platform/audio.ts'
 import { musicChoiceKey,musicScenes,parseMusicProgram,readMusicChoices,sceneForSong,type MusicScene } from './music-choices.ts'
 import {downloadFile,savePickList} from './pick-list.ts'
 
 const node = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const filters = node<HTMLElement>('#filters'), list = node<HTMLElement>('#tracks'), audio = node<HTMLAudioElement>('audio')
-const status = node<HTMLElement>('#now'), key = 'pigeonvalley-music-favorites-v1'
+const status = node<HTMLElement>('#now')
 const excerpt=node<HTMLInputElement>('#excerpt'), keepCurrent=node<HTMLButtonElement>('#keep-current')
 let stopAt:number|undefined
-let saved: Set<string>
-try { const raw = JSON.parse(localStorage.getItem(key) ?? '[]'); saved = new Set(Array.isArray(raw) ? raw : []) } catch { saved = new Set() }
-let filter = 'all', current: RecordingId | undefined
+let saved=new Set<MusicCue>(),localPicks=true
+try{saved=readPicks(localStorage.getItem(pocketKey))}catch{localPicks=false}
+let filter = 'all', current: MusicCue | undefined
+const allScores:MusicCue[]=[...recordingIds,...coreMusicCues]
 const exportPicks=node<HTMLButtonElement>('#export-picks')
 exportPicks.onclick=()=>savePickList('鸽谷曲目留选',recordingRegions.map(pack=>({
-  label:regionTitles[pack],entries:recordingIds.filter(id=>saved.has(id)&&recordings[id].pack===pack)
-    .map(id=>recordings[id].title+'  '+recordings[id].style),
+  label:regionTitles[pack],entries:allScores.filter(id=>saved.has(id)&&scoreInfo(id).pack===pack)
+    .map(id=>scoreInfo(id).title+'  '+scoreInfo(id).style),
 })))
 let choices = readMusicChoices()
 const selection = node<HTMLSelectElement>('#scene')
@@ -24,7 +28,7 @@ for (const [id,label] of Object.entries(musicScenes)) selection.add(new Option(l
 function showChoice() {
   const id = choices[scene()]
   node<HTMLElement>('#assigned').textContent = musicScenes[scene()] + (id ? `使用《${recordings[id].title}》` : '使用原配曲目')
-  apply.disabled = !current || id === current
+  apply.disabled = !current || !isRecording(current) || id === current
   reset.disabled = !id
 }
 function storeChoice() {
@@ -33,7 +37,7 @@ function storeChoice() {
   catch { node<HTMLElement>('#assigned').textContent='浏览器暂时无法保存选择' }
 }
 selection.onchange=showChoice
-apply.onclick=()=>{ if(current){ choices[scene()]=current;storeChoice() } }
+apply.onclick=()=>{ if(current && isRecording(current)){ choices[scene()]=current;storeChoice() } }
 reset.onclick=()=>{ delete choices[scene()];storeChoice() }
 const programFile=node<HTMLInputElement>('#program-file'), programStatus=node<HTMLElement>('#program-status')
 node<HTMLButtonElement>('#export-program').onclick=()=>{
@@ -53,7 +57,8 @@ programFile.onchange=async()=>{
   finally{programFile.value=''}
 }
 const playingOrder = recordingRegions.flatMap(pack => recordingIds.filter(id => recordings[id].pack === pack))
-const filtered = () => playingOrder.filter(id => filter === 'all' || (filter === 'saved' ? saved.has(id) : recordings[id].pack === filter))
+const filtered = ():MusicCue[] => filter==='saved'?allScores.filter(id=>saved.has(id)):
+  playingOrder.filter(id => filter === 'all' || recordings[id].pack === filter)
 function button(label: string, act: () => void) {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = act; return b
 }
@@ -73,18 +78,19 @@ function markCurrent(){
   keepCurrent.setAttribute('aria-pressed',String(marked))
   keepCurrent.textContent=marked?'已留选当前曲':'留选当前曲'
 }
-function togglePick(id:RecordingId){
+function togglePick(id:MusicCue){
+  if(localPicks)try{saved=readPicks(localStorage.getItem(pocketKey))}catch{localPicks=false}
   if(saved.has(id))saved.delete(id);else saved.add(id)
-  try{localStorage.setItem(key,JSON.stringify([...saved]))}catch{}
+  try{localStorage.setItem(pocketKey,JSON.stringify([...saved]));localPicks=true}catch{localPicks=false}
   markCurrent()
 }
-function play(id: RecordingId,restart=false) {
+function play(id: MusicCue,restart=false) {
   stopAt=undefined
-  if (current !== id) { current = id; audio.src = recordingPath(id) }
+  if (current !== id) { current = id; audio.src = musicPath(id) }
   else if(excerpt.checked)seekExcerpt()
   else if(restart)audio.currentTime=0
   showChoice()
-  status.textContent = recordings[id].title
+  status.textContent = scoreInfo(id).title
   markCurrent()
   void audio.play().catch(()=>{ if(current===id)status.textContent='点播放器继续试听' })
   for (const row of list.querySelectorAll<HTMLButtonElement>('.play')) row.setAttribute('aria-current',String(row.dataset.cue===id))
@@ -104,11 +110,11 @@ function render() {
   const ids=filtered()
   node<HTMLElement>('#empty').hidden=!!ids.length
   for(const pack of recordingRegions) {
-    const group=ids.filter(id=>recordings[id].pack===pack)
+    const group=ids.filter(id=>scoreInfo(id).pack===pack)
     if(!group.length)continue
     const h=document.createElement('h2');h.textContent=regionTitles[pack];list.append(h)
     for(const id of group){
-      const track=recordings[id], row=document.createElement('div');row.className='track'
+      const track=scoreInfo(id), row=document.createElement('div');row.className='track'
       const title=button('',()=>play(id));title.className='play';title.dataset.cue=id
       title.setAttribute('aria-current',String(current===id))
       for(const [cls,txt] of [['icon','♫'],['song',track.title],['style',track.style]]){
@@ -125,6 +131,11 @@ function render() {
   }
 }
 audio.addEventListener('ended',()=>advance())
+audio.addEventListener('playing',()=>{if(current)status.textContent=scoreInfo(current).title})
+window.addEventListener('storage',event=>{
+  if(event.key!==null && event.key!==pocketKey)return
+  saved=readPicks(event.newValue);localPicks=true;markCurrent();render()
+})
 audio.addEventListener('loadedmetadata',seekExcerpt)
 audio.addEventListener('timeupdate',()=>{
   if(stopAt!==undefined && !audio.paused && audio.currentTime>=stopAt && !audio.ended){
