@@ -1,6 +1,7 @@
 import { accessories, chargeAttacks, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
 import { drawGearGlyph } from '../src/gear-art.ts'
 import { guardianPortrait, guardianPortraits } from '../src/guardian-portraits.ts'
+import {relicSource} from '../src/guardian-relics.ts'
 import { deviceHints } from '../src/habitat-devices.ts'
 import {roadHints,roadInstrumentFor} from '../src/road-instruments.ts'
 import { fieldSpecies, flywayFlocks } from '../src/field-calls.ts'
@@ -115,7 +116,9 @@ function paintShelf() {
 function paintDetail() {
   const card = equipmentCard(loadout, slot)
   icon(node('portrait'), slot, card.id, 120)
-  node('family').textContent = slotLabels[slot] + (card.family === '饰品' ? '' : ' · ' + card.family)
+  const keeper=rooms.find(room=>room.id===relicSource.get(card.id))
+  node('family').textContent = [slotLabels[slot],card.family!=='饰品' && card.family,
+    keeper && keeper.name+'的遗音'].filter(Boolean).join(' · ')
   node('gear-name').textContent = card.name
   node('description').textContent = card.detail
   beatPreview(slot,loadout)

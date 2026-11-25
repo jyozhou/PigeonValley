@@ -1716,6 +1716,12 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       tip = Math.min(base + 1.8 * drag / COMBAT_ZOOM, edge - 6)
     }
     const prediction = battle.ricochetAim
+    const reply=battle.wallAnswerAim
+    if(reply){
+      const {turn,tips}=reply
+      tip=Math.min(tip,distance(origin,turn))
+      for(const point of tips)line(ctx,turn.x,turn.y,point.x,point.y,aimColor+'a6',1.5)
+    }
     if (prediction) tip = Math.min(tip, distance(prediction[0], prediction[1]))
     const tail = rim + .24 * Math.max(0, tip - base)
     if (prediction) {
@@ -1911,7 +1917,16 @@ function equipmentItem(ctx: Context, { x, y, w, h }: Rect, gear: ReturnType<type
     ctx.beginPath()
     ctx.rect(px + 1, y + 26, 34, 22)
     ctx.clip()
-    if (pattern.phrase || pattern.falling) {
+    if(pattern.wallAnswer){
+      const ice=pattern.wallAnswer==='icicle',cy=y+(ice?30:44)
+      line(ctx,px+6,cy,px+31,cy,'#78949c')
+      line(ctx,px+8,y+(ice?44:30),px+18,cy,gear.color)
+      for(const dx of ice?[-6,0,6]:[-11,11]){
+        const dy=ice?11:-3
+        line(ctx,px+18,cy,px+18+dx,cy+dy,gear.color)
+        diamond(ctx,px+18+dx,cy+dy,1.2,1.5,gear.color)
+      }
+    }else if (pattern.phrase || pattern.falling) {
       const cy = y + 37, elbow = px + 18
       line(ctx, origin, cy, elbow, cy, gear.color + '90')
       if (pattern.phrase === 'nest') {

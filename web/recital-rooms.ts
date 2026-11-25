@@ -6,6 +6,11 @@ const at=(enemy:string,x:number,y:number)=>({enemy,x,y})
 
 export const recitalRooms:readonly Room[]=[
   trialRoom,
+  {id:'recital-eaves',name:'檐下敲回声',kind:'combat',region:'rime',form:'flat',
+    hint:'朝头顶的低梁吹冰檐排箫，让三束冰音落到谱架上。换背山铜磬敲长台，用左右余响追打脚边。',
+    bounds:deck(12,160,555,385),start:{x:119,y:415},
+    platforms:[deck(24,440,508,15),deck(93,301,226,14),deck(387,336,155,13)],
+    spawns:[at('score-stand',204,404),at('score-stand',276,419),at('sentry',481,398)],rewardIds:[]},
   {
     id:'recital-quay',name:'两岸织弦渡',kind:'combat',region:'canopy',form:'wide',
     hint:'两侧苇桥一高一低。把针钉在两岸，飞过中央引追兵碰弦。',
@@ -67,6 +72,7 @@ export const recitalById=(id:string)=>recitalRooms.find(r=>r.id===id)
 
 export interface Recital { name:string;room:string;seed:number;loadout:Loadout;verse?:number }
 export const writtenParts:readonly Recital[]=[
+  {name:'檐下听落冰',room:'recital-eaves',seed:36,loadout:{tap:'escapement-organ',charge:'eave-pipes',accessory:'bellows-cuff'}},
   {name:'往返两岸织弦',room:'recital-quay',seed:350,loadout:{tap:'tailor-spool',charge:'quill-loom',accessory:'needle-apron'}},
   {name:'隔墙落下伏音',room:'recital-bow',seed:350,loadout:{tap:'scree-ocarina',charge:'nest-harp',accessory:'loft-lens'}},
   {name:'迎面把来弹吹还',room:'recital-lantern',seed:350,loadout:{tap:'odd-fife',charge:'swallow-bellows',accessory:'swifts-whisker'}},

@@ -11,7 +11,7 @@ export function stylesOf(g:Gear):PlayingStyle[]{
   if('shot' in g){
     const s=g.shot
     if(s.count>1 || s.passes || s.pierce>0 || ['bloom','fork'].includes(s.phrase?.kind??''))styles.add('volley')
-    if(s.ricochet || s.gravity || s.tie)styles.add('terrain')
+    if(s.ricochet || s.gravity || s.tie || s.wallAnswer)styles.add('terrain')
     if(g.bell || g.echoOrigin || g.retrace || s.tie || s.phrase?.kind==='nest' || s.phrase?.kind==='return' ||
         'conduct' in g && g.conduct || 'mode' in g && g.mode==='orbit')styles.add('set')
     if(g.rhythm || g.accent)styles.add('beat')
@@ -26,6 +26,8 @@ export function stylesOf(g:Gear):PlayingStyle[]{
     if(g.retrace || g.echoOrigin)styles.add('movement')
   }else{
     const r=g.refrain??''
+    if(r==='ember-breath')styles.add('stock')
+    if(r==='wax-step'){styles.add('movement');styles.add('volley')}
     if(['ink-tap','pool-charge','sign-refill','pool-length','pool-reload','signed-field'].includes(r))styles.add('score')
     if(['sign-refill','pool-reload'].includes(r))styles.add('stock')
     if(r==='pool-charge')styles.add('defend')

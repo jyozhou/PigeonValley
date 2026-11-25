@@ -5,6 +5,7 @@ import { wayfarerCharms, wayfarerCharges, wayfarerTaps } from './wayfarer-gear.t
 import {tempoCharms,tempoCharges,tempoTaps} from './tempo-gear.ts'
 import {ensembleCharms,ensembleCharges,ensembleTaps} from './ensemble-gear.ts'
 import {marginTaps,marginCharges,marginCharms} from './margin-gear.ts'
+import {guardianGifts,relicTaps,relicCharges,relicCharms} from './guardian-relics.ts'
 import type {Impression} from './score-margins.ts'
 import type {BellSpec,Conduct} from './answering-bells.ts'
 import type {TimedPhrase} from './playing-beat.ts'
@@ -36,6 +37,7 @@ export interface Shot {
   curve?: number
   mirrorCurve?: true
   ricochet?: true
+  wallAnswer?:'rim'|'icicle'
   gravity?: number
   phrase?: { after: number; kind: 'return' | 'fork' | 'bloom' | 'seek' | 'nest' }
   passes?: number
@@ -133,7 +135,7 @@ export interface Accessory extends Gear {
   refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload' |
     'duet-ammo' | 'stomp-heal' | 'high-note' | 'new-target' | 'long-rest' | 'empty-reply' | 'frost-coat' | 'guard-counter' | 'bank-note' |
     'warning-note' | 'long-carry' | 'brush-note' | 'line-reload' | 'beat-ammo' | 'beat-pierce' | 'empty-bell' | 'conduct-notes' | 'caught-ammo' |
-    'ink-tap'|'pool-charge'|'sign-refill'|'pool-length'|'pool-reload'|'signed-field'
+    'ink-tap'|'pool-charge'|'sign-refill'|'pool-length'|'pool-reload'|'signed-field'|'ember-breath'|'wax-step'
   duet?: { coat: 'tap' | 'charge'; element: Element; response: 'bonus' | 'rupture' }
   critical?: 'low-life' | 'jump' | 'stomp' | 'low-ammo' | 'full-ammo'
   extraPierce?: number
@@ -169,7 +171,7 @@ export const tapAttacks: readonly TapAttack[] = [
   { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
     notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
     shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
-  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,...tempoTaps,...ensembleTaps,...marginTaps,
+  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,...tempoTaps,...ensembleTaps,...marginTaps,...relicTaps,
 ]
 
 export const chargeAttacks: readonly ChargeAttack[] = [
@@ -191,7 +193,7 @@ export const chargeAttacks: readonly ChargeAttack[] = [
     notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
     shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
   ...expeditionCharges,
-  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,...tempoCharges,...ensembleCharges,...marginCharges,
+  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,...tempoCharges,...ensembleCharges,...marginCharges,...relicCharges,
 ]
 
 export const accessories: readonly Accessory[] = [
@@ -223,7 +225,7 @@ export const accessories: readonly Accessory[] = [
     ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
   { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
     ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
-  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,...tempoCharms,...ensembleCharms,...marginCharms,
+  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,...tempoCharms,...ensembleCharms,...marginCharms,...relicCharms,
 ]
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
@@ -370,6 +372,7 @@ export interface Room {
   spawns: (Point & { enemy: string })[]
   rewardIds: string[]
   chestGear?: Offer & { slot: GearSlot }
+  guardianGift?: Offer & { slot: GearSlot }
 }
 
 export function solidTerrain(room: Room): readonly Rect[] {
@@ -557,6 +560,10 @@ export function validateContent() {
         }
       }
     })
+  }
+  for(const [room,gift] of Object.entries(guardianGifts)){
+    if(roomById(room)?.kind!=='boss' || !gift || !gearById(gift.slot,gift.id)?.chestOnly)
+      throw new Error('Invalid guardian reward in '+room)
   }
   for (const room of [training, ...rooms]) {
     for (const rect of room.platforms) {

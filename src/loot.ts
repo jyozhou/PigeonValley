@@ -59,7 +59,7 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   const pattern = shot && headings ? { headings, sequential: shot.gap > 0, radial: shot.spread === 360,
     phrase: shot.phrase?.kind, falling: !!shot.gravity,
     curve: shot.curve ?? 0, curves: shot.mirrorCurve ? headings.map((_, index) => shotCurve(shot, index)) : undefined,
-    splash: !!shot.splash, ricochet: !!shot.ricochet, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
+    splash: !!shot.splash, ricochet: !!shot.ricochet,wallAnswer:shot.wallAnswer, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
   const labels = slot === 'pair' ? [] : (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
   return { id: definition.id, slot, name: definition.name, family: definition.family, detail: definition.notes,
     color: definition.color, attributes, pattern, affixes: labels }
@@ -83,6 +83,7 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
     ...([['点射', stats.tap.shot], ['蓄射', stats.charge.shot]] as const).flatMap(([slot, shot]) => {
       const words = { return: '折返', fork: '分叉', bloom: '绽放', seek: '转向追敌', nest: '伏音' }
       return [shot.phrase && slot + words[shot.phrase.kind], shot.gravity && slot + '抛射',
+        shot.wallAnswer && slot+(shot.wallAnswer==='rim'?'沿壁分响':'触顶落冰'),
         shot.passes && slot + '接传 ' + shot.passes + ' 次']
     }),
     ...([['点射',stats.tap], ['蓄射',stats.charge]] as const).flatMap(([name, gear]) =>

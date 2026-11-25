@@ -67,6 +67,7 @@ export const songbookCharms: readonly Accessory[] = [
 export const songbookGearIds = new Set([...songbookTaps, ...songbookCharges, ...songbookCharms].map(gear => gear.id))
 
 export const refrainNames: Record<NonNullable<Accessory['refrain']>, string> = {
+  'ember-breath':'蓄奏后首发免耗弹','wax-step':'踩踏向两侧射出蜡翅',
   'stomp-ammo': '踩踏补两弹', 'guard-ammo': '格挡补三弹', 'kill-ammo': '击败补弹',
   'full-charge-ammo': '满蓄补满弹药', 'first-hit': '满血目标增伤 2', finisher: '残敌增伤 50%', 'landing-reload': '落地补弹',
   'duet-ammo': '点蓄交替补弹', 'stomp-heal': '每房首次带伤踩踏回复生命', 'high-note': '居高命中增伤 2',

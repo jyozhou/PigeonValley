@@ -16,6 +16,18 @@ function model(playing: Playing, grip: Point, rows: string[], mouth?: Point) {
 // Both the hand and the equipment card draw the same native pixels. A is the
 // equipment's accent. Grip and mouthpiece are actual pixels on each instrument.
 const models = {
+  'cliff-gong':model('strike',[4,2],[
+    '..ggYgg','..g...g','..g.f.g','..sfAfss','.sfAAAlss','sfAAAAAlss',
+    'sAAfAAAAAlss','sAAfAAAlss','sAAAAAlss','.sAAlss','..sss',
+  ]),
+  'eave-pipes':model('blow',[6,3],[
+    '...f..f..f..f','...ls.ls.ls.ls','YgffAAlAAlAAlA','..ggAggAggAggA',
+    '...flsAlsAlsAl','....lsAlsAlsAl','......AlsAlsAl','.......lsAlsAl','.........AlsAl','..........lsAl','............Al',
+  ],[0,2]),
+  'escapement-organ':model('blow',[6,4],[
+    '......Y.....','...gggAgYgg','..gAffAAffAg','YgAkkAkkAkkAg','.gAAggAAggAAf',
+    '...ggwggwggg','.....w..g','.......Y',
+  ],[0,3]),
   'ink-pipa':model('pluck',[5,6],[
     '.........gYg','........gYg','.......gwg','......gYg','....gwgg','..gYfYgw',
     '.gfAAfYgw','gYAAfAfYw','gAAAfgfAw','wAAfgfAAw','.wgAfAgw','..wwggw',

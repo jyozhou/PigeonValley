@@ -9,6 +9,7 @@ import { chargeCue, maneuverWarnings, shotCue, type EffectSound, type LandscapeC
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fitFurnaceValves, fixTwinPath, makeMove, moveColors, pendulumPoint, tideReturnOpen, twinPosition, valveOpen, windLane, type EncounterMove } from './encounter-motion.ts'
+import {wallReplyAngles} from './guardian-relics.ts'
 import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
 import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
 import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
@@ -95,6 +96,7 @@ interface Bullet extends Point {
   owner?:string
   curve?: number
   ricochet?: true
+  wallAnswer?:Shot['wallAnswer']
   splash?: Shot['splash']
   gravity?: number
   phrase?: { at: number; kind: NonNullable<Shot['phrase']>['kind'] }
@@ -363,10 +365,10 @@ export class Battle {
   get maxCharge() { return this.stats.chargeTimes.length }
   get firstChargeMs() { return this.stats.chargeTimes[0] }
   get chargeRecovery() { return Math.max(0, this.chargeReadyAt - this.tick) / this.chargeCooldownTicks }
-  get ricochetAim() {
+  private aimedWall() {
     const { shot } = this.stats.charge
     const angle = this.aimAngle
-    if (!shot.ricochet || angle === undefined || !this.chargeLevel || this.chargeRecovery > 0) return
+    if (angle === undefined || !this.chargeLevel || this.chargeRecovery > 0) return
     const origin = this.reachableBodyCenter
     const heading = direction(angle)
     const step = shot.speed * DT
@@ -377,6 +379,13 @@ export class Battle {
     const at = this.noteLimit(origin, edge, normal)
     if (!normal.x && !normal.y) return
     const turn = { x: origin.x + heading.x * reach * at, y: origin.y + heading.y * reach * at }
+    return {origin,heading,normal,turn,at,step,frames}
+  }
+  get ricochetAim() {
+    if(!this.stats.charge.shot.ricochet)return
+    const hit=this.aimedWall()
+    if(!hit)return
+    const {origin,turn,heading,normal,at,step,frames}=hit
     const remaining = step * (frames - Math.max(1, Math.ceil(frames * at - 1e-8)))
     if (remaining <= 0) return
     const from = { x: turn.x + normal.x * reflectionClearance, y: turn.y + normal.y * reflectionClearance }
@@ -384,6 +393,20 @@ export class Battle {
     const dy = heading.y * remaining * (normal.y ? -1 : 1)
     const end = this.noteLimit(from, { x: from.x + dx, y: from.y + dy })
     return [origin, turn, { x: from.x + dx * end, y: from.y + dy * end }] as const
+  }
+  get wallAnswerAim(){
+    const shot=this.stats.charge.shot,voice=shot.wallAnswer
+    if(!voice)return
+    const hit=this.aimedWall()
+    if(!hit)return
+    const {turn,normal,origin}=hit
+    if(this.targets.filter(t=>t.hp>0 && segmentCircle(origin,turn,t,t.data.radius+4)<1).length>shot.pierce)return
+    const from={x:turn.x+normal.x*.4,y:turn.y+normal.y*.4}
+    const tips=wallReplyAngles(voice,normal).map(angle=>{
+      const tip={x:from.x+Math.cos(angle)*28,y:from.y+Math.sin(angle)*28}
+      return pointAt(from,tip,Math.min(this.noteEdge(from,tip),this.bulletObstruction(from,tip,3)))
+    })
+    if(tips.length)return {turn,tips}
   }
   get shieldActive() { return this.shield > 0 && this.chargeLevel > 0 }
   get parryActive() { return this.tick < this.parryUntil }
@@ -539,12 +562,15 @@ export class Battle {
         if (this.tick < this.readyAt) break
         if (target.hasTarget) player.vy = -feel.tapHopSpeed
         this.readyAt = this.tick + this.stats.tap.cooldown
-        if (this.ammo < this.stats.tap.ammoCost) {
+        const ember=this.stats.accessory.refrain==='ember-breath' && this.lastAttack==='charge' && this.tick-this.lastAttackTick<=90
+        const cost=ember?0:this.stats.tap.ammoCost
+        if (this.ammo < cost) {
           this.show('dry', this.bodyCenter)
           this.sounds.push('dry')
         } else {
           const ammoBefore = this.ammo
-          this.ammo -= this.stats.tap.ammoCost
+          this.ammo -= cost
+          if(ember)this.show('gear',this.reachableBodyCenter,{color:this.stats.accessory.color,level:1})
           const boosted = target.near && this.stats.accessory.trait === 'near-note'
           const facing = Math.cos(player.face) < 0 ? Math.PI : 0
           this.fire(target.hasTarget ? target.angle : facing, 0, boosted, ammoBefore)
@@ -704,6 +730,13 @@ export class Battle {
     if(contact.shadow)this.expose(first,55)
     else this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
     const sole = { x: impact.x + (Math.cos(player.face)<0?-diveSole.x:diveSole.x), y: impact.y + diveSole.y }
+    if(this.stats.accessory.refrain==='wax-step' && this.room.kind!=='training'){
+      const echo={count:1,spread:0,gap:0,speed:412,damage:2,pierce:1,life:38}
+      for(const heading of [0,Math.PI]){
+        const feather=this.spawnBullet(sole,heading,echo,false,false,this.stats.accessory.color)
+        feather.hitIds.push(first.id)
+      }
+    }
     if (this.stats.stompBurst) this.burst(sole, 61, this.stats.stompBurst, '#ffe39d', first)
     this.show('stomp', sole, { color: '#ffe39d' })
     this.sounds.push('stomp')
@@ -998,6 +1031,7 @@ export class Battle {
       color, hostile, charged, radius: hostile ? 4 : charged ? 4 : 3, damage: shot.damage,
       pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve, splash: shot.splash,
       ricochet: hostile ? undefined : shot.ricochet,
+      wallAnswer:hostile ? undefined : shot.wallAnswer,
       gravity: shot.gravity, phrase: shot.phrase && { kind: shot.phrase.kind, at: this.tick + shot.phrase.after },
       passes: shot.passes,
       needle: !hostile && shot.tie ? {at:this.tick+shot.tie.after,spec:shot.tie} : undefined,
@@ -1484,7 +1518,7 @@ export class Battle {
         const angle = bullet.orbit.angle += .077
         next = orbitPosition(this.bodyCenter, angle)
       }
-      let normal = bullet.ricochet && !bullet.orbit ? { x: 0, y: 0 } : undefined
+      let normal = (bullet.ricochet || bullet.wallAnswer) && !bullet.orbit ? { x: 0, y: 0 } : undefined
       const wallAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
       const contact = deviceContact(this.device, bullet, next, this.tick)
       let blockedAt = Math.min(wallAt, contact?.at ?? Infinity)
@@ -1638,6 +1672,21 @@ export class Battle {
         if (!normal || !normal.x && !normal.y) continue
         if (blockedAt > this.noteEdge(bullet, next)) continue
         const impact = { x: bullet.x + (next.x - bullet.x) * blockedAt, y: bullet.y + (next.y - bullet.y) * blockedAt }
+        if(bullet.wallAnswer){
+          const ice=bullet.wallAnswer==='icicle'
+          const replies=wallReplyAngles(bullet.wallAnswer,normal)
+          if(replies.length){
+            for(const angle of replies){
+              const speed=ice?242:481
+              fragments.push({x:impact.x+normal.x*.4,y:impact.y+normal.y*.4,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,
+                radius:3,hostile:false,charged:bullet.charged,color:bullet.color,damage:Math.max(1,bullet.damage*(ice ? .61 : .76)),
+                gravity:ice?359:undefined,pierce:ice?0:1,expires:this.tick+(ice?69:45),hitIds:[...bullet.hitIds],payload:bullet.payload})
+            }
+            this.show('ricochet',impact,{direction:Math.atan2(normal.y,normal.x),form:ice?'pipe':'chime',color:bullet.color})
+            this.sounds.push(ice?'ice-hairline':'shot-chime-1')
+          }
+          continue
+        }
         bullet.x = impact.x + normal.x * reflectionClearance
         bullet.y = impact.y + normal.y * reflectionClearance
         if (normal.x) bullet.vx = -bullet.vx

@@ -1,6 +1,26 @@
 // Each line is a row of the miniature worn on the card and dropped into the room.
 const tile=(drawing:string)=>drawing.trim().split(/\s+/)
 export const charmSilhouettes={
+  'bellows-cuff':tile(`
+    ....xxxx..
+    ...xHAAAx.
+    ..xxAdxHAx
+    .xHgAdxAAx
+    xHAAAAdAdx
+    .xHhhhAdx.
+    ..xAAAAx..
+    ...xgggx..
+    ....xxx...`),
+  'wax-spurs':tile(`
+    ..xx.....xx
+    .xHAx...xHx
+    xHAAAx.xHAx
+    .xHAdxgHAx.
+    ..xAgHAgx..
+    ...xAdxx...
+    ....xgx....
+    ...xHx.....
+    ...xx......`),
   'dotted-quill':tile(`
     ........xx
     ......xHAx

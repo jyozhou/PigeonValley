@@ -375,12 +375,13 @@ export class Game {
         room.kind === 'boss' ? '章节首领' : generated.secondFlock ? '两队接唱' : generated.echoStudy ? '回声藏谱' : generated.nestFlight ? '送雏归巢' : undefined
       const chest = generated.chestGear && gearById(generated.chestGear.slot, generated.chestGear.id)?.name
       const chestBenefit = chest ? `宝箱含 ${chest}` : ''
+      const trophy=generated.guardianGift && gearById(generated.guardianGift.slot,generated.guardianGift.id)
       const cast = new Map<string,number>()
       for(const seat of spawns)cast.set(seat.enemy,(cast.get(seat.enemy) ?? 0)+1)
       return { id, name: room.name, detail: hidden ? (tidal ? '可选首领 · 听潮鸮' : '可选首领 · 黑刻双影') :
           `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
         risk, reward: hidden ? [chestBenefit, option.healing && `清房回 ${option.healing} 生命`].filter(Boolean).join(' · ') :
-          card ? [cardBenefit(card), chestBenefit].filter(Boolean).join(' · ') : reward, card, landmarkLabel,
+          card ? [cardBenefit(card), chestBenefit].filter(Boolean).join(' · ') : [reward,trophy&&'遗音 '+trophy.name].filter(Boolean).join(' · '), card, landmarkLabel,
         ...(tideApproach ? { tideApproach: true as const } : {}),
         flock:Array.from(cast,([foe,count])=>({foe,count})),
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour,
