@@ -25,7 +25,7 @@ import auroraArt from '../art/gallery/aurora.jpg'
 import shoreMaterials from '../art/gallery/shore-materials.jpg'
 import sparrowMerchant from '../art/gallery/sparrow-merchant.png'
 import northernPost from '../art/gallery/northern-post.jpg'
-import {readBlow} from './field-notes.ts'
+import {birdName,readBlow} from './field-notes.ts'
 import type {ObservationBook} from './observation-book.ts'
 import {homecoming} from './flight-journal.ts'
 import { paintSparrow,stalls } from './sparrow-merchant.ts'
@@ -2279,17 +2279,33 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
   } else if (game.scene === 'flightBook' && game.flightBook) {
     flightJournal(ctx,game.flightBook)
   } else if (game.scene === 'route') {
-    plate(ctx, 25, 323, 310, 307, surface, stroke, 8)
-    header(ctx, '选择下一间房', 358)
-    text(ctx, '生命 ' + (game.battle?.player.hp ?? run?.hp) + ' / ' + game.maxHp, 120, 385, 13, mint, 'center')
-    diamond(ctx, 190, 387, 3, 4, gold)
-    text(ctx, '羽币 ' + game.purse, 200, 385, 13, gold)
+    const charted=!!game.routePreview[0]?.map
+    const top=charted?29:323
+    plate(ctx, 25, top, 310, charted?112:307, surface, stroke, 8)
+    header(ctx, '选择下一间房', top+31)
+    text(ctx, '生命 ' + (game.battle?.player.hp ?? run?.hp) + ' / ' + game.maxHp, 120, top+59, 13, mint, 'center')
+    diamond(ctx, 190, top+59, 3, 4, gold)
+    text(ctx, '羽币 ' + game.purse, 200, top+59, 13, gold)
     if (game.energy !== undefined) {
       const short = game.energy < game.portalCost
       text(ctx, short ? `门能 ${game.energy}/${game.portalCost} · 消耗 1 生命，下一房暂时封门` : `传送消耗 ${game.portalCost} 能量`,
-        180, 402, 11, short ? threat : muted, 'center', false, 290)
+        180, top+80, 11, short ? threat : muted, 'center', false, 290)
       const notice = game.departureNotice
-      if (notice) text(ctx, notice, 180, 417, 11, gold, 'center', false, 290)
+      if (notice) text(ctx, notice, 180, top+98, 11, gold, 'center', false, 290)
+    }
+    if(charted){
+      if(game.routePreview.length===1){
+        const hint=roomById(game.routePreview[0].id)?.hint
+        if(hint){
+          plate(ctx,35,403,290,72,'#182932e6','#667e78',5)
+          wrappedText(ctx,hint,48,424,264,ink,3,13)
+        }
+      }
+      const answers=game.routePreview.some(r=>r.map?.arrival!==undefined)
+      const left=answers?91:123
+      diamond(ctx,left,535,3,4,mint);text(ctx,'起点',left+9,535,12,ink)
+      circle(ctx,left+65,535,2.7,'#ff9b85');text(ctx,answers?'先到':'敌人',left+74,535,12,ink)
+      if(answers){ring(ctx,left+128,535,3,'#ffe5ac',1.3);text(ctx,'接唱',left+137,535,12,ink)}
     }
   } else if (game.scene === 'shop') {
     const stall=stalls[game.world?.room.region ?? 'wind']
@@ -2379,7 +2395,7 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
   }
 }
 
-function controls(ctx: Context, game: Game, practiceArt?: readonly (Artwork | undefined)[]) {
+function controls(ctx: Context, game: Game, flight:(id:FlightId)=>Artwork|undefined, practiceArt?: readonly (Artwork | undefined)[]) {
   const buttons = game.buttons()
   const active = game.scene === 'route' && !game.error ? game.routePreview : []
   buttons.forEach((button, i) => {
@@ -2391,6 +2407,10 @@ function controls(ctx: Context, game: Game, practiceArt?: readonly (Artwork | un
       if(portrait)drawPortrait(ctx,portrait,{x:x+4,y:top+3,w:48,h:48})
       text(ctx,button.title,x+57,top+17,15,ink,'left',true,w-69)
       text(ctx,button.detail,x+57,top+37,11,muted,'left',false,w-69)
+      return
+    }
+    if(active[i]?.map){
+      flightCard(ctx,button,active[i],pressed,flight)
       return
     }
     if (!button.card) buttonArt(ctx, button, pressed, active[i], game.confirmProgress)
@@ -2449,9 +2469,38 @@ function paintRoomMap(ctx: Context, { bounds, platforms, contour }: MapTerrain, 
   return (point: Point) => ({ x: x + (point.x - bounds.x) * factor, y: y + (point.y - bounds.y) * factor })
 }
 
-function routeMap(ctx: Context, preview: NonNullable<Game['routePreview'][number]['map']>, x: number, y: number) {
-  const start = paintRoomMap(ctx, preview, { x, y, w: 49, h: 29 })(preview.start)
-  diamond(ctx, start.x, start.y, 1.9, 2.2, gold)
+function flightCard(ctx:Context,button:Button,route:Game['routePreview'][number],pressed:boolean,flight:(id:FlightId)=>Artwork|undefined) {
+  const {x,y:base,w,h}=button.bounds,y=base+(pressed?2:0),map=route.map!
+  const tone=route.card?.color ?? (route.risk==='risky'?threat:mint)
+  plate(ctx,x,y,w,h,pressed?'#314851':'#20343d',tone+'99',6)
+  if(route.card)routeSigil(ctx,route.card,x+22,y+28)
+  else feather(ctx,x+14,y+37,19,tone)
+  text(ctx,route.card?.title ?? route.name,x+44,y+20,17,tone,'left',true,w-150)
+  text(ctx,route.detail,x+45,y+41,11,ink,'left',false,w-60)
+  const risk=route.risk==='risky'?'高风险':route.risk==='safe'?'低风险':'普通'
+  text(ctx,route.landmarkLabel ?? risk,x+w-13,y+19,11,route.landmarkLabel?mint:muted,'right',true)
+  line(ctx,x+12,y+54,x+w-12,y+54,tone+'56')
+  plate(ctx,x+11,y+61,86,64,'#15272d','#4c6569',3)
+  const locate=paintRoomMap(ctx,map,{x:x+16,y:y+65,w:76,h:56})
+  for(const [i,seat] of map.spawns.entries()){
+    const p=locate(seat)
+    if(map.arrival!==undefined && i>=map.arrival)ring(ctx,p.x,p.y,2.4,'#ffe5ac',1.2)
+    else circle(ctx,p.x,p.y,2.2,'#ff9b85')
+  }
+  const start=locate(map.start)
+  diamond(ctx,start.x,start.y,2.8,3.4,mint)
+  const flock=route.flock ?? [], cols=flock.length>3?2:1, rows=Math.ceil(flock.length/cols)
+  const step=Math.min(26,74/Math.max(1,rows))
+  flock.forEach(({foe,count},i)=>{
+    const cx=x+115+(i%cols)*98,cy=y+93+(Math.floor(i/cols)-(rows-1)/2)*step
+    const sheet=hasFlight(foe)?flight(foe):undefined
+    if(sheet){const cell=sheet.width/3;ctx.drawImage(sheet.image,0,0,cell,cell,cx-14,Math.round(cy)-14,29,29)}
+    else feather(ctx,cx-5,cy+4,10,tone)
+    text(ctx,birdName(foe)+(count>1?' ×'+count:''),cx+17,cy,12,ink,'left',false,cols===1?162:66)
+  })
+  line(ctx,x+12,y+132,x+w-12,y+132,tone+'56')
+  if(route.reward)text(ctx,route.reward,x+13,y+148,11,gold,'left',true,w-66)
+  text(ctx,'前往 ›',x+w-13,y+148,12,mint,'right',true)
 }
 
 type MapMarker = 'bird' | 'chick' | 'enemy' | 'portal' | 'shop' | 'echo'
@@ -2591,7 +2640,6 @@ function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game[
     text(ctx, route.card?.title ?? title, x + inset, y + 17, 17, route.card?.color ?? ink, 'left', true, w - inset - 66)
     const label = route.landmarkLabel ?? (route.risk === 'risky' ? '高风险' : route.risk === 'safe' ? '低风险' : '普通')
     text(ctx, label, x + w - 14, y + 16, 10, route.landmarkLabel ? mint : riskColor, 'right', true)
-    if (route.map) routeMap(ctx, route.map, x + w - 63, y + 26)
     const available = w - inset - (route.map ? 69 : 14)
     text(ctx, route.detail, x + inset, y + 35, 11, muted, 'left', false, available)
     if (route.reward) text(ctx, route.reward, x + inset, y + 51, 11, gold, 'left', false, available)
@@ -2742,7 +2790,7 @@ export class Renderer {
     if(watching && !game.error)birdBook(ctx,watching,view,this.flight)
     else if (game.error || (game.scene !== 'title' && !game.inBattle) || game.scene === 'training' && game.battle?.result)
       overlay(ctx, game, view, coda, this.playerPainter, portrait, boss, game.scene==='shop' ? this.image('merchant') : undefined)
-    controls(ctx, game, trainingArt)
+    controls(ctx, game, this.flight, trainingArt)
     if (game.saving) {
       const { safe, center } = game.hud
       const y = safe.y + safe.h - 41
