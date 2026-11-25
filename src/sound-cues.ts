@@ -9,9 +9,12 @@ export const maneuverWarnings = {
   chord:'warn-sweep', forge:'warn-forge', tide:'warn-tide', dive:'warn-hive', quake:'warn-glass',
   pendulum:'warn-clock', undertow:'warn-wind', shadow:'warn-twin',
 } as const satisfies Record<EncounterMotion,string>
+export const landscapeCues=['vane-song','bellows-draw','bellows-fire','basin-song','reed-lift','ice-hairline','ice-ground','brass-shutter','post-answer'] as const
+export type LandscapeCue=typeof landscapeCues[number]
 export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
   'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', ...Object.values(maneuverWarnings), 'warn-reply','cadence',
-  'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming','chick-sparrow','chick-tern','chick-starling','nest-home'] as const
+  'confirm', 'pickup', 'portal', 'tide-echo', 'homecoming','chick-sparrow','chick-tern','chick-starling','nest-home',
+  'ink-dry','ink-answer',...landscapeCues] as const
 export const coreMusicCues = ['title', 'valley', 'hollow', 'tidal'] as const
 export const musicCues = [...coreMusicCues,...recordingIds]
 

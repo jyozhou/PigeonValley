@@ -5,7 +5,7 @@ import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote 
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
-import { chargeCue, maneuverWarnings, shotCue, type EffectSound, type ShotVoice } from './sound-cues.ts'
+import { chargeCue, maneuverWarnings, shotCue, type EffectSound, type LandscapeCue, type ShotVoice } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fixTwinPath, makeMove, moveColors, pendulumPoint, twinPosition, windLane, type EncounterMove } from './encounter-motion.ts'
@@ -197,6 +197,7 @@ export class Battle {
   readonly bounds: Rect
   readonly walls: readonly Rect[]
   readonly device?: HabitatDevice
+  private lastLandscapeCue=-Infinity
   // x/y register the sprite and terrain collider near the boots. Use bodyCenter to locate the character.
   readonly player = { x: 0, y: 0, vx: 0, vy: 0, hp: MAX_HP, radius: PLAYER_RADIUS, face: -0.5, invulnerable: 0 }
   readonly targets: Target[] = []
@@ -648,7 +649,7 @@ export class Battle {
         leaf.lastBounce = this.tick
         player.vy = -feel.flightSpeed * 1.13
         this.grounded = false
-        this.sounds.push('shot-harp-reply')
+        this.soundLandscape('reed-lift')
       }
     }
     return diving && player.y > this.previousPlayer.y
@@ -872,6 +873,7 @@ export class Battle {
       this.marks=this.marks.filter(m=>m.slot!==slot)
       this.marks.push({bird,spec,slot,fromCharm,color:bullet.color,heading:Math.atan2(bullet.vy,bullet.vx),
         damage:Math.max(1,bullet.damage*spec.gain),expires:this.tick+spec.duration})
+      this.sounds.push('ink-dry')
     }else{
       this.pools=this.pools.filter(p=>p.slot!==slot)
       const duration=this.stats.accessory.refrain==='pool-length'?Math.round(spec.duration*1.6):spec.duration
@@ -896,7 +898,7 @@ export class Battle {
       note.hitIds.push(bird.id)
     }
     this.show('ricochet',bird,{direction:headings[0],color:mark.color,form:'chime'})
-    this.sounds.push('shot-chime-1')
+    this.sounds.push('ink-answer')
     if(this.stats.accessory.refrain==='sign-refill')this.restoreAmmo(2)
   }
 
@@ -1547,21 +1549,23 @@ export class Battle {
             this.bullets[remaining++]=bullet
           }else{
             const active=soundRoadStop(device,bullet.charged,this.tick)
-            this.sounds.push(device.kind==='vane'?'shot-reed-1':device.kind==='basin'?'shot-chime-2':active?'shot-drum-2':'shot-drum-1')
+            this.soundLandscape(device.kind==='vane'?'vane-song':device.kind==='basin'?'basin-song':active?'bellows-fire':'bellows-draw')
           }
         }else if (device.kind === 'ice') {
           device.struck = this.tick
           device.touched.clear()
           device.struckPlayer = false
-          this.sounds.push('shot-chime-1')
+          this.soundLandscape('ice-hairline')
         } else if (device.kind === 'post' && contact.exit) {
           this.show('gear', contact.exit, { color: '#bcf4e2', level: 1 })
           device.lastPass = this.tick
+          this.soundLandscape('post-answer',13)
           bullet.posted = true
           bullet.x = contact.exit.x
           bullet.y = contact.exit.y
           this.bullets[remaining++] = bullet
         } else if (device.kind === 'curtain') {
+          this.soundLandscape('brass-shutter',18)
           this.show('ricochet', pointAt(bullet, next, contact.at), { color: '#ebc98b', form: 'chime' })
         }
         continue
@@ -1634,6 +1638,12 @@ export class Battle {
     }
   }
 
+  private soundLandscape(cue:LandscapeCue,spacing=0){
+    if(this.tick-this.lastLandscapeCue<spacing)return
+    this.sounds.push(cue)
+    this.lastLandscapeCue=this.tick
+  }
+
   private updateBellows(){
     const d=this.device
     if(d?.kind!=='bellows'||!roadActive(d,this.tick))return
@@ -1653,7 +1663,7 @@ export class Battle {
     const color = '#b6edfa'
     if (impact) {
       this.show('element', to, { element: 'ice', color, radius: 49 })
-      this.sounds.push('shot-chime-2')
+      this.soundLandscape('ice-ground')
     }
     for (const enemy of this.targets) {
       if (enemy.hp <= 0 || ice.touched.has(enemy.id)) continue

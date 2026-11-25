@@ -78,6 +78,17 @@ const shotTiers = [
 
 const note = (voice, midi, time, length, gain, drive = .32) => ({ voice, midi, time, length, gain, drive })
 const motifs = {
+  'vane-song':[note('reed',79,0,.11,.50,.20),note('reed',86,.066,.15,.54,.18)],
+  'bellows-draw':[note('drum',49,0,.105,.70,.20),note('horn',55,.03,.14,.35,.12)],
+  'bellows-fire':[note('drum',43,0,.17,.72,.68),note('horn',50,.04,.22,.60,.65),note('zither',62,.091,.14,.37,.38)],
+  'basin-song':[note('chime',69,0,.24,.73,.15),note('chime',81,.09,.31,.51,.12),note('reed',76,.14,.21,.29,.18)],
+  'reed-lift':[note('zither',60,0,.074,.74,.42),note('harp',67,.036,.095,.61),note('reed',79,.096,.14,.42,.16)],
+  'ice-hairline':[note('chime',93,0,.066,.81,.53),note('chime',87,.061,.091,.58,.32),note('chime',94,.137,.17,.36,.2)],
+  'ice-ground':[note('drum',47,0,.14,.64,.52),note('chime',82,.013,.15,.7,.45),note('chime',75,.062,.2,.45,.32)],
+  'brass-shutter':[note('chime',68,0,.07,.50,.64),note('drum',55,.022,.055,.37,.27)],
+  'post-answer':[note('reed',76,0,.068,.54,.17),note('harp',83,.081,.14,.61,.32)],
+  'ink-dry':[note('zither',74,0,.065,.54,.20),note('harp',74,.028,.06,.34,.16)],
+  'ink-answer':[note('zither',74,0,.092,.63,.26),note('harp',81,.053,.13,.72,.28)],
   'chick-sparrow':[note('reed',87,0,.054,.72),note('reed',92,.08,.076,.61),note('harp',87,.09,.05,.35)],
   'chick-tern':[note('reed',79,0,.16,.66,.24),note('reed',87,.14,.12,.71,.34),note('reed',84,.23,.13,.58)],
   'chick-starling':[note('reed',86,0,.035,.76),note('harp',89,.051,.042,.62),note('reed',87,.111,.056,.69),note('reed',94,.19,.12,.62)],

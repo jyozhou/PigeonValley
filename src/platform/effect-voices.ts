@@ -22,7 +22,7 @@ const FALLBACK_LENGTH_MS = 900
 function priorityFor(id: Sound) {
   if (id.startsWith('warn-')) return 2
   switch (id) {
-    case 'hit': return 0
+    case 'hit': case 'ink-dry': case 'post-answer': case 'brass-shutter': return 0
     case 'warning':
     case 'hurt':
     case 'clear':
