@@ -28,10 +28,14 @@ import drummer from '../art/gallery/flight-drummer.png'
 import lantern from '../art/gallery/flight-lantern.png'
 import needle from '../art/gallery/flight-needle.png'
 import weaver from '../art/gallery/flight-weaver.png'
+import keeper from '../art/gallery/flight-keeper.png'
+import organ from '../art/gallery/flight-chorus.png'
+import owl from '../art/gallery/flight-tide-owl.png'
 import type { Battle } from './battle.ts'
 
 export const flightSheets = { 'comb-queen':queen, 'keel-crane':crane, 'dial-heron':heron, 'eclipse-twin':twins, 'north-albatross':albatross,
   sentry,skimmer,drummer,lantern,needle,weaver,
+  keeper,chorus:organ,'tide-owl':owl,
   'spool-shrike':shrike,'ember-redstart':redstart,'china-sandpiper':sandpiper,
   'basket-sower':sower, 'shear-gull':gull, 'brass-luthier':luthier, 'lantern-swift':swift,
   'wax-bee':bee, 'seed-wren':wren, 'gall-moth':moth, 'sleet-piper':piper, 'ice-skate':skate, 'shard-fly':shard,
@@ -44,6 +48,9 @@ export function hasFlight(id:string): id is FlightId {
 // Registration stays on the breast in all three cels; the raised wing and hanging weight may travel independently.
 type Registration = {y:readonly number[];right:readonly boolean[];size:number}
 const registration: Partial<Record<FlightId,Registration>> = {
+  keeper:{y:[36,36,36],right:[true,true,true],size:56},
+  chorus:{y:[36,36,36],right:[true,true,true],size:56},
+  'tide-owl':{y:[36,36,36],right:[true,true,true],size:60},
   'comb-queen':    { y:[37,36,39], right:[true,true,true],    size:47 },
   'keel-crane':    { y:[37,38,40], right:[false,false,false], size:49 },
   'dial-heron':    { y:[35,35,39], right:[false,true,false],  size:49 },
@@ -79,6 +86,8 @@ export function paintFlight(ctx:CanvasRenderingContext2D,image:CanvasImageSource
   const cell=target.data.behavior==='boss'?72:48
   const size=pose?.size ?? 40
   const anchorY=pose ? pose.y[cel]/72 : .5
-  ctx.drawImage(image,cel*cell,target.flash>tick?cell:0,cell,cell,-size/2,-anchorY*size+breath,size,size)
+  const phases=id==='chorus'?3:id==='keeper'||id==='tide-owl'?2:1
+  const row=2*Math.max(0,Math.min(phases,target.phase)-1)+Number(target.flash>tick)
+  ctx.drawImage(image,cel*cell,row*cell,cell,cell,-size/2,-anchorY*size+breath,size,size)
   ctx.restore()
 }
