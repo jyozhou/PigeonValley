@@ -93,7 +93,7 @@ function previewSounds(out) {
     name: 'preview-sounds',
     setup(builder) {
       builder.onLoad({ filter: /[\\/]platform[\\/]audio\.ts$/ }, async ({ path }) => {
-        const watchFiles = [generator, cueFile, catalogFile]
+        const watchFiles = [generator, resolve('scripts/instrument-tones.mjs'), cueFile, catalogFile]
         try {
           const hash = createHash('sha256')
           for (const input of watchFiles) hash.update(await readFile(input))

@@ -5,7 +5,7 @@ import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote 
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, pointAt, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
-import { chargeCue, maneuverWarnings, shotCue, type EffectSound, type LandscapeCue, type ShotVoice } from './sound-cues.ts'
+import { chargeCue, instrumentTimbre, maneuverWarnings, shotCue, tapReplyTicks, type EffectSound, type LandscapeCue, type ShotTimbre } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fitFurnaceValves, fixTwinPath, makeMove, moveColors, pendulumPoint, tideReturnOpen, twinPosition, valveOpen, windLane, type EncounterMove } from './encounter-motion.ts'
@@ -25,7 +25,6 @@ import { rememberFlight, retraceStep, touchesString, traceHeading, type FlightTr
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67 }
 const reflectionClearance = .05
-const tapReplyTicks = 30
 type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
@@ -232,7 +231,7 @@ export class Battle {
   lastBlow?:LastBlow
   private turnWindow = 0
   private readyAt = 0
-  private tapLead?: { voice: ShotVoice; tick: number }
+  private tapLead?: { voice: ShotTimbre; tick: number }
   private chargeReadyAt = 0
   private chargeCooldownTicks = 1
   private volley: { tick: number; angle: number; shot: Shot; charged: boolean; color: string; payload: Payload }[] = []
@@ -791,7 +790,8 @@ export class Battle {
     const charged = level > 0
     const slot = charged ? 'charge' : 'tap'
     const weapon = this.stats[slot]
-    const { shot: base, cooldown, family, color, voice } = weapon
+    const { shot: base, cooldown, family, color } = weapon
+    const voice=instrumentTimbre(weapon)
     const rested = this.stats.accessory.refrain === 'long-rest' && this.tick - this.lastAttackTick >= 78
     if (this.stats.accessory.refrain === 'duet-ammo' && this.lastAttack && this.lastAttack !== slot) this.restoreAmmo(1)
     this.lastAttack = slot

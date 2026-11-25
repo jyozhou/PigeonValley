@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { effectCues, coreMusicCues, shotVariants, shotVoices } from '../src/sound-cues.ts'
+import { effectCues, coreMusicCues, shotVariants, shotTimbres } from '../src/sound-cues.ts'
+import { fieldVoices } from './instrument-tones.mjs'
 
 const rate = 16000
 const tau = Math.PI * 2
@@ -14,6 +15,7 @@ const cues = {
 }
 
 const voices = {
+  ...fieldVoices,
   harp: {
     midi: 74, reply: 7, length: .12, attack: .0035, decay: 3.6, gain: .23,
     tone: (phase, time, drive) =>
@@ -327,7 +329,7 @@ export async function writeSounds(path, includeCoreMusic = true) {
     ...core.map(([id, score]) => ['music-' + id, () => scoreWave(score)]),
   ]
   const expected = new Set([...effectCues, ...(includeCoreMusic ? coreMusicCues.map(id => 'music-' + id) : []),
-    ...shotVoices.flatMap(voice => shotVariants.map(variant => `shot-${voice}-${variant}`))])
+    ...shotTimbres.flatMap(voice => shotVariants.map(variant => `shot-${voice}-${variant}`))])
   for (const [id] of clips) if (!expected.delete(id)) throw new Error('Unknown or repeated sound asset ' + id)
   if (expected.size) throw new Error('Missing sound assets ' + [...expected].join(', '))
   await mkdir(path, { recursive: true })
