@@ -2,10 +2,9 @@ import { Game, gearEffectList, gearEffectRowHeight, type Scene } from '../game.t
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
-import { musicFor, musicPath, scoreFor, type Music, type Sound } from './audio.ts'
+import { type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
-import {MusicMix} from './music-mix.ts'
 import { audioLevels } from '../audio-levels.ts'
 import {chapterTrips} from '../chapter-rehearsal.ts'
 import { openAuditionJournal, openWebStorage } from './web-storage.ts'
@@ -15,11 +14,8 @@ import {nestFlights} from '../nest-flight.ts'
 import { SHOWCASE_CAMPAIGN } from '../campaign.ts'
 import { MAX_HP } from '../config.ts'
 import { ROOM_LAYOUT } from '../room-world.ts'
-import { chosenMusic, musicChoiceKey, readMusicChoices } from '../../web/music-choices.ts'
 import { readForagingRun } from '../../web/forage-routes.ts'
-import { isSealCue } from '../flight-song.ts'
 import {downloadFile} from '../../web/pick-list.ts'
-import {pocketKey} from '../pocket-music.ts'
 
 declare const __PIGEON_LIVE_PREVIEW__: boolean | undefined
 
@@ -37,8 +33,6 @@ const effects = new EffectVoices(() => new Audio(), sound => {
   sound.pause()
   sound.currentTime = 0
 }, () => performance.now())
-const songs = new Map<Music, HTMLAudioElement>()
-const musicMix=new MusicMix<HTMLAudioElement>()
 const params = new URLSearchParams(location.search)
 const audition = params.get('audition') === '1' ? rehearsalSelection(params) : undefined
 const chapter=audition && chapterTrips.find(trip=>trip.region===params.get('chapter'))
@@ -48,79 +42,15 @@ const nestVisit = !quietStudy && !!audition && params.get('nest')==='1' && !!nes
 const shopVisit = !quietStudy && !nestVisit && !!audition && params.get('market')==='1' && canVisitMarket(audition.room,audition.seed)
 const extras = document.querySelector<HTMLElement>('#extras')
 const seed = parseRunSeed(params.get('seed'))
-let currentMusic: Music | undefined
-let musicRequest = 0
-let retryMusicAt: number | undefined
-let musicRetried = false
-let audioReady = false
 let confirmationScene: Scene | undefined
 const shouldDraw = drawCadence()
 let game: Game | undefined
 let mounting = false
 let previewReloadPending = false
-let heardFlightBar = false
-let musicChoices = readMusicChoices()
-window.addEventListener('storage', event => {
-  if (event.key === musicChoiceKey || event.key === null) { musicChoices = readMusicChoices(); syncMusic() }
-})
-
 function playSound(id: Sound) {
   if (game && !document.hidden && navigator.userActivation?.hasBeenActive !== false){
-    const seal=isSealCue(id),profile=game.journal.data.profile
-    if(seal)heardFlightBar=true
-    effects.play(id,audioLevels[seal?profile.musicLevel:profile.effectsLevel].gain)
+    effects.play(id, audioLevels[game.journal.data.profile.effectsLevel].gain)
   }
-}
-
-function syncMusic() {
-  if(heardFlightBar && !game?.flightBook?.playing){effects.stop(isSealCue);heardFlightBar=false}
-  const score=game && musicFor(game)
-  const selection=game?.scene==='pocketMusic'?score:chosenMusic(score,musicChoices)
-  if(game?.inBattle)game.pocket.last=selection??chosenMusic(scoreFor(game),musicChoices)
-  const next = audioReady && !document.hidden ? selection : undefined
-  if(game)musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
-  musicMix.step(performance.now())
-  if(songs.size>3){
-    for(const [id,song] of songs){
-      if(id===next || id===currentMusic || musicMix.has(song))continue
-      songs.delete(id)
-      song.removeAttribute('src')
-      song.load()
-      if(songs.size<=3)break
-    }
-  }
-  if (next === currentMusic) {
-    if (retryMusicAt === undefined || performance.now() < retryMusicAt) return
-    retryMusicAt = undefined
-    musicRetried = true
-  } else {
-    retryMusicAt = undefined
-    musicRetried = false
-  }
-  if (currentMusic && !musicMix.has(songs.get(currentMusic))) songs.get(currentMusic)?.pause()
-  currentMusic = next
-  const request = ++musicRequest
-  if (!next) {
-    musicMix.stop()
-    return
-  }
-  const song = songs.get(next) ?? new Audio(musicPath(next))
-  if(song===musicMix.current)return
-  songs.set(next, song)
-  song.loop = true
-  musicMix.prepare(song)
-  void song.play().then(() => {
-    if (request===musicRequest)musicMix.join(song,performance.now())
-    else if(currentMusic!==next && !musicMix.has(song))song.pause()
-  }).catch(() => {
-    if (request !== musicRequest) return
-    if (musicMix.current && !musicRetried) {
-      retryMusicAt = performance.now() + 650
-    } else if (!musicMix.current) {
-      currentMusic = undefined
-      audioReady = false
-    }
-  })
 }
 
 function resize() {
@@ -141,20 +71,15 @@ for (const [name, kind] of [
     if (kind === 'down') {
       if (event.button !== 0) return
       canvas.setPointerCapture(event.pointerId)
-      audioReady = true
-      syncMusic()
     }
     const rect = canvas.getBoundingClientRect()
     const previousScene = game.scene
     game.contact({ kind, id: event.pointerId, point: renderer.point(event.clientX - rect.left, event.clientY - rect.top), ms: performance.now() })
     if (kind === 'up') {
-      // Mobile browsers can grant playback on finger lift, after rejecting pointerdown.
-      audioReady = true
       if (game.saving) confirmationScene ??= previousScene
       else if (game.scene !== previousScene) {
         if (game.settings.effects) playSound('confirm')
       }
-      syncMusic()
     }
   })
 }
@@ -170,13 +95,7 @@ window.addEventListener('resize', resize)
 const hide = () => {
   game?.hide()
   effects.stop()
-  musicMix.stop()
-  for (const song of songs.values()) song.pause()
-  musicRequest++
-  retryMusicAt = undefined
-  currentMusic = undefined
   confirmationScene = undefined
-  audioReady = false
 }
 window.addEventListener('blur', hide)
 document.addEventListener('visibilitychange', () => { if (document.hidden) hide() })
@@ -193,7 +112,6 @@ function frame(now: number) {
     if (!game.error && game.scene !== confirmationScene && game.settings.effects) playSound('confirm')
     confirmationScene = undefined
   }
-  syncMusic()
   if (shouldDraw(now)) renderer.draw(game)
   requestAnimationFrame(frame)
 }
@@ -214,7 +132,6 @@ async function mount() {
   }
   game = new Game(journal, playSound, seed === undefined ? undefined : () => seed,
     params.get('debug') === '1', () => location.reload())
-  game.pocket.attach({read:()=>localStorage.getItem(pocketKey),write:value=>localStorage.setItem(pocketKey,value)})
   game.savePostcard=async card=>{
     const sheet=document.createElement('canvas')
     renderer.drawPostcard(sheet,card)

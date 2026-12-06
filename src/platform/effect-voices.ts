@@ -26,7 +26,6 @@ function priorityFor(id: Sound) {
     case 'warning':
     case 'hurt':
     case 'clear':
-    case 'homecoming':
     case 'tide-echo':
     case 'charge-ready':
     case 'boss-phase': return 2

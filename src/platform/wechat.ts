@@ -2,18 +2,11 @@ import { Game } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
-import { musicFor, musicPath, scoreFor,soundPath, type Music, type Sound } from './audio.ts'
+import { soundPath, type Sound } from './audio.ts'
 import { drawCadence } from './draw-cadence.ts'
 import { EffectVoices } from './effect-voices.ts'
-import {MusicMix} from './music-mix.ts'
 import { audioLevels } from '../audio-levels.ts'
 import { nativeMotifs } from '../sound-cues.ts'
-import { isSealCue } from '../flight-song.ts'
-import { isRecording, recordingPack,type RecordingId } from '../music-library.ts'
-import {PocketMusic,pocketKey} from '../pocket-music.ts'
-import {chosenMusic, type MusicChoices} from '../music-program.ts'
-declare const __PIGEON_SCORE_PROGRAM__: MusicChoices | null
-declare const __PIGEON_PACKED_TRACKS__: readonly RecordingId[] | null
 
 interface WxTouch { identifier: number; clientX: number; clientY: number }
 interface TouchEvent { changedTouches: WxTouch[] }
@@ -24,9 +17,8 @@ interface WindowInfo {
   safeArea?: { left: number; top: number; right: number; bottom: number }
 }
 interface WxAudio {
-  src: string; volume: number; loop: boolean; readonly paused?: boolean
-  play(): void; pause(): void; stop(): void; destroy(): void; onError(callback: () => void): void
-  onPlay?(callback: () => void): void
+  src: string; volume: number; readonly paused?: boolean
+  play(): void; stop(): void; onError(callback: () => void): void
 }
 interface WxImage { src: string; width: number; height: number; onload: () => void; onerror: () => void }
 interface WxCanvas {
@@ -72,17 +64,11 @@ const effects = new EffectVoices(() => {
   sound.onError(() => {})
   return sound
 }, sound => sound.stop(), Date.now,id=>soundPath(id,nativeMotifs.has(id)?'mp3':'wav'))
-const songs = new Map<Music, WxAudio>()
-const musicMix=new MusicMix<WxAudio>()
 const loadedPacks = new Set<string>()
 const loadingPacks = new Map<string, Promise<void>>()
 const query = wx.getLaunchOptionsSync?.()?.query
 const seed = parseRunSeed(query?.seed)
 let afterShow = true
-let currentMusic: Music | undefined
-let musicRequest = 0
-let musicRetryAt: number | undefined
-let musicRetried = false
 const shouldDraw = drawCadence()
 const game = new Game(new SaveJournal({
   get: key => {
@@ -91,9 +77,6 @@ const game = new Game(new SaveJournal({
   },
   set: (key, value) => wx.setStorageSync(key, value),
 }), playSound, seed === undefined ? undefined : () => seed, query?.debug === '1')
-if(__PIGEON_PACKED_TRACKS__)game.pocket=new PocketMusic(__PIGEON_PACKED_TRACKS__)
-game.pocket.attach({read:()=>{const value=wx.getStorageSync(pocketKey);return typeof value==='string'?value:undefined},
-  write:value=>wx.setStorageSync(pocketKey,value)})
 if(wx.saveImageToPhotosAlbum && canvas.toTempFilePath){
   game.savePostcard=async card=>{
     const sheet=wx.createCanvas()
@@ -107,23 +90,8 @@ if(wx.saveImageToPhotosAlbum && canvas.toTempFilePath){
   }
 }
 
-let heardFlightBar=false
 function playSound(id: Sound) {
-  if(afterShow){
-    const seal=isSealCue(id),profile=game.journal.data.profile
-    if(seal)heardFlightBar=true
-    effects.play(id,audioLevels[seal?profile.musicLevel:profile.effectsLevel].gain)
-  }
-}
-
-function musicFailed(cue: Music, song?: WxAudio) {
-  if (song) {
-    if (songs.get(cue) !== song) return
-    musicMix.discard(song,Date.now())
-    songs.delete(cue)
-    try { song.destroy() } catch { /* The platform may have released the failed context. */ }
-  }
-  if (cue === currentMusic && !musicRetried) musicRetryAt = Date.now() + 650
+  if (afterShow) effects.play(id, audioLevels[game.journal.data.profile.effectsLevel].gain)
 }
 
 function loadPack(pack: string) {
@@ -138,84 +106,6 @@ function loadPack(pack: string) {
     }, () => loadingPacks.delete(pack))
   }
   return pending
-}
-
-function syncMusic() {
-  if(heardFlightBar && !game.flightBook?.playing){effects.stop(isSealCue);heardFlightBar=false}
-  const original = afterShow ? musicFor(game) : undefined
-  const next = __PIGEON_SCORE_PROGRAM__ && game.scene!=='pocketMusic' ? chosenMusic(original,__PIGEON_SCORE_PROGRAM__) : original
-  if(afterShow && game.inBattle)game.pocket.last=next ?? (__PIGEON_SCORE_PROGRAM__?chosenMusic(scoreFor(game),__PIGEON_SCORE_PROGRAM__):scoreFor(game))
-  musicMix.setGain(audioLevels[game.journal.data.profile.musicLevel].gain)
-  musicMix.step(Date.now())
-  if(songs.size>3){
-    for(const [id,song] of songs){
-      if(id===next || id===currentMusic || musicMix.has(song))continue
-      songs.delete(id)
-      try{song.destroy()}catch{ /* The platform can release an idle context first. */ }
-      if(songs.size<=3)break
-    }
-  }
-  if (next === currentMusic) {
-    if (musicRetryAt === undefined || Date.now() < musicRetryAt) return
-    musicRetryAt = undefined
-    musicRetried = true
-  } else {
-    const previous = currentMusic
-    currentMusic = next
-    musicRetryAt = undefined
-    musicRetried = false
-    if (previous && !musicMix.has(songs.get(previous))) pauseSong(previous)
-  }
-  const request = ++musicRequest
-  if (!next) {
-    musicMix.stop()
-    return
-  }
-  if (musicMix.current && songs.get(next)===musicMix.current) return
-  const pack = isRecording(next) ? 'score-' + recordingPack(next) : undefined
-  if (pack && wx.loadSubpackage && !loadedPacks.has(pack)) {
-    void loadPack(pack).then(() => {
-      if (request === musicRequest) playMusic(next)
-    }, () => {
-      if (request === musicRequest) musicFailed(next)
-    })
-    return
-  }
-  playMusic(next)
-}
-
-function pauseSong(id: Music) {
-  try { songs.get(id)?.pause() } catch { /* A released context may already be silent. */ }
-}
-
-function playMusic(next: Music) {
-  let song = songs.get(next)
-  const started = () => {
-    if (songs.get(next) !== song) return
-    if (currentMusic !== next) {
-      if (!musicMix.has(song)) pauseSong(next)
-      return
-    }
-    if(song)musicMix.join(song,Date.now())
-  }
-  try {
-    if (!song) {
-      const created = wx.createInnerAudioContext()
-      song = created
-      songs.set(next, created)
-      created.onError(() => musicFailed(next, created))
-      created.onPlay?.(started)
-      created.loop = true
-      created.src = musicPath(next,'mp3')
-    }
-    if (songs.get(next) === song) {
-      musicMix.prepare(song)
-      song.play()
-      if (!song.onPlay) started()
-    }
-  } catch {
-    musicFailed(next, song)
-  }
 }
 
 function resize() {
@@ -247,7 +137,6 @@ wx.onHide(() => {
   afterShow = false
   game.hide()
   effects.stop()
-  syncMusic()
 })
 wx.onShow(() => { afterShow = true; resize() })
 wx.onWindowResize(resize)
@@ -257,7 +146,6 @@ function frame() {
   if (afterShow) {
     const now = Date.now()
     game.frame(now)
-    syncMusic()
     if (shouldDraw(now)) renderer.draw(game)
   }
   requestAnimationFrame(frame)

@@ -1,16 +1,13 @@
 import { build, context } from 'esbuild'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, resolve } from 'node:path'
+import { copyFile, mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
+import { basename, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { pathToFileURL } from 'node:url'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
-import { musicCues, nativeAudioFiles } from '../src/sound-cues.ts'
-import { isRecording, recordingIds, recordingPack, recordingPath } from '../src/music-library.ts'
-import { chosenMusic, parseMusicProgram } from '../src/music-program.ts'
+import { nativeMotifs } from '../src/sound-cues.ts'
 
 const target = process.argv[2] ?? 'all'
 const serve = process.argv.includes('--serve')
@@ -19,49 +16,44 @@ if (!['web', 'wechat', 'all'].includes(target) || (serve && target !== 'web')) {
 }
 validateContent()
 validateCampaigns()
-const scoreFlag = process.argv.indexOf('--score')
-if (scoreFlag !== -1 && (target !== 'wechat' || !process.argv[scoreFlag+1]))
-  throw new Error('Use wechat --score <exported music program.json>')
-const program = scoreFlag === -1 ? null : parseMusicProgram(JSON.parse(await readFile(process.argv[scoreFlag+1], 'utf8')))
-
-async function pruneOldMusic(out, tracks) {
-  const music = out + '/music'
-  await mkdir(music, {recursive:true})
-  const keep = new Set(tracks.map(recordingPath))
-  const packs = new Set(tracks.map(recordingPack))
-  for (const pack of await readdir(music, {withFileTypes:true})) {
-    if (!pack.isDirectory()) continue
-    const directory = music + '/' + pack.name
-    for (const file of await readdir(directory, {withFileTypes:true})) {
-      if (!file.isFile()) continue
-      const path = `music/${pack.name}/${file.name}`
-      if ((file.name.endsWith('.mp3') && !keep.has(path)) || (file.name === 'game.js' && !packs.has(pack.name)))
-        await rm(out + '/' + path)
-    }
-    if (!(await readdir(directory)).length) await rmdir(directory)
+// Remove retired soundtrack outputs when upgrading an existing local build.
+async function removeRetiredAudio(out) {
+  const entries = async dir => {
+    try { return await readdir(dir, { withFileTypes: true }) }
+    catch (error) { if (error.code === 'ENOENT') return []; throw error }
   }
+  const music = out + '/music'
+  for (const pack of await entries(music)) {
+    if (!pack.isDirectory()) continue
+    const dir = music + '/' + pack.name
+    for (const file of await entries(dir)) {
+      if (file.isFile() && (file.name.endsWith('.mp3') || file.name === 'game.js'))
+        await rm(dir + '/' + file.name)
+    }
+    if (!(await entries(dir)).length) await rmdir(dir)
+  }
+  if (!(await entries(music)).length) {
+    try { await rmdir(music) } catch (error) { if (error.code !== 'ENOENT') throw error }
+  }
+  for (const file of await entries(out + '/sound')) {
+    if (file.isFile() && /^(?:music-.+|seal-.+|homecoming)\.(?:wav|mp3)$/.test(file.name))
+      await rm(out + '/sound/' + file.name)
+  }
+  for (const file of ['soundtrack.html', 'album.js', 'album.js.map'])
+    await rm(out + '/' + file, {force:true})
 }
 
-async function prepare(name, out = program ? 'dist/wechat-curated' : `dist/${name}`) {
-  const tracks = program ? [...new Set(musicCues.map(cue=>chosenMusic(cue,program)).filter(isRecording))] : recordingIds
-  const packs = [...new Set(tracks.map(recordingPack))]
+async function prepare(name, out = 'dist/' + name) {
+  await removeRetiredAudio(out)
   await mkdir(out, { recursive: true })
   await mkdir(out + '/gallery', { recursive: true })
-  if (!serve) await writeSounds(out + '/sound', name !== 'wechat')
+  if (!serve) await writeSounds(out + '/sound')
   if (name === 'wechat') {
-    for (const base of nativeAudioFiles) {
+    for (const base of nativeMotifs) {
       await copyFile('art/music-core/' + base + '.mp3', out + '/sound/' + base + '.mp3')
       await rm(out + '/sound/' + base + '.wav', {force:true})
     }
   }
-  if (program) await pruneOldMusic(out, tracks)
-  for (const pack of packs) {
-    const dir = `${out}/music/${pack}`
-    await mkdir(dir, { recursive: true })
-    if (name === 'wechat') await writeFile(dir + '/game.js','// Music subpackage.\n')
-  }
-  await Promise.all(tracks.map(id => copyFile(`art/music/${id}.mp3`,`${out}/${recordingPath(id)}`)))
-
   const options = {
     bundle: true,
     format: 'iife',
@@ -84,15 +76,14 @@ async function prepare(name, out = program ? 'dist/wechat-curated' : `dist/${nam
   if (name === 'web') {
     return {
       ...options,
-      entryPoints: { game: 'src/platform/web.ts', index: 'web/index.html', album: 'web/album.ts', soundtrack: 'web/soundtrack.html',
+      entryPoints: { game: 'src/platform/web.ts', index: 'web/index.html',
         studio: 'web/workshop.ts', workshop: 'web/workshop.html' },
       loader: { ...options.loader, '.html': 'copy' },
       outdir: out,
     }
   }
   const manifest = JSON.parse(await readFile('wechat/game.json','utf8'))
-  manifest.subpackages = packs.map(pack => ({ name: 'score-' + pack, root: `music/${pack}/` }))
-  manifest.subpackages.push({ name: 'gallery', root: 'gallery/' })
+  manifest.subpackages = [{ name: 'gallery', root: 'gallery/' }]
   await writeFile(out + '/gallery/game.js', '// Chapter artwork.\n')
   await writeFile(`${out}/game.json`,JSON.stringify(manifest,null,2)+'\n')
   const config = JSON.parse(await readFile('wechat/project.config.json', 'utf8'))
@@ -104,7 +95,6 @@ async function prepare(name, out = program ? 'dist/wechat-curated' : `dist/${nam
   await writeFile(`${out}/project.config.json`, JSON.stringify(config, null, 2) + '\n')
   return {
     ...options,
-    define: { __PIGEON_SCORE_PROGRAM__: JSON.stringify(program),__PIGEON_PACKED_TRACKS__: JSON.stringify(program?tracks:null) },
     entryPoints: [`src/platform/${name}.ts`],
     outfile: `${out}/game.js`,
   }
@@ -113,38 +103,22 @@ async function prepare(name, out = program ? 'dist/wechat-curated' : `dist/${nam
 function previewSounds(out) {
   const generator = resolve('scripts/sounds.mjs')
   const cueFile = resolve('src/sound-cues.ts')
-  const catalogFile = resolve('src/music-library.ts')
-  const copies = new Map()
   let builtRevision
   return {
     name: 'preview-sounds',
     setup(builder) {
       builder.onLoad({ filter: /[\\/]platform[\\/]audio\.ts$/ }, async ({ path }) => {
-        const watchFiles = [generator, resolve('scripts/instrument-tones.mjs'), resolve('src/flight-song.ts'), cueFile, catalogFile]
+        const watchFiles = [generator, resolve('scripts/instrument-tones.mjs'), cueFile]
         try {
           const hash = createHash('sha256')
           for (const input of watchFiles) hash.update(await readFile(input))
-          const revision = hash.copy().digest('hex').slice(0, 12)
+          const revision = hash.digest('hex').slice(0, 12)
           if (revision !== builtRevision) {
             await promisify(execFile)(process.execPath, [generator, resolve(out, 'sound')], { windowsHide: true })
             builtRevision = revision
           }
-          const catalog = await import(pathToFileURL(catalogFile).href + '?rev=' + revision)
-          for (const id of catalog.recordingIds) {
-            const file = resolve('art/music', id + '.mp3')
-            const stamp = (await stat(file)).mtimeMs
-            const destination = catalog.recordingPath(id)
-            watchFiles.push(file)
-            if (copies.get(destination) !== stamp) {
-              await mkdir(dirname(resolve(out, destination)), { recursive: true })
-              await copyFile(file, resolve(out, destination))
-              copies.set(destination, stamp)
-            }
-            hash.update(destination + ':' + stamp)
-          }
-          const assetRevision = hash.digest('hex').slice(0, 12)
           const source = await readFile(path, 'utf8')
-          return { contents: `const __PIGEON_AUDIO_REVISION__ = '${assetRevision}'\n${source}`, loader: 'ts', watchFiles }
+          return { contents: `const __PIGEON_AUDIO_REVISION__ = '${revision}'\n${source}`, loader: 'ts', watchFiles }
         } catch (error) {
           return { errors: [{ text: error.message }], watchFiles }
         }

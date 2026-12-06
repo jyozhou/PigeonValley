@@ -1,13 +1,6 @@
-import type { AttackKind, ChargeAttack, Room, Shot } from './content.ts'
+import type { AttackKind, Room, Shot } from './content.ts'
 
 const start = { x: 138, y: 643 }
-
-export const aftertone = {
-  id: 'aftertone', name: '返照磬', family: '击乐', color: '#9cd3ff', voice: 'chime', chestOnly: true,
-  notes: '音弹撞地形反弹一次。蓄到一级拖动可预览。',
-  shot: { count: 1, spread: 0, gap: 0, speed: 610, damage: 5, pierce: 0, life: 68, ricochet: true },
-  cooldown: 22,
-} satisfies ChargeAttack
 
 export const tideApproachRooms: readonly Room[] = [
   {
@@ -29,7 +22,7 @@ export const tideApproachRooms: readonly Room[] = [
       { enemy: 'porcelain-ray', x: 354, y: 313 },
       { enemy: 'tide-mirror', x: 466, y: 582 },
     ],
-    rewardIds: ['reed', 'zither'],
+    rewardIds: [],
   },
   {
     id: 'feather-lock',
@@ -50,8 +43,7 @@ export const tideApproachRooms: readonly Room[] = [
       { enemy: 'porcelain-ray', x: 274, y: 379 },
       { enemy: 'tide-mirror', x: 114, y: 470 },
     ],
-    rewardIds: ['reed', 'horn'],
-    chestGear: { slot: 'charge', id: aftertone.id, affixes: ['haste'] },
+    rewardIds: [],
   },
 ]
 

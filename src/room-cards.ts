@@ -1,7 +1,7 @@
 import { randomSource } from './math.ts'
 import {crossingById,crossingCard} from './coastal-crossings.ts'
 import { migrationCard } from './migration-chapters.ts'
-import type { Room } from './content.ts'
+import { hasEquipment, type Room } from './content.ts'
 
 export const CARD_LAYOUT = 7
 export const EXPEDITION_LAYOUT = 8
@@ -91,7 +91,7 @@ export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, se
 export const formLabels: Record<RoomForm, string> = { compact: '小室', wide: '宽厅', shaft: '竖井', flat: '平廊' }
 
 export function cardBenefit(card: RoomCard) {
-  const details = [card.shop && '必有商店', card.extraGear && '额外一件装备', card.coinRate && `羽币掉落 ×${card.coinRate}`,
+  const details = [card.shop && '必有商店', card.extraGear && hasEquipment && '额外一件装备', card.coinRate && `羽币掉落 ×${card.coinRate}`,
     card.energyRate && `门能掉落 ×${card.energyRate}`, card.chestHeal && `宝箱药剂回复 ${card.chestHeal} 生命`,
     card.chestCoins && `宝箱含 ${card.chestCoins} 羽币`, card.chestEnergy && `宝箱含 ${card.chestEnergy} 门能`,
     card.healing && `清房回复 ${card.healing} 生命`]

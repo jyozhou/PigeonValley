@@ -21,7 +21,8 @@ interface ActiveTouch {
 
 export class Gesture {
   private touch?: ActiveTouch
-  constructor(private readonly emit: (command: Command) => void, private readonly firstChargeMs: () => number | undefined = () => undefined) {}
+  constructor(private readonly emit: (command: Command) => void, private readonly firstChargeMs: () => number | undefined = () => undefined,
+    private readonly keepHeading: () => boolean = () => false) {}
 
   get phase() { return this.touch ? (this.touch.aiming ? 'aim' : 'pending') : 'idle' }
 
@@ -52,7 +53,7 @@ export class Gesture {
     const span = distance(touch.start, event.point)
     // Once steering starts, keep it active until the finger returns close to its origin.
     const threshold = touch.angle === undefined ? feel.aimDeadZone : feel.aimRecenterDistance
-    const angle = span >= threshold ? angleTo(touch.start, event.point) : undefined
+    const angle = span >= threshold ? angleTo(touch.start, event.point) : this.keepHeading() ? touch.angle : undefined
     touch.angle = angle
     touch.dragDistance = angle === undefined ? undefined : span
     touch.swiped ||= angle !== undefined
@@ -60,7 +61,7 @@ export class Gesture {
       this.touch = undefined
       if (touch.swiped || heldMs >= (this.firstChargeMs() ?? CHARGE_STAGES[0].ms)) this.emit({ kind: 'release', angle, heldMs })
       else {
-        if (touch.aiming) this.emit({ kind: 'cancel' })
+        if (touch.aiming && !this.keepHeading()) this.emit({ kind: 'cancel' })
         this.emit({ kind: 'tap' })
       }
     } else {

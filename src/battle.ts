@@ -1,5 +1,6 @@
+import { slashDistance, eyeFits, windEye, closestOnSweep } from './return-bell.ts'
 import { FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
-import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, STARTER_LOADOUT,
+import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, STARTER_LOADOUT, returnBell,
   type AttackKind, type Instrument, type Loadout, type Room, type Shot } from './content.ts'
 import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
@@ -27,6 +28,13 @@ const skyWind = { headroom: 24, height: 67 }
 const reflectionClearance = .05
 type Definition = NonNullable<ReturnType<typeof enemyById>>
 type Elements = ReturnType<typeof resolveLoadout>['tapElements']
+type BellForm = typeof returnBell.ordinary | typeof returnBell.super
+type BellPath = { origin: Point; angle: number; form: BellForm; length: number }
+const bodyCenterAt = (boots: Point): Point => ({x:boots.x,y:boots.y-13})
+function bellPosition(path: BellPath, age: number): Point {
+  const travelled = Math.min(age * path.form.reach / path.form.ticks, path.length)
+  return { x: path.origin.x + Math.cos(path.angle)*travelled, y: path.origin.y + Math.sin(path.angle)*travelled }
+}
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
 export type BattleVisual = Point & {
   kind: 'launch' | 'fire' | 'ricochet' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element'
@@ -39,7 +47,7 @@ export type BattleVisual = Point & {
   amount?: number
   subject?: number
   critical?: boolean
-  form?: Payload['form']
+  form?: Payload['form'] | 'spin'
   radius?: number
   element?: Element
   end?: Point
@@ -55,6 +63,7 @@ interface Telegraph {
 }
 
 interface Target extends Point {
+  phantomUntil?: number
   id: number
   origin: Point
   previous: Point
@@ -82,6 +91,7 @@ interface Target extends Point {
 }
 
 interface Bullet extends Point {
+  phantom?: true
   vx: number
   vy: number
   radius: number
@@ -215,6 +225,15 @@ export class Battle {
   tick = 0
   ammo: number
   grounded = false
+  bellSlash?: BellPath & { age: number; damage: number; critical: boolean; throughEye: boolean; crossed: boolean; hits: Set<number> }
+  bellSweep?: { from: Point; to: Point; angle: number; form: BellForm; age: number }
+  bellEye?: Readonly<Point & {expires: number}>
+  private eyePlacedForHold = false
+  private readonly eyeSide: number
+  private followUntil = -1
+  private followGesture = false
+  private queuedSlash?: { angle?: number }
+  get bellFollowReady() { return this.tick <= this.followUntil || this.followGesture }
   private activeAim?: AimInput
   private braced = false
   private stompUntil = 0
@@ -265,6 +284,7 @@ export class Battle {
   private previousPlayer: Point = { x: 0, y: 0 }
 
   constructor(readonly room: Room, gear: Instrument | Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0, openingVerse=1) {
+    this.eyeSide = (seed & 1) ? 1 : -1
     this.bounds = room.bounds ?? FIELD
     this.walls = solidTerrain(room)
     this.device = habitatDevice(room, this.walls)
@@ -273,6 +293,7 @@ export class Battle {
     const stats = resolveLoadout(legacy ? STARTER_LOADOUT : this.loadout)
     this.stats = legacy ? {
       ...stats,
+      maxAmmo: 6,
       tap: { ...gear, shot: gear.tap, ammoCost: 1 },
       charge: { ...gear, shot: gear.charge },
     } : stats
@@ -307,7 +328,7 @@ export class Battle {
     const shot = (bulletRadius === 3 ? this.stats.tap : this.stats.charge).shot
     const walls = this.bulletWalls[bulletRadius]
     let best: Target | undefined
-    let bestAngle = this.player.face
+    let bestAngle = this.loadout.weapon === returnBell.id ? (Math.cos(this.player.face) < 0 ? Math.PI : 0) : this.player.face
     let bestScore = Infinity
     let visible = false
     for (const target of this.targets) {
@@ -324,6 +345,12 @@ export class Battle {
         }
       }
       const obstructed = shot.gravity ? lob === undefined : walls.some(wall => segmentRect(origin, target, wall) < 1)
+      if (this.loadout.weapon === returnBell.id) {
+        const span = distance(origin, target)
+        if (obstructed || (bulletRadius === 4 && (span > returnBell.targetRange ||
+            this.bellTravel(angleTo(origin,target), span) + target.data.radius < span))) continue
+        if (bulletRadius === 3 && span > shot.speed * (shot.life ?? 165) * DT + target.data.radius) continue
+      }
       const score = distance(origin, target) + (obstructed ? this.bounds.w + this.bounds.h : 0)
       if (score < bestScore) {
         best = target
@@ -344,19 +371,30 @@ export class Battle {
   get stompProtected() { return this.tick < this.stompUntil }
   get aimAngle() { return this.activeAim?.angle }
   get aimDragDistance() { return this.activeAim?.dragDistance ?? 0 }
-  get bodyCenter(): Point { return { x: this.player.x, y: this.player.y - 13 } }
+  get bodyCenter(): Point { return bodyCenterAt(this.player) }
   get aimCenter(): Point { return this.bodyCenter }
   get reachableBodyCenter(): Point {
-    const center = this.bodyCenter
+    return this.reachableCenterAt(this.player)
+  }
+  private reachableCenterAt(boots: Point): Point {
+    const center = bodyCenterAt(boots)
     // The sprite may overlap a low ceiling. Keep shots and interactions on the player's side.
-    const at = this.noteLimit(this.player, center)
-    if (at < 1) center.y = this.player.y + (center.y - this.player.y) * at + reflectionClearance
+    const at = this.noteLimit(boots, center)
+    if (at < 1) center.y = boots.y + (center.y - boots.y) * at + reflectionClearance
     return center
   }
-  get automaticAim() { return this.findTarget(4) }
+  get automaticAim() {
+    const aim = this.findTarget(4)
+    // A targeted bell dash still travels toward the enemy. Its aim line is the pull-back direction.
+    if (this.loadout.weapon === returnBell.id && aim.hasTarget) aim.angle += Math.PI
+    return aim
+  }
   get aim() { return this.aimAngle ?? this.automaticAim.angle }
   get charge() { return clamp((this.activeAim?.heldMs ?? 0) / this.stats.chargeTimes[this.maxCharge - 1], 0, 1) }
-  get chargeLevel() { return this.chargeLevelAt(this.activeAim?.heldMs ?? 0) }
+  get chargeLevel() {
+    if (this.followGesture && this.aimAngle !== undefined) return 0
+    return this.chargeLevelAt(this.activeAim?.heldMs ?? 0)
+  }
   get nextChargeProgress() {
     const level = this.chargeLevel
     if (level === this.maxCharge) return 0
@@ -433,13 +471,16 @@ export class Battle {
 
   cancelInput() {
     this.activeAim = undefined
+    this.queuedSlash = undefined
+    this.followGesture = false
     this.braced = false
     this.airborneHeading = undefined
   }
 
   equip(loadout: Loadout) {
     const stats = resolveLoadout(loadout)
-    for (const slot of ['tap','charge'] as const) if (this.loadout[slot] !== loadout[slot]) {
+    if (this.loadout.weapon !== loadout.weapon || this.loadout.weaponRoll !== loadout.weaponRoll) this.clearBell()
+    for (const slot of ['tap','charge'] as const) if (this.loadout.weapon !== loadout.weapon) {
       this.accentCount[slot] = 0
       delete this.beats[slot]
       delete this.echoes[slot]
@@ -467,9 +508,11 @@ export class Battle {
     this.shield = Math.max(0, stats.shield - this.shieldSpent)
   }
 
-  step(commands: readonly Command[] = [], freeRoam = false) {
+  step(commands: readonly Command[] = [], freeRoam = false, finishTrialCombo = false) {
     if (this.result && (!freeRoam || this.result === 'dead')) return
     this.tick++
+    if (this.bellEye && this.tick >= this.bellEye.expires) this.bellEye = undefined
+    this.bellSweep = undefined
     this.sounds.length = 0
     if(this.pools.length)this.pools=this.pools.filter(p=>p.expires>this.tick)
     if(this.marks.length)this.marks=this.marks.filter(m=>m.expires>this.tick)
@@ -484,6 +527,7 @@ export class Battle {
     this.previousPlayer.x = this.player.x
     this.previousPlayer.y = this.player.y
     const diving = this.move()
+    if (this.loadout.weapon === returnBell.id && this.chargeLevel === this.maxCharge && !this.eyePlacedForHold) this.placeEye(this.aim)
     if (this.stats.tap.retrace || this.stats.charge.retrace) rememberFlight(this.flightTrail,this.reachableBodyCenter)
     this.updateEnemies(diving)
     if (diving) this.stomp()
@@ -501,6 +545,7 @@ export class Battle {
     while (this.effects.length && this.effects[0].expires <= this.tick) this.effects.shift()
     if (this.result) return
     if (this.player.hp <= 0) {
+      this.clearBell()
       this.result = 'dead'
       this.show('death', this.bodyCenter)
     } else if (this.targets.length && this.targets.every(target => target.hp <= 0)) {
@@ -512,13 +557,16 @@ export class Battle {
           for(let i=this.targets.length;i<this.room.spawns.length;i++)this.addTarget(i)
           this.incomingFlock=undefined
         }
+      }else if (this.bellSlash || (finishTrialCombo && (this.bellFollowReady || this.bellEye))) {
+        // A trial ends at its results screen. Let the player spend a final earned slash first.
+        return
       }else if (this.room.kind !== 'training' || this.tutorial === 'stomp') {
         if (this.room.kind === 'training') this.tutorial = 'done'
         this.result = 'clear'
         this.sounds.push('clear')
         this.show('clear', this.bodyCenter)
       } else {
-        const practiceStomp = this.tutorial === 'charge'
+        const practiceStomp = this.tutorial === 'charge' || !this.stats.charge.id
         this.tutorial = practiceStomp ? 'stomp' : 'charge'
         this.bullets.length = 0
         this.volley.length = 0
@@ -543,6 +591,12 @@ export class Battle {
 
   private apply(command: Command) {
     const player = this.player
+    if (this.bellSlash && command.kind !== 'cancel') {
+      if ((this.bellSlash.crossed || this.bellSlash.throughEye && this.bellSlash.age >= this.bellSlash.form.ticks - 5) &&
+          !this.queuedSlash && (command.kind === 'tap' || command.kind === 'release' && command.angle !== undefined))
+        this.queuedSlash = { angle: command.kind === 'release' ? command.angle : undefined }
+      return
+    }
     if (!this.grounded && !this.braced && !this.isAiming && command.kind !== 'cancel') {
       // Turn-chime needs the incoming heading, even though the new gesture stops the flight.
       this.airborneHeading = this.flightHeading()
@@ -550,18 +604,24 @@ export class Battle {
     }
     switch (command.kind) {
       case 'brace':
+        this.eyePlacedForHold = false
+        this.followGesture = this.bellFollowReady
         this.braced = true
         break
       case 'tap': {
-        if (this.isAiming) break
+        if (this.isAiming && this.loadout.weapon !== returnBell.id) break
+        const follow = this.bellFollowReady
         this.cancelInput()
+        if (follow) { this.useFollow(); break }
         const target = this.findTarget(3)
+        const onFloor = this.grounded
         if (this.grounded) {
           this.launchAway(Math.PI / 2, false)
-          if (target.hasTarget) break
+          if (target.hasTarget && this.loadout.weapon !== returnBell.id) break
         }
         if (this.tick < this.readyAt) break
-        if (target.hasTarget) player.vy = -feel.tapHopSpeed
+        if (!onFloor && target.hasTarget) player.vy = -feel.tapHopSpeed
+        if(!this.stats.tap.id)break
         this.readyAt = this.tick + this.stats.tap.cooldown
         const ember=this.stats.accessory.refrain==='ember-breath' && this.lastAttack==='charge' && this.tick-this.lastAttackTick<=90
         const cost=ember?0:this.stats.tap.ammoCost
@@ -583,6 +643,10 @@ export class Battle {
         const previousLevel = this.chargeLevel
         this.activeAim = command
         const level = this.chargeLevel
+        if (this.followGesture && level && command.angle === undefined) {
+          this.followGesture = false
+          this.followUntil = -1
+        }
         if (this.grounded && (command.angle !== undefined || level > 0)) this.stopFlight()
         if (level > previousLevel) {
           this.show('chargeLevel', this.bodyCenter, { level, color: this.stats.charge.color })
@@ -595,7 +659,20 @@ export class Battle {
         const level = this.chargeLevelAt(command.heldMs)
         const angle = command.angle
         const priorHeading = this.airborneHeading
+        const follow = this.bellFollowReady
+        if (this.loadout.weapon === returnBell.id && level === this.maxCharge &&
+            !(follow && angle !== undefined) && !this.eyePlacedForHold) this.placeEye(angle ?? this.automaticAim.angle)
+        this.eyePlacedForHold = false
         this.cancelInput()
+        if (this.loadout.weapon === returnBell.id && (level || (follow && angle !== undefined))) {
+          if (follow && angle !== undefined) this.useFollow(angle)
+          else {
+            const heading = angle ?? this.automaticAim.angle
+            this.followUntil = -1
+            this.startBellSlash(level === this.maxCharge ? returnBell.super : returnBell.ordinary, level, heading)
+          }
+          break
+        }
         if (angle === undefined) {
           this.stopFlight()
         } else {
@@ -607,19 +684,136 @@ export class Battle {
             this.show('gear', this.bodyCenter, { level: 1, color: this.stats.accessory.color })
           }
           if (this.room.kind === 'training' && this.tutorial === 'move') {
-            this.tutorial = 'tap'
-            this.addTarget(0)
+            this.tutorial = this.stats.tap.id ? 'tap' : this.stats.charge.id ? 'charge' : 'stomp'
+            this.addTarget(this.tutorial==='stomp'?2:this.tutorial==='charge'?1:0)
           }
         }
-        if (level && this.tick >= this.chargeReadyAt) {
+        if (this.stats.charge.id && level && this.tick >= this.chargeReadyAt) {
           if (this.parryReady) this.parryUntil = this.tick + defense.parryWindow
           this.fire(angle ?? this.automaticAim.angle, level, this.gearReady,this.ammo,angle!==undefined)
         }
         break
       }
       case 'cancel':
+        this.eyePlacedForHold = false
         this.cancelInput()
     }
+  }
+
+  private bellTravel(angle: number, length: number) {
+    return slashDistance(this.player, this.player.radius, angle, length, this.bounds, this.walls)
+  }
+
+  private bellPath(form: BellForm, aim: number): BellPath {
+    const angle = aim + Math.PI
+    return {origin:{x:this.player.x,y:this.player.y}, angle, form, length:this.bellTravel(angle,form.reach)}
+  }
+
+  get bellDestination() {
+    if (this.loadout.weapon !== returnBell.id || !this.isAiming || !(this.chargeLevel || this.bellFollowReady)) return
+    const form = this.chargeLevel === this.maxCharge ? returnBell.super : returnBell.ordinary
+    const path = this.bellPath(form,this.aim)
+    return {from:this.reachableBodyCenter, to:this.reachableCenterAt(bellPosition(path,form.ticks)),
+      throughEye:this.willTouchEye(path,this.tick+1)}
+  }
+
+  private meetsEye(from: Point, to: Point, eye: Point, radius: number) {
+    const nearest = closestOnSweep(from,to,eye)
+    return distance(nearest,eye) <= radius + returnBell.eyeRadius + 1e-8 && this.clearPath(nearest,eye)
+  }
+
+  private willTouchEye(path: BellPath, firstTick: number) {
+    const eye = this.bellEye
+    if (!eye) return false
+    let from = this.reachableBodyCenter
+    for (let age=1; age<=path.form.ticks && firstTick+age-1 < eye.expires; age++) {
+      const to = this.reachableCenterAt(bellPosition(path,age))
+      if (this.meetsEye(from,to,eye,path.form.radius)) return true
+      if (age*path.form.reach/path.form.ticks >= path.length) break
+      from = to
+    }
+    return false
+  }
+
+  private placeEye(angle: number) {
+    this.eyePlacedForHold = true
+    if (this.bellEye) return
+    const center = this.reachableBodyCenter
+    const fits = (p: Point) => {
+      const span = distance(center, p)
+      return span >= 23.99 && span <= returnBell.super.reach && eyeFits(p,this.bounds,this.walls) &&
+        this.clearPath(center,p) && this.bellTravel(angleTo(center,p),span) >= span - .01
+    }
+    const point = windEye(center, angle + Math.PI, this.eyeSide, fits)
+    if (point) this.bellEye = {...point, expires:this.tick + returnBell.eyeTicks}
+    else this.eyePlacedForHold = false
+  }
+
+  private useFollow(angle?: number) {
+    if (angle === undefined) {
+      const aim = this.automaticAim
+      if (!aim.hasTarget) return
+      angle = aim.angle
+    }
+    this.followUntil = -1
+    this.followGesture = false
+    this.startBellSlash(returnBell.ordinary, this.maxCharge - 1, angle)
+  }
+
+  private startBellSlash(form: BellForm, charge: number, aim: number) {
+    this.stopFlight()
+    this.grounded = false
+    this.player.face = aim
+    const path = this.bellPath(form,aim)
+    const critical = this.stats.critChance > 0 && this.roll() < this.stats.critChance
+    const index = clamp(charge - 1, 0, returnBell.damageSteps.length - 1)
+    const damage = this.stats.charge.shot.damage * returnBell.damageSteps[index] * (critical ? this.stats.critPower : 1)
+    this.bellSlash = {...path, age:0, hits:new Set(), damage, critical, crossed:false,
+      throughEye:this.willTouchEye(path,this.tick)}
+    this.lastAttack = 'charge'
+    this.lastAttackTick = this.tick
+    this.show('fire',this.bodyCenter,{direction:aim,level:charge,charged:true,color:this.stats.charge.color,form:'spin'})
+    this.sounds.push(shotCue(instrumentTimbre(this.stats.charge),charge,false))
+  }
+
+  private moveBellSlash() {
+    const slash = this.bellSlash!
+    const from = this.reachableBodyCenter
+    const position = bellPosition(slash,++slash.age)
+    this.player.x = position.x
+    this.player.y = position.y
+    const to = this.reachableBodyCenter
+    this.bellSweep = {from,to,form:slash.form,angle:slash.angle,age:slash.age}
+    for (const enemy of this.targets) {
+      if (enemy.hp <= 0 || slash.hits.has(enemy.id) ||
+          this.room.kind === 'training' && this.tutorial !== 'charge') continue
+      const nearest = closestOnSweep(from,to,enemy)
+      if (distance(nearest,enemy) > slash.form.radius + enemy.data.radius || !this.clearPath(nearest,enemy)) continue
+      slash.hits.add(enemy.id)
+      this.damageTarget(enemy,slash.damage,this.stats.charge.color,true,slash.critical)
+    }
+    const eye = this.bellEye
+    if (eye && this.meetsEye(from,to,eye,slash.form.radius)) {
+      slash.crossed = true
+      this.followUntil = this.tick + returnBell.followTicks
+      this.bellEye = undefined
+      this.show('gear',eye,{color:'#fff4b0',level:3})
+      this.sounds.push('guard')
+    }
+    if (slash.age * slash.form.reach / slash.form.ticks < slash.length && slash.age < slash.form.ticks) return
+    this.bellSlash = undefined
+    if (slash.crossed) this.followUntil = this.tick + returnBell.followTicks
+    const queued = this.queuedSlash
+    this.queuedSlash = undefined
+    if (queued && slash.crossed) this.useFollow(queued.angle)
+  }
+
+  private clearBell() {
+    this.bellSlash = undefined
+    this.bellSweep = undefined
+    this.followUntil = -1
+    this.cancelInput()
+    for (const t of this.targets) delete t.phantomUntil
   }
 
   private stopFlight() {
@@ -655,6 +849,7 @@ export class Battle {
     const player = this.player
     if (player.invulnerable > 0) player.invulnerable--
     const walls = this.walls
+    if (this.bellSlash) { this.moveBellSlash(); return false }
     // Freeze on the first fixed step while the gesture is being resolved.
     if (this.braced) return false
     if (this.isAiming) {
@@ -883,6 +1078,7 @@ export class Battle {
         : directed
       if (delay === 0) {
         const bullet=this.spawnBullet(origin, heading, note, false, charged, color)
+        if (!charged && weapon.id === returnBell.id) bullet.phantom = true
         bullet.payload=payload
         if(index===0 && !this.result && this.room.kind!=='training'){
           const special=weapon.impression ?? (charged && this.stats.accessory.refrain==='pool-charge'?starterPool:
@@ -1848,6 +2044,10 @@ export class Battle {
       }
       return
     }
+    if (this.bellSlash || (this.bellEye && this.isAiming && this.chargeLevel === this.maxCharge)) {
+      this.bellSlash = undefined
+      this.cancelInput()
+    }
     player.hp = Math.max(0, player.hp - bullet.damage)
     if(player.hp===0 && kind)this.lastBlow={kind,...(foe?{foe}:{}),tick:this.tick}
     player.invulnerable = this.stats.invulnerableTicks
@@ -1921,6 +2121,7 @@ export class Battle {
     for (const effect of modifiers) {
       if (effect.kind === 'bonus' && this.affected(target, effect.element)) damage *= 1 + effect.value
     }
+    if (bullet.phantom) target.phantomUntil = this.tick + returnBell.markTicks
     const electrified = this.affected(target, 'thunder')
     this.damageTarget(target, damage, bullet.payload?.critical ? '#ffe39e' : bullet.color, bullet.charged, bullet.payload?.critical)
     if (bullet.splash && !bullet.hitIds.length) {

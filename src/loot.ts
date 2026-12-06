@@ -1,66 +1,43 @@
-import { expeditionGearIds } from './armory-additions.ts'
-import { counterpointIds, regionalInstruments } from './counterpoint-gear.ts'
-import { localWayfarerGear, wayfarerIds } from './wayfarer-gear.ts'
-import {localTempoGear,tempoIds} from './tempo-gear.ts'
-import {ensembleIds,localEnsembles} from './ensemble-gear.ts'
-import {marginIds,localMargins} from './margin-gear.ts'
 import {markNames,poolNames} from './score-margins.ts'
 import {bellTerms} from './answering-bells.ts'
-import { refrainNames, songbookGearIds } from './songbook-gear.ts'
+import { refrainNames } from './songbook-gear.ts'
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { feel, TICK_MS } from './config.ts'
-import { accessories, chargeAttacks, chargeById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
-import { affixById, affixes, elementArt } from './gear-effects.ts'
+import { accessories, resolveLoadout, shotCurve, shotHeadings, shotOutput, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
+import { affixById, elementArt } from './gear-effects.ts'
 import { randomSource } from './math.ts'
-import { COUNTERPOINT_LAYOUT, ENSEMBLE_LAYOUT, EXPEDITION_LAYOUT, MARGIN_LAYOUT, SONGBOOK_LAYOUT, TEMPO_LAYOUT, WAYFARER_LAYOUT } from './room-cards.ts'
 import { equipment, gearSlots, type Offer, type Run } from './save.ts'
 
-export const slotLabels = { tap: '点射', charge: '蓄射', accessory: '饰品', pair: '整套乐器' }
+export const slotLabels = { weapon: '武器', tap: '点射', charge: '蓄射', accessory: '饰品' }
 
 export function applyOffer(loadout: Loadout, offer: Offer): Loadout {
   const { affixes: old, ...base } = loadout
   const rolls = { ...old }
-  if (offer.slot === 'pair') {
-    delete rolls.tap
-    delete rolls.charge
-    return { ...loadoutFromInstrument(offer.id), accessory: base.accessory,
-      ...(Object.keys(rolls).length ? { affixes: rolls } : {}) }
-  }
+  if (offer.slot === 'weapon') base.weaponRoll = offer.weaponRoll
   delete rolls[offer.slot]
   if (offer.affixes?.length) rolls[offer.slot] = [...offer.affixes]
   return { ...base, [offer.slot]: offer.id, ...(Object.keys(rolls).length ? { affixes: rolls } : {}) }
 }
 
-const ms = (ticks: number) => Math.round(ticks * TICK_MS)
 const decimal = (value: number) => Number(value.toFixed(2))
 const shotRange = (shot: Shot) => Math.round(shot.speed * (shot.life ?? 165) * TICK_MS / 1000)
 
 export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   const stats = resolveLoadout(loadout)
-  const definition = equipment(slot, slot === 'pair' ? loadout.tap : loadout[slot])!
-  const attack = slot === 'charge' ? stats.charge : stats.tap
-  const guard = slot === 'charge' && stats.charge.mode === 'guard'
-  const defense = [stats.shield ? `盾 ${stats.shield}` : '', stats.parry ? '闪' : ''].filter(Boolean).join('/')
-  const times = `首级 ${stats.chargeTimes[0]} ms · 满蓄 ${stats.chargeTimes[stats.chargeTimes.length - 1]} ms`
-  const shot = slot === 'tap' || slot === 'charge' && !guard ? attack.shot : undefined
-  const attributes = []
-  if (shot) {
-    const mode = slot === 'charge' ? stats.charge.mode : undefined
-    const volley = decimal(shot.damage) + ' × ' + shot.count
-    const damage = mode === 'ring' ? `${volley} + ${decimal(shot.damage + 1)}` : volley
-    const range = mode === 'orbit' ? `环绕半径 28 · 射程 ${shotRange(shot)}` :
-      shot.ricochet ? `射程 ${shotRange(shot)} · 反弹 1 次` :
-      shot.splash ? `射程 ${shotRange(shot)} · 震击 ${decimal(shot.damage * shot.splash.scale)}` :
-      `射程 ${shotRange(shot)} · 贯穿 ${shot.pierce}`
-    attributes.push(`${slot === 'charge' ? '一级' : ''}伤害 ${damage}`, range,
-      slot === 'tap' ? `耗弹 ${stats.tap.ammoCost} · 间隔 ${ms(attack.cooldown)} ms` : times)
-  } else if (guard) attributes.push(defense, times)
+  const definition = equipment(slot, loadout[slot])
+  if (!definition) return { id:'', slot, name:'未装备', family:'空栏', detail:'', color:'#abb7bf', attributes:[] as string[], affixes:[] as string[], pattern:undefined }
+  const shot = slot !== 'accessory' ? stats.tap.shot : undefined
+  const attributes = shot ? [
+    `点射幻刃 ${decimal(shot.damage)} · 射程 ${shotRange(shot)}`,
+    `蓄力回旋 ${decimal(stats.charge.shot.damage)} 起 · 满蓄穿眼可追加`,
+    `首级 ${stats.chargeTimes[0]} ms · 满蓄 ${stats.chargeTimes.at(-1)} ms`,
+  ] : []
   const headings = shot && shotHeadings(0, shot)
   const pattern = shot && headings ? { headings, sequential: shot.gap > 0, radial: shot.spread === 360,
     phrase: shot.phrase?.kind, falling: !!shot.gravity,
     curve: shot.curve ?? 0, curves: shot.mirrorCurve ? headings.map((_, index) => shotCurve(shot, index)) : undefined,
-    splash: !!shot.splash, ricochet: !!shot.ricochet,wallAnswer:shot.wallAnswer, aimed: slot === 'charge' && stats.charge.mode === 'ring' } : undefined
-  const labels = slot === 'pair' ? [] : (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
+    splash: !!shot.splash, ricochet: !!shot.ricochet,wallAnswer:shot.wallAnswer, aimed: false } : undefined
+  const labels = (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
   return { id: definition.id, slot, name: definition.name, family: definition.family, detail: definition.notes,
     color: definition.color, attributes, pattern, affixes: labels }
 }
@@ -69,15 +46,17 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
   const stats = resolveLoadout(loadout)
   const percent = (value: number) => Math.round(value * 100) + '%'
   const attribute = (label: string, score: number, value = Number.isNaN(score) ? '—' : String(decimal(score))) => ({ label, score, value })
-  const shot = slot === 'charge' ? stats.charge.mode === 'guard' ? undefined : stats.charge.shot : stats.tap.shot
+  const shot = stats.tap.id ? stats.tap.shot : undefined
   const groups = [
-    [attribute('攻击力', shot?.damage ?? NaN), attribute('弹速', shot?.speed ?? NaN), attribute('射程', shot ? shotRange(shot) : NaN)],
+    [attribute('攻击力', stats.charge.id ? stats.charge.shot.damage : NaN), attribute('弹速', shot?.speed ?? NaN), attribute('射程', shot ? shotRange(shot) : NaN)],
     [attribute('暴击率', stats.critChance, percent(stats.critChance)), attribute('暴击伤害', stats.critPower, percent(stats.critPower))],
     [attribute('蓄力等级上限', stats.chargeTimes.length, `${stats.chargeTimes.length} 级`), attribute('蓄力速度', stats.chargeSpeed, percent(stats.chargeSpeed))],
     [attribute('箭矢最大值', stats.maxAmmo), attribute('箭矢补充速度', -stats.ammoRegenTicks, percent(28 / stats.ammoRegenTicks))],
   ] as const
   const critical = { 'low-life': '残血必暴击', jump: '起跳必暴击', stomp: '踩踏后必暴击', 'low-ammo': '少弹必暴击', 'full-ammo': '满弹必暴击' }
   const effects = [
+    loadout.weapon === 'return-bell' && '幻刃命中标记 3 秒',
+    loadout.weapon === 'return-bell' && '满蓄留下三秒风眼，回旋斩扫中可追加一次最强普通斩',
     stats.accessory.critical && critical[stats.accessory.critical],
     stats.accessory.refrain && refrainNames[stats.accessory.refrain],
     ...([['点射', stats.tap.shot], ['蓄射', stats.charge.shot]] as const).flatMap(([slot, shot]) => {
@@ -122,87 +101,34 @@ export function loadoutAttributes(loadout: Readonly<Loadout>, slot: GearSlot) {
 
 export function previewOffer(loadout: Loadout, offer: Offer) {
   const replacement = applyOffer(loadout, offer)
-  const currentIds = offer.slot === 'pair' ? [] : loadout.affixes?.[offer.slot] ?? []
+  const currentIds = loadout.affixes?.[offer.slot] ?? []
   const incomingIds = offer.affixes ?? []
   const affixChanges = { lost: currentIds.map(id => !incomingIds.includes(id)), gained: incomingIds.map(id => !currentIds.includes(id)) }
   return { slot: offer.slot, slotLabel: slotLabels[offer.slot], current: equipmentCard(loadout, offer.slot),
     incoming: equipmentCard(replacement, offer.slot), replacement, affixChanges }
 }
 
-/** Generate room rewards from stable IDs, skipping equipped gear and offers being replaced. */
+/** A white weapon can drop again with a different, seed-stable roll. */
 export function buildOffers(run: Run, room: Room, bonus: number, previous: readonly Offer[] = []): Offer[] {
   const rng = randomSource(run.seed ^ Math.imul(run.depth + 1, 0x9e3779b1) ^ (previous.length ? 0x4a97c82e : 0))
   if (run.campaign !== SHOWCASE_CAMPAIGN) {
-    const alternatives = room.rewardIds.filter(id => id !== run.loadout.tap)
+    const alternatives = room.rewardIds.filter(id => id !== run.loadout.weapon)
     const items = alternatives.length ? alternatives : room.rewardIds
-    return items.length ? [{ slot: 'pair', id: items[Math.floor(rng() * items.length)] }] : []
+    return items.length ? [{ slot: 'weapon', id: items[Math.floor(rng() * items.length)] }] : []
   }
-  if (run.depth === 0 && !previous.length) return [{ slot: 'tap', id: 'reed' }, { slot: 'charge', id: 'reed' }]
-
-  const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
-  const allowed = (gear: { id: string; chestOnly?: true }) => !gear.chestOnly &&
-    ((run.layout ?? 0) >= EXPEDITION_LAYOUT || !expeditionGearIds.has(gear.id)) &&
-    ((run.layout ?? 0) >= SONGBOOK_LAYOUT || !songbookGearIds.has(gear.id)) &&
-    ((run.layout ?? 0) >= COUNTERPOINT_LAYOUT || !counterpointIds.has(gear.id)) &&
-    ((run.layout ?? 0) >= WAYFARER_LAYOUT || !wayfarerIds.has(gear.id)) &&
-    ((run.layout ?? 0) >= TEMPO_LAYOUT || !tempoIds.has(gear.id)) &&
-    ((run.layout ?? 0) >= ENSEMBLE_LAYOUT || !ensembleIds.has(gear.id)) &&
-    ((run.layout ?? 0) >= MARGIN_LAYOUT || !marginIds.has(gear.id))
-  const common = gearSlots.flatMap(slot => catalog[slot].filter(item => (run.depth >= 2 || item.id !== run.loadout[slot]) &&
-    allowed(item) && (slot === 'accessory' ? item.id !== 'plain' : room.rewardIds.includes(item.id)))
-    .map(item => ({ slot, id: item.id })))
-  const advanced = gearSlots.flatMap(slot => catalog[slot].filter(item => item.id !== run.loadout[slot] && allowed(item) &&
-    !common.some(offer => offer.slot === slot && offer.id === item.id) && (slot !== 'accessory' || item.id !== 'plain'))
-    .map(item => ({ slot, id: item.id })))
+  const catalog = { weapon: tapAttacks, accessory: accessories }
+  const common = gearSlots.flatMap(slot => catalog[slot].filter(item => !item.chestOnly)
+    .map(item => ({slot,id:item.id})))
   const distinct = (items: typeof common) => items.filter(item => !previous.some(old => old.slot === item.slot && old.id === item.id))
   const pick = (items: typeof common) => items.length ? items[Math.floor(rng() * items.length)] : undefined
   const firstPool = distinct(common)
-  const reserve = distinct(advanced)
-  const regional = (run.layout ?? 0) >= COUNTERPOINT_LAYOUT
-  const region = room.region ?? 'wind'
-  const local = regional && run.depth >= 2 ? [...(regionalInstruments[region] ?? []),
-    ...((run.layout ?? 0) >= WAYFARER_LAYOUT ? localWayfarerGear[region] ?? [] : []),
-    ...((run.layout ?? 0) >= TEMPO_LAYOUT ? localTempoGear[region] ?? [] : []),
-    ...((run.layout ?? 0) >= ENSEMBLE_LAYOUT ? localEnsembles[region] ?? [] : []),
-    ...((run.layout ?? 0) >= MARGIN_LAYOUT ? localMargins[region] ?? [] : [])] : undefined
-  const favored = local && rng() < .46 ? pick([...firstPool,...reserve].filter(offer=>local.includes(offer.id))) : undefined
-  const first = favored ?? pick(run.depth === 1 ? firstPool.filter(offer => offer.slot === 'accessory') :
-    run.depth > 1 && rng() < .4 ? reserve : firstPool) ?? pick(firstPool) ?? pick(reserve)
+  const first = pick(firstPool.length ? firstPool : common)
   if (!first) return []
   const withRolls = (offer: typeof first): Offer => {
-    const guard = offer.slot === 'charge' && chargeById(offer.id)?.mode === 'guard'
-    const paired = regional ? resolveLoadout(applyOffer(run.loadout, offer)) : undefined
-    const innate = paired && offer.slot !== 'accessory' ? paired[offer.slot === 'tap' ? 'tapElements' : 'chargeElements'] : []
-    const options = affixes.filter(affix => affix.slots.includes(offer.slot) &&
-      !(affix.element?.kind === 'inflict' && innate.some(effect => effect.kind === 'inflict' && effect.value >= 1 && effect.element === affix.element!.element)) &&
-      (!guard || !affix.element && !affix.stats?.attack && !affix.stats?.chargeLevels && !affix.stats?.parry))
-    const available = gearSlots.filter(slot => slot !== offer.slot).flatMap(slot => run.loadout.affixes?.[slot] ?? [])
-      .map(id => affixById(id)?.element).filter(effect => effect?.kind === 'inflict')
-    if (paired) available.push(...[...paired.tapElements,...paired.chargeElements].filter(effect => effect.kind === 'inflict'))
-    const usable = (pool: typeof options, added?: typeof options[number]) => pool.filter(affix =>
-      affix !== added && (affix.element?.kind !== 'bonus' ||
-        available.some(effect => effect?.element === affix.element?.element) ||
-        added?.element?.kind === 'inflict' && added.element.element === affix.element.element))
-    const primary = usable(options)
-    const initial = primary[Math.floor(rng() * primary.length)]
-    const selected = [initial]
-    if (run.depth >= 3 || bonus) {
-      const pool = usable(options, initial)
-      const compatible = initial.element?.kind === 'inflict'
-        ? pool.filter(affix => affix.element?.element === initial.element?.element) : []
-      const candidates = compatible.length && rng() < .5 ? compatible : pool
-      selected.push(candidates[Math.floor(rng() * candidates.length)])
-    }
-    const equipped = run.loadout.affixes?.[offer.slot]
-    if (offer.id === run.loadout[offer.slot] && equipped?.length === selected.length && selected.every(affix => equipped.includes(affix.id))) {
-      const keep = selected.length > 1 ? initial : undefined
-      const alternative = usable(options, keep).find(affix => !equipped.includes(affix.id))
-      if (alternative) selected[selected.length - 1] = alternative
-    }
-    return { ...offer, affixes: selected.map(affix => affix.id) }
+    return offer.slot === 'weapon' ? { ...offer, weaponRoll: Math.floor(rng() * 20) } : offer
   }
   if (room.kind !== 'boss' && !bonus && previous.length < 2) return [withRolls(first)]
   const otherSlot = (offer: Offer) => offer.slot !== first.slot
-  const second = pick(reserve.filter(otherSlot)) ?? pick(firstPool.filter(otherSlot))
+  const second = pick(firstPool.filter(otherSlot))
   return (second ? [first, second] : [first]).map(withRolls)
 }

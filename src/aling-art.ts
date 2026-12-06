@@ -49,7 +49,7 @@ function paintStrips(ctx: Context, pixels: typeof idlePixels, dx: number, dy: nu
 export function makeBirdPainter(getSheet: () => CanvasImageSource | undefined): BirdPainter {
   return (ctx, x, y, scale, state, reduced = false) => {
     const { pose, frame, facing, grounded } = state
-    const weapon = heldInstrumentArt(state.weaponId, state.voice)
+    const weapon = heldInstrumentArt(state.weaponId)
     const sheet = getSheet()
     const cel = sheet ? selectCel(state) : 'stand'
     const playing = cel === 'pipe' || cel === 'airPipe' || cel === 'pipeRecoil'
@@ -76,6 +76,7 @@ export function makeBirdPainter(getSheet: () => CanvasImageSource | undefined): 
     ctx.translate(0, -8)
     if (sheet) ctx.drawImage(sheet, sx, sy, 72, 64, -36, -46, 72, 64)
     else paintStrips(ctx, idlePixels, -36, -46)
+    if(!weapon){ctx.restore();return}
     const [hx, hy] = grip[cel]
     ctx.save()
     const contact = playing ? lips[cel] : grip[cel]

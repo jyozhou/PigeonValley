@@ -103,7 +103,7 @@ export const chapters: readonly Chapter[] = [
     site('honey-gallery','蜜房长廊','wide','leaf-cups','从花托间的低处引开俯冲。',[leaf[0],leaf[2],leaf[0]]),
     site('vine-stair','巢藤天梯','shaft','hanging-vines','沿交错藤架攀高，留意另一侧的种子。',[leaf[1],leaf[0],leaf[1]]),
     site('pollen-library','花粉书室','compact','hanging-vines','花粉落在背风处，停一步再出手。',[leaf[2],leaf[1],leaf[2]]),
-    site('finch-ferry','织雀浮渡','wide','hanging-vines','横过芦海，两只蜂会依次离巢。',[leaf[0],leaf[1],leaf[0]],{ slot:'tap',id:'bud-castanet' }),
+    site('finch-ferry','织雀浮渡','wide','hanging-vines','横过芦海，两只蜂会依次离巢。',[leaf[0],leaf[1],leaf[0]]),
     site('apiary-crown','百房蜂后','wide','leaf-cups','引她俯冲撞上花台，在王冠松动时追击。','comb-queen'),
   ] },
   { region: 'rime', sites: [
@@ -111,7 +111,7 @@ export const chapters: readonly Chapter[] = [
     site('floe-field','鲸息浮冰','wide','broken-floes','留出起跳空隙，冰面会提前泛光。',[ice[1],ice[0],ice[1]]),
     site('prism-flue','棱冰烟道','shaft','ice-arch','贴着拱脚上升，冰盖能挡住远处的快音。',[ice[0],ice[2],ice[0]]),
     site('snowblind-niche','背雪凹湾','compact','ice-arch','绕冰拱后沿重新瞄准。',[ice[2],ice[0],ice[1]]),
-    site('thaw-mere','开冰湖','flat','broken-floes','冰面裂缝逐一闪过。',[ice[1],ice[2],ice[2]],{ slot:'tap',id:'frost-quill' }),
+    site('thaw-mere','开冰湖','flat','broken-floes','冰面裂缝逐一闪过。',[ice[1],ice[2],ice[2]]),
     site('glacier-keel','叩冰龙骨鹤','wide','broken-floes','跃过沿冰面传开的震纹。用悬冰击中鹤，可以打断叩击。','keel-crane'),
   ] },
   { region: 'belfry', sites: [
@@ -119,15 +119,15 @@ export const chapters: readonly Chapter[] = [
     site('minute-works','黄铜分轮','wide','clock-teeth','借齿轮的阴影挡住十字音。',[brass[0],brass[2],brass[0]]),
     site('missing-hour','失刻暗梯','shaft','bell-tower','塔背漏走了一刻，走逆时方向的楼梯能找回来。',[brass[1],brass[2],brass[1]]),
     site('bellows-yard','风箱后院','flat','clock-teeth','穿过炉齿之间的短道。',[brass[1],brass[0],brass[2]]),
-    site('scribe-loft','抄谱阁楼','compact','bell-tower','抄谱人把一面音叉挂在最后一道横梁上。',[brass[2],brass[1],brass[0]],{ slot:'tap',id:'storm-fork' }),
+    site('scribe-loft','抄谱阁楼','compact','bell-tower','抄谱人把一面音叉挂在最后一道横梁上。',[brass[2],brass[1],brass[0]]),
     site('zero-bell','无针报时鹭','shaft','bell-tower','站到摆幅外。用蓄射击中有裂纹的摆锤，可以震停报时鹭。','dial-heron'),
-  ], secret: site('black-hour','黑刻双影','compact','clock-teeth','前一次留下的影痕会迟一拍亮起。离开自己的旧位置。','eclipse-twin',{ slot:'charge',id:'lark-mirror' }) },
+  ], secret: site('black-hour','黑刻双影','compact','clock-teeth','前一次留下的影痕会迟一拍亮起。离开自己的旧位置。','eclipse-twin') },
   { region: 'aurora', sites: [
     site('polar-wharf','白昼空港','wide','ribbon-spans','越过悬空泊位，听远方信标换调。',stars),
     site('ribbon-meridian','光带子午线','shaft','ribbon-spans','沿错开的光桥上升，先引开滑翔的翼鸢。',[stars[1],stars[0],stars[2]]),
     site('white-orchard','白夜星园','compact','open-stars','留意地面投下的旧影。',[stars[0],stars[2],stars[0]]),
     site('star-steps','群星踏级','flat','open-stars','跨过分散的星台再发起下一次射击。',[stars[2],stars[1],stars[0]]),
-    site('homing-berth','回航泊位','wide','ribbon-spans','离开泊位前，候鸟会回答最后一声。',[stars[0],stars[1],stars[1]],{ slot:'charge',id:'swallow-call' }),
+    site('homing-berth','回航泊位','wide','ribbon-spans','离开泊位前，候鸟会回答最后一声。',[stars[0],stars[1],stars[1]]),
     site('return-beacon','领航信天翁','wide','open-stars','越过亮带避风。让羽邮灯转送的音弹击中信天翁，可以打散风道。','north-albatross'),
   ] },
 ]
@@ -155,7 +155,7 @@ function makeRoom(region: MigrationRegion, site: Site): Room {
   const spawns = typeof site.cast === 'string' ? [{ enemy: site.cast, ...point(.51,.18) }] :
     site.cast.map((enemy, i) => ({ enemy, ...point(layout[i][0], layout[i][1]) }))
   return { id: site.id, name: site.name, hint: site.hint, kind: typeof site.cast === 'string' ? 'boss' : 'combat',
-    region, form: site.form, start: point(.15,.86), platforms, spawns, rewardIds: ['reed','horn','zither'], chestGear: site.prize }
+    region, form: site.form, start: point(.15,.86), platforms, spawns, rewardIds: [], chestGear: site.prize }
 }
 export const migrationRooms = chapters.flatMap(chapter => [...chapter.sites, ...(chapter.secret ? [chapter.secret] : []),
   ...flywaySites[chapter.region]].map(s => makeRoom(chapter.region, s)))

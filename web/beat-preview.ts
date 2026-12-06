@@ -6,25 +6,24 @@ import {audioLevels} from '../src/audio-levels.ts'
 import {openAuditionJournal} from '../src/platform/web-storage.ts'
 
 export function auditionPhrase(slot:GearSlot,loadout:Loadout) {
-  const stats=resolveLoadout(loadout),charged=slot==='charge'
-  const item=charged?stats.charge:stats.tap
+  if(!loadout[slot])return
+  const stats=resolveLoadout(loadout), item=stats.tap
   const keepsBeat=stats.accessory.refrain==='beat-ammo'||stats.accessory.refrain==='beat-pierce'
   if(slot==='accessory' && !keepsBeat)return
-  const phrase=item.rhythm??(!charged && keepsBeat?evenSteps:undefined)
-  if(charged && stats.charge.mode==='guard')return {label:'试听护盾音',written:false,gaps:[],notes:['guard'] as EffectSound[]}
-  const count=charged?Math.min(3,stats.chargeTimes.length):Math.max(2,item.accent?.every??0)
-  const gaps=phrase?.gaps??Array<number>(count-1).fill(charged?42:Math.max(13,stats.tap.cooldown))
+  const phrase=item.rhythm??(keepsBeat?evenSteps:undefined)
+  const count=Math.max(2,item.accent?.every??0)
+  const gaps=phrase?.gaps??Array<number>(count-1).fill(Math.max(13,stats.tap.cooldown))
   const notes:EffectSound[]=[]
   let tick=0,lead=-Infinity
   for(let i=0;i<=gaps.length;i++){
     const answer=Boolean(phrase && i===gaps.length) || Boolean(item.accent && (i+1)%item.accent.every===0)
-    const level=charged?(phrase?1:i+1):Number(answer)
-    const reply=!charged && tick-lead<=tapReplyTicks
+    const level=Number(answer)
+    const reply=tick-lead<=tapReplyTicks
     notes.push(shotCue(instrumentTimbre(item),level,reply))
     lead=reply?-Infinity:tick
     tick+=gaps[i]??0
   }
-  return {label:phrase?'听一遍节拍':charged?'试听蓄奏音色':'试听点射音色',written:!!phrase,gaps,notes}
+  return {label:phrase?'听一遍节拍':'试听点射音色',written:!!phrase,gaps,notes}
 }
 
 export function bindBeatPreview(action:HTMLButtonElement,lights:HTMLElement){

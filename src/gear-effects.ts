@@ -1,4 +1,4 @@
-export type GearSlot = 'tap' | 'charge' | 'accessory'
+type ModifierChannel = 'tap' | 'charge' | 'accessory'
 export const elements = ['fire', 'ice', 'thunder', 'poison'] as const
 export type Element = typeof elements[number]
 export const elementArt: Record<Element, { name: string; color: string }> = {
@@ -16,10 +16,10 @@ export interface GearStats {
 }
 
 type ElementEffect = { element: Element; kind: 'inflict' | 'bonus' | 'rupture'; value: number; requiresStatus?: true }
-type Affix = { id: string; label: string; badge: string; slots: readonly GearSlot[]; stats?: GearStats; element?: ElementEffect }
+type Affix = { id: string; label: string; badge: string; slots: readonly ModifierChannel[]; stats?: GearStats; element?: ElementEffect }
 const any = ['tap', 'charge', 'accessory'] as const
 const weapons = ['tap', 'charge'] as const
-const affix = (id: string, label: string, badge: string, slots: readonly GearSlot[], stats: GearStats): Affix => ({ id, label, badge, slots, stats })
+const affix = (id: string, label: string, badge: string, slots: readonly ModifierChannel[], stats: GearStats): Affix => ({ id, label, badge, slots, stats })
 
 export const affixes: readonly Affix[] = [
   affix('attack', '强音 +35%', '强音', weapons, { attack: .35 }),
@@ -52,12 +52,13 @@ const byId = new Map(affixes.map(value => [value.id, value]))
 export const affixById = (id: string) => byId.get(id)
 export const maxAffixes = 2
 
-export function validAffixes(slot: GearSlot, value: unknown) {
+export function validAffixes(slot: ModifierChannel | 'weapon', value: unknown) {
+  if (slot === 'weapon') return value === undefined || Array.isArray(value) && value.length === 0
   return value === undefined || Array.isArray(value) && value.length <= maxAffixes && new Set(value).size === value.length &&
     value.every(id => typeof id === 'string' && affixById(id)?.slots.includes(slot))
 }
 
-export function resolveModifiers(slot: GearSlot, base: GearStats | undefined, ids: readonly string[] = []) {
+export function resolveModifiers(slot: ModifierChannel, base: GearStats | undefined, ids: readonly string[] = []) {
   const stats = { ...base }
   const effects: ElementEffect[] = []
   for (const id of ids) {

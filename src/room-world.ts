@@ -2,7 +2,7 @@ import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
 import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, ROAD_LAYOUT, SHORE_LAYOUT, SONGBOOK_LAYOUT, TEMPO_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
-import { createEchoScore, echoParcel, echoStudies, type EchoScore } from './echo-score.ts'
+import { createEchoScore, echoStudies, type EchoScore } from './echo-score.ts'
 import { flywayFlocks } from './field-calls.ts'
 import { earlyFlocks } from './rookery-calls.ts'
 import { ANTIPHON_LAYOUT,CROSSING_LAYOUT,ENSEMBLE_LAYOUT,MARGIN_LAYOUT,NEST_LAYOUT,RELIC_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
@@ -30,7 +30,7 @@ export type GearDrop = Point & { id: string; kind: 'gear'; offer: Offer; wasEqui
 export type Potion = Point & { id: string; kind: 'heal'; amount: number }
 export type Drop = GearDrop | Potion | (Point & { id: string; kind: 'coin' | 'energy'; amount: number })
 export type Nearby = Prop | GearDrop | Potion
-export interface FieldState { chestOpen: boolean; purchases: number; drops: Drop[]; chestLoot?: Offer; nest?:NestState }
+export interface FieldState { chestOpen: boolean; purchases: number; drops: Drop[]; chestLoot?: Offer; nest?:NestState; echoComplete?:true }
 export interface Expedition { energy: number; sealed: boolean }
 
 const variants: Readonly<Record<string, readonly string[]>> = {
@@ -455,7 +455,7 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
   if(instrument)populated.roadInstrument=instrument
   if(layout>=NEST_LAYOUT && nestFlights[room.id])populated.nestFlight=true
   if (layout >= WAYFARER_LAYOUT && room.id === 'black-hour') {
-    return { ...populated,enemyEnergy:29,chestGear:{slot:'charge',id:'yester-lyre'} }
+    return { ...populated,enemyEnergy:29 }
   }
   if (layout >= MIGRATION_LAYOUT && populated.kind === 'boss') {
     const original = { bell: 'chord', heart: 'forge', 'tide-court': 'tide' } as const
@@ -556,7 +556,7 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
   if (room.id === TIDE_COURT_ID) {
     if (!final) props.push(prop('echo', -59))
   } else {
-    if (!final && (room.card?.shop || room.id === 'gate' || room.id === 'bell' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
+    if (!final && room.kind === 'combat' && (room.card?.shop || room.id === 'gate' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
     if (room.id === 'gate' || room.id === 'kiln' || room.echoStudy || expeditionStories[room.id] || crossingById.has(room.id) || migrationRegion(room.region) && room.form === 'flat') props.push(prop('echo', -59))
   }
   return placeFacilities(bounds, solids, props)
@@ -581,7 +581,7 @@ export class FieldActivity {
     if(room.echoStudy) {
       const lectern=this.props.find(p=>p.kind==='echo')
       if(lectern)this.score=createEchoScore(room,lectern,this.solids)
-      if(this.score && this.state.drops.some(d=>d.id===echoParcel))this.score.progress=this.score.bells.length
+      if(this.score && this.state.echoComplete)this.score.progress=this.score.bells.length
     }
   }
 
@@ -595,7 +595,7 @@ export class FieldActivity {
     this.drop({ id: `${prefix}-coin`, kind: 'coin', amount: card?.coinRate ?? 1, x: target.x - 21, y: target.y })
     this.drop({ id: `${prefix}-energy`, kind: 'energy', amount: energy * (card?.energyRate ?? 1), x: target.x + 20, y: target.y })
     if (this.defeated.size === 1) {
-      const offer = this.room.id === TIDE_COURT_ID ? this.offers.find(item => item.slot !== 'charge') : this.offers[0]
+      const offer = this.offers[0]
       if (offer) this.drop({ id: 'enemy-gear', kind: 'gear', offer, x: target.x, y: target.y - 8 })
     }
     if(this.room.guardianGift && this.defeated.size===total)
@@ -607,7 +607,7 @@ export class FieldActivity {
     const next=flyWithNest(this.nest,this.state.nest,body,calling,this.solids)
     if(!next || next===this.state.nest)return
     this.state.nest=next
-    if(next==='home')this.drop({...this.nest.gate,id:nestGift,kind:'gear',offer:this.nest.species.prize})
+    if(next==='home' && this.nest.species.prize)this.drop({...this.nest.gate,id:nestGift,kind:'gear',offer:this.nest.species.prize})
     return next
   }
 
@@ -654,7 +654,8 @@ export class FieldActivity {
   }
 
   nearby(player: Point, cleared: boolean) {
-    const options: Nearby[] = this.props.filter(prop => prop.kind !== 'chest' || !this.state.chestOpen)
+    const options: Nearby[] = this.props.filter(prop =>
+      (prop.kind !== 'shop' || cleared) && (prop.kind !== 'chest' || !this.state.chestOpen))
     for (const drop of this.state.drops) if (drop.kind === 'heal' || drop.kind === 'gear' && !cleared) options.push(drop)
     let nearest: Nearby | undefined
     let reach = travel.reach

@@ -19,7 +19,7 @@ export function rehearsalSelection(params: URLSearchParams) {
   const selected = recitalById(id) ?? roomById(id)
   const room = selected && selected.kind !== 'training' ? selected : trialRoom
   const seed = parseRunSeed(params.get('seed')) ?? 350
-  const slot: GearSlot = gearSlots.find(slot => slot === params.get('slot')) ?? 'tap'
+  const slot: GearSlot = gearSlots.find(slot => slot === params.get('slot')) ?? 'weapon'
   const requested=Number(params.get('verse'))
   const openingVerse=Number.isInteger(requested)&&requested>=1&&requested<=verseCount(room)?requested:1
   return { room, seed, slot, loadout,openingVerse }

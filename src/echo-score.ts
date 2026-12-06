@@ -1,7 +1,6 @@
 import type { Room } from './content.ts'
 import { distance, inside, pad, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
 import type { Offer } from './save.ts'
-import type {RecordingId} from './music-library.ts'
 
 type Figure = 'solo' | 'chord' | 'answer'
 interface Study {
@@ -10,22 +9,15 @@ interface Study {
   color:string
   figure:Figure
   tilt:number
-  prize:Offer
-  song:RecordingId
+  prize?:Offer
 }
 export const echoStudies: Readonly<Partial<Record<string,Study>>> = {
-  'side-bells': {title:'山雀的第一声',line:'风把一枚小铜铃系在通向山外的路上。',color:'#f6d69a',figure:'solo',tilt:-.3,
-    song:'where-the-tit-calls',prize:{slot:'tap',id:'feather-rebec',affixes:['distance']}},
-  'cool-flue': {title:'拉风箱的人',line:'两只铜口要吃进同一股风，旧炉才肯回答。',color:'#ffa77e',figure:'chord',tilt:-.12,
-    song:'the-last-bellows',prize:{slot:'charge',id:'copper-gondola',affixes:['keen']}},
-  'lullaby-swale': {title:'摇篮轮唱',line:'大巢先叫一声，小巢才从芦苇里探出头。',color:'#c3e69c',figure:'answer',tilt:-.65,
-    song:'one-nest-then-two',prize:{slot:'accessory',id:'needle-apron',affixes:['stock']}},
-  'seal-archive': {title:'冰下双星',line:'一封冬信封在两枚浮冰里，要一声穿过它们。',color:'#a4eaff',figure:'chord',tilt:-1.25,
-    song:'two-stars-under-ice',prize:{slot:'tap',id:'dunlin-rattle',affixes:['recovery']}},
-  'brass-vespers': {title:'失针的晚祷',line:'先替老钟报时，再从另一侧唤醒小钟。',color:'#f8c798',figure:'answer',tilt:-1.13,
-    song:'vespers-without-hands',prize:{slot:'accessory',id:'listening-loupe',affixes:['recovery']}},
-  'pilgrim-pier': {title:'白昼签收',line:'先寄向海面，等远灯亮起，再寄回屋檐。',color:'#bceadb',figure:'answer',tilt:-.36,
-    song:'postmark-in-daylight',prize:{slot:'charge',id:'swallow-bellows',affixes:['haste']}},
+  'side-bells': {title:'山雀的第一声',line:'风把一枚小铜铃系在通向山外的路上。',color:'#f6d69a',figure:'solo',tilt:-.3},
+  'cool-flue': {title:'拉风箱的人',line:'两只铜口要吃进同一股风，旧炉才肯回答。',color:'#ffa77e',figure:'chord',tilt:-.12},
+  'lullaby-swale': {title:'摇篮轮唱',line:'大巢先叫一声，小巢才从芦苇里探出头。',color:'#c3e69c',figure:'answer',tilt:-.65},
+  'seal-archive': {title:'冰下双星',line:'一封冬信封在两枚浮冰里，要一声穿过它们。',color:'#a4eaff',figure:'chord',tilt:-1.25},
+  'brass-vespers': {title:'失针的晚祷',line:'先替老钟报时，再从另一侧唤醒小钟。',color:'#f8c798',figure:'answer',tilt:-1.13},
+  'pilgrim-pier': {title:'白昼签收',line:'先寄向海面，等远灯亮起，再寄回屋檐。',color:'#bceadb',figure:'answer',tilt:-.36},
 }
 export const echoParcel = 'echo-parcel'
 export const figureInstructions:Record<Figure,string> = {

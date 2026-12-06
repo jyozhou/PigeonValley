@@ -1,11 +1,4 @@
-import { expeditionCharms, expeditionCharges, expeditionTaps, mirroredTap } from './armory-additions.ts'
-import { songbookCharms, songbookCharges, songbookTaps } from './songbook-gear.ts'
-import { counterpointCharms, counterpointCharges, counterpointTaps } from './counterpoint-gear.ts'
-import { wayfarerCharms, wayfarerCharges, wayfarerTaps } from './wayfarer-gear.ts'
-import {tempoCharms,tempoCharges,tempoTaps} from './tempo-gear.ts'
-import {ensembleCharms,ensembleCharges,ensembleTaps} from './ensemble-gear.ts'
-import {marginTaps,marginCharges,marginCharms} from './margin-gear.ts'
-import {guardianGifts,relicTaps,relicCharges,relicCharms} from './guardian-relics.ts'
+import {guardianGifts} from './guardian-relics.ts'
 import type {Impression} from './score-margins.ts'
 import type {BellSpec,Conduct} from './answering-bells.ts'
 import type {TimedPhrase} from './playing-beat.ts'
@@ -14,17 +7,17 @@ import type { Element } from './gear-effects.ts'
 import type { StringNeedle } from './flight-strings.ts'
 import type { HabitatDeck } from './habitat-contours.ts'
 import type { RoadInstrument } from './road-instruments.ts'
-import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, feel } from './config.ts'
-import { affixes, defense, resolveModifiers, validAffixes, type GearSlot, type GearStats } from './gear-effects.ts'
+import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
+import { affixes, defense, resolveModifiers, validAffixes, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
 import type { Offer } from './save.ts'
 import type { ShotVoice } from './sound-cues.ts'
-import { aftertone, tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
+import { tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
 import {crossingRooms} from './coastal-crossings.ts'
 import { tideCourtRoom, tideOwl } from './tide-court.ts'
-export type { GearSlot } from './gear-effects.ts'
+export type GearSlot = 'weapon' | 'accessory'
 
 export interface Shot {
   count: number
@@ -70,41 +63,24 @@ export interface Instrument {
 const shot = (count: number, spread: number, gap: number, speed: number, damage: number, pierce = 0): Shot =>
   ({ count, spread, gap, speed, damage, pierce })
 
-export const instruments: Instrument[] = [
-  {
-    id: 'plucked', name: '羽弦琴', family: '弦乐', color: '#f8d28b', voice: 'harp',
-    notes: '点射同时发出三枚音弹。蓄射打出扇形齐射。',
-    tap: shot(3, 18, 0, 510, 1),
-    charge: shot(5, 43, 0, 550, 2),
-    cooldown: 11,
-  },
-  {
-    id: 'reed', name: '苇叶笛', family: '管乐', color: '#9ae8df', voice: 'reed',
-    notes: '音弹沿一条直线依次发出。蓄射能贯穿敌人。',
-    tap: shot(3, 0, 5, 560, 1),
-    charge: shot(4, 0, 4, 690, 3, 1),
-    cooldown: 18,
-  },
-  {
-    id: 'zither', name: '霜弦筝', family: '弦乐', color: '#c9c0ff', voice: 'zither',
-    notes: '宽扇形点射。贴近敌人时能叠加多枚音弹。',
-    tap: shot(5, 53, 0, 455, 1),
-    charge: shot(8, 72, 0, 500, 2),
-    cooldown: 15,
-  },
-  {
-    id: 'horn', name: '陶鸣号', family: '管乐', color: '#ffc4a5', voice: 'horn',
-    notes: '点射是快而重的单音。蓄射三连发，可贯穿。',
-    tap: shot(1, 0, 0, 710, 3),
-    charge: shot(3, 0, 7, 735, 4, 2),
-    cooldown: 20,
-  },
-]
-
-export const STARTER = instruments[0]
+export const returnBell = {
+  id: 'return-bell', thresholds: [600, 1000, 1400, 1800],
+  ordinary: { kind: 'ordinary', reach: 132, radius: 30, ticks: 12 },
+  super: { kind: 'super', reach: 160, radius: 40, ticks: 14 },
+  damageSteps: [1, 1.45, 1.9], eyeRadius: 13, eyeTicks: 180,
+  followTicks: 120, markTicks: 180, targetRange: 180,
+} as const
+export function bellPanel(roll = 2) {
+  return { damage: (18 + roll % 5) / 10, hastePercent: Math.floor(roll / 5) }
+}
+export const instruments: Instrument[] = [{
+  id: returnBell.id, name: '回翎铃', family: '手铃 · 白色', voice: 'chime', color: '#c1f2dc',
+  notes: '点按发射幻刃，向后拉蓄力回旋。满蓄留下三秒风眼，松手使出超级回旋斩。任一回旋斩扫中风眼，可追加一次最强普通斩。',
+  tap: { ...shot(1, 0, 0, 320, .8), life: 52 }, charge: shot(1, 0, 0, 560, 2), cooldown: 8,
+}]
 export const instrumentById = (id: string) => instruments.find(instrument => instrument.id === id)
 
-export type Loadout = Record<GearSlot, string> & { affixes?: Partial<Record<GearSlot, readonly string[]>> }
+export type Loadout = Record<GearSlot, string> & { weaponRoll?: number; affixes?: Partial<Record<GearSlot, readonly string[]>> }
 type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true; infusion?: Element }
 interface PlayedGear extends Gear {
   impression?:Impression
@@ -141,108 +117,32 @@ export interface Accessory extends Gear {
   extraPierce?: number
 }
 
-const tapNotes: Record<string, string> = {
-  plucked: '三枚音弹同时出手，适合斜向切入补射。',
-  reed: '直线三连音，能沿远处窄缝持续射击。',
-  zither: '短程五发扇射，靠近敌人才能打全。',
-  horn: '快速重音，适合从短暂空隙命中远处单个敌人。',
-}
-const chargeNotes: Record<string, string> = {
-  plucked: '中等宽度的五发齐射，适合切入敌群。',
-  reed: '沿同一方向连续出弹，每枚能多穿过一个敌人。',
-  zither: '八发短程宽扇覆盖近处，贴近时威力最高。',
-  horn: '三枚远程重音，适合从侧面射穿一列敌人。',
-}
-const gearFromInstrument = ({ id, name, family, color, voice }: Instrument) => ({ id, name, family, color, voice })
-const tapLifetime: Record<string, number> = { plucked: 49, reed: 64, zither: 30, horn: 55 }
-
-export const tapAttacks: readonly TapAttack[] = [
-  ...instruments.map(item => ({
-    ...gearFromInstrument(item), notes: tapNotes[item.id], cooldown: item.cooldown,
-    shot: { ...item.tap, life: tapLifetime[item.id] }, ammoCost: item.id === 'zither' ? 2 : 1,
-  })),
-  { id: 'overtone', name: '贯叶哨', family: '管乐', color: '#b9ed96', voice: 'reed',
-    notes: '单枚音弹贯穿一个敌人，适合对付排成一线的敌群。',
-    shot: { ...shot(1, 0, 0, 600, 2, 1), life: 56 }, cooldown: 15, ammoCost: 1 },
-  { id: 'fir', name: '杉木律管', family: '管乐', color: '#b8e3bc', voice: 'reed',
-    notes: '单发音弹。节奏容易掌握，适合持续点射。', shot: { ...shot(1, 0, 0, 575, 2), life: 52 }, cooldown: 10, ammoCost: 1 },
-  { id: 'twin', name: '双羽弦', family: '弦乐', color: '#f5b8bf', voice: 'harp',
-    notes: '同时拨出两枚夹角很小的音弹。', shot: { ...shot(2, 8, 0, 530, 2), life: 50 }, cooldown: 15, ammoCost: 1 },
-  { id: 'bellmouth', name: '雾铜埙', family: '管乐', color: '#edb589', voice: 'horn',
-    notes: '低速重音，首次命中会震击附近未被隔开的敌人。',
-    shot: { ...shot(1, 0, 0, 260, 5), life: 67, splash: { radius: 68, scale: .5 } }, cooldown: 21, ammoCost: 2 },
-  ...expeditionTaps, mirroredTap, ...songbookTaps, ...counterpointTaps, ...wayfarerTaps,...tempoTaps,...ensembleTaps,...marginTaps,...relicTaps,
-]
-
-export const chargeAttacks: readonly ChargeAttack[] = [
-  ...instruments.map(item => ({
-    ...gearFromInstrument(item), notes: chargeNotes[item.id], cooldown: item.cooldown,
-    shot: item.id === 'zither' ? { ...item.charge, life: 35 } : item.charge,
-    notesPerTier: 1,
-  })),
-  { id: 'resonator', name: '回鸣磬', family: '击乐', color: '#f4a8db', voice: 'drum',
-    notes: '四枚重音依次发出，向瞄准线的逆时针方向偏转。',
-    shot: { ...shot(4, 15, 6, 430, 3), life: 65, curve: -.86 }, cooldown: 17, notesPerTier: 1, modifiers: { chargeLevels: 2 } },
-  { id: 'sunwheel', name: '日轮铃', family: '击乐', color: '#efbf78', voice: 'chime', mode: 'ring',
-    notes: '向四周放出一圈音弹，另有一发沿准星飞出。',
-    shot: { ...shot(12, 360, 0, 420, 1), life: 46 }, cooldown: 18, modifiers: { chargeLevels: 2 } },
-  { id: 'moonchime', name: '游月铃', family: '击乐', color: '#b8c0fa', voice: 'chime', mode: 'orbit',
-    notes: '蓄射生成环绕弹，同时推出上次的余弹。',
-    shot: { ...shot(3, 360, 0, 490, 2), life: 58 }, cooldown: 15, notesPerTier: 1, modifiers: { chargeLevels: 2 } },
-  { id: 'veilpipe', name: '守风簧', family: '管乐', color: '#a9e6e8', voice: 'reed', mode: 'guard',
-    notes: '蓄力用于防身。附带两层护盾与蓄力闪避。',
-    shot: shot(1, 0, 0, 360, 1), cooldown: 12, modifiers: { shield: 2, parry: 1, haste: .18 } },
-  ...expeditionCharges,
-  aftertone, ...songbookCharges, ...counterpointCharges, ...wayfarerCharges,...tempoCharges,...ensembleCharges,...marginCharges,...relicCharges,
-]
-
-export const accessories: readonly Accessory[] = [
-  { id: 'plain', name: '旅羽扣', family: '饰品', color: '#bdc9bf', notes: '无额外效果。',
-    ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1 },
-  { id: 'wing-guard', name: '护翼扣', family: '饰品', color: '#f6b397', notes: '受击保护延长约 30%，回弹间隔延长约 23%。',
-    ammo: 0, reloadScale: 1.23, flightScale: 1, protectionScale: 1.3 },
-  { id: 'spare-reed', name: '双叶弹袋', family: '饰品', color: '#a9e7ad', notes: '弹药上限加二，回弹间隔延长约 10%。',
-    ammo: 2, reloadScale: 1.1, flightScale: 1, protectionScale: 1 },
-  { id: 'quick-spool', name: '回线轮', family: '饰品', color: '#f0d992', notes: '回弹间隔缩短约 23%，弹药上限减一。',
-    ammo: -1, reloadScale: 0.77, flightScale: 1, protectionScale: 1 },
-  { id: 'tailwind', name: '顺风羽', family: '饰品', color: '#b5ecf1', notes: '反向弹跳提速约 15%，弹药上限减一。',
-    ammo: -1, reloadScale: 1, flightScale: 1.15, protectionScale: 1 },
-  { id: 'near-note', name: '近音扣', family: '饰品', color: '#ffe2a5',
-    notes: '贴近未被遮挡的敌人时，点射中央一发伤害加一。弹药上限减一。',
-    ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, trait: 'near-note' },
-  { id: 'turn-chime', name: '转羽铃', family: '饰品', color: '#aee5fc',
-    notes: '空中短划转过至少 60° 后，约 1.7 秒内下次蓄射中央一发额外贯穿一个敌人。回弹稍慢。',
-    ammo: 0, reloadScale: 1.15, flightScale: 1, protectionScale: 1, trait: 'turn-chime' },
-  { id: 'last-feather', name: '余羽结', family: '饰品', color: '#efbfc5', notes: '只有一点生命时，射击必定暴击。',
-    ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'low-life' },
-  { id: 'sky-knot', name: '跃云扣', family: '饰品', color: '#b9e7ed', notes: '从地面起跳后，下一次射击必定暴击。',
-    ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'jump' },
-  { id: 'heel-bell', name: '踏响铃', family: '饰品', color: '#f0ba85', notes: '踩踏命中后，接下来三次射击必定暴击。',
-    ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'stomp' },
-  { id: 'empty-roost', name: '余声环', family: '饰品', color: '#d6a4e2', notes: '起手时弹量不超过两格，射击必定暴击。',
-    ammo: 0, reloadScale: 1.13, flightScale: 1, protectionScale: 1, critical: 'low-ammo' },
-  { id: 'full-roost', name: '满仓篆', family: '饰品', color: '#e5d79a', notes: '起手时弹量全满，射击必定暴击。',
-    ammo: 0, reloadScale: 1, flightScale: 1, protectionScale: 1, critical: 'full-ammo' },
-  { id: 'throughwind', name: '穿风坠', family: '饰品', color: '#cae5bf', notes: '每枚音弹额外贯穿一个敌人。',
-    ammo: -1, reloadScale: 1, flightScale: 1, protectionScale: 1, extraPierce: 1 },
-  ...expeditionCharms, ...songbookCharms, ...counterpointCharms, ...wayfarerCharms,...tempoCharms,...ensembleCharms,...marginCharms,...relicCharms,
-]
+// Empty slots have neutral simulation stats and are never catalog items or rewards.
+const emptyGear = { id:'', name:'未装备', notes:'', family:'空栏', color:'#abb7bf' }
+const silentShot = shot(0,0,0,0,0)
+const emptyTap:TapAttack = { ...emptyGear, voice:'harp', shot:silentShot, cooldown:0, ammoCost:0 }
+const emptyCharge:ChargeAttack = { ...emptyGear, voice:'harp', shot:silentShot, cooldown:0 }
+const emptyCharm:Accessory = { ...emptyGear, ammo:0, reloadScale:1, flightScale:1, protectionScale:1 }
+export const tapAttacks: readonly TapAttack[] = instruments.map(item => ({ ...item, shot: item.tap, ammoCost: 1 }))
+export const chargeAttacks: readonly ChargeAttack[] = instruments.map(item => ({ ...item, shot: item.charge }))
+export const accessories: readonly Accessory[] = []
+export const hasEquipment = !!(tapAttacks.length || chargeAttacks.length || accessories.length)
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
 export const chargeById = (id: string) => chargeAttacks.find(item => item.id === id)
 export const accessoryById = (id: string) => accessories.find(item => item.id === id)
 export const gearById = (slot: GearSlot, id: string) =>
-  slot === 'tap' ? tapById(id) : slot === 'charge' ? chargeById(id) : accessoryById(id)
-export const loadoutFromInstrument = (id: string): Loadout => ({ tap: id, charge: id, accessory: 'plain' })
-export const STARTER_LOADOUT: Readonly<Loadout> = loadoutFromInstrument(STARTER.id)
+  slot === 'weapon' ? tapById(id) : accessoryById(id)
+export const loadoutFromInstrument = (id: string): Loadout => ({ weapon: id, accessory: '' })
+export const STARTER_LOADOUT: Readonly<Loadout> = loadoutFromInstrument(returnBell.id)
 
 export function resolveLoadout(loadout: Readonly<Loadout>) {
-  const tap = tapById(loadout.tap)
-  const charge = chargeById(loadout.charge)
-  const accessory = accessoryById(loadout.accessory)
+  const tap = loadout.weapon ? tapById(loadout.weapon) : emptyTap
+  const charge = loadout.weapon ? chargeById(loadout.weapon) : emptyCharge
+  const accessory = loadout.accessory ? accessoryById(loadout.accessory) : emptyCharm
   if (!tap || !charge || !accessory) throw new Error('Unknown loadout part')
-  const quick = resolveModifiers('tap', tap.modifiers, loadout.affixes?.tap)
-  const held = resolveModifiers('charge', charge.modifiers, loadout.affixes?.charge)
+  const quick = resolveModifiers('tap', tap.modifiers, loadout.affixes?.weapon)
+  const held = resolveModifiers('charge', charge.modifiers, undefined)
   const charm = resolveModifiers('accessory', accessory.modifiers, loadout.affixes?.accessory)
   if (tap.infusion) quick.effects.push({ element: tap.infusion, kind: 'inflict', value: 1 })
   if (charge.infusion) held.effects.push({ element: charge.infusion, kind: 'inflict', value: 1 })
@@ -260,14 +160,16 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
       pierce: base.pierce + (accessory.extraPierce ?? 0) }
   }
   const maxCharge = Math.min(10, CHARGE_STAGES.length + (held.stats.chargeLevels ?? 0))
-  const chargeSpeed = 1 + Math.min(1.2, sum('haste'))
-  const chargeTimes = Array.from({ length: maxCharge }, (_, index) =>
+  const { damage: baseDamage, hastePercent } = bellPanel(loadout.weaponRoll)
+  const bell = loadout.weapon === returnBell.id
+  const chargeSpeed = 1 + Math.min(1.2, sum('haste') + (bell ? hastePercent / 100 : 0))
+  const chargeTimes = loadout.weapon === returnBell.id ? returnBell.thresholds.map(ms => Math.round(Math.ceil(ms * 60 / (1000 * chargeSpeed)) * TICK_MS * 1000) / 1000) : Array.from({ length: maxCharge }, (_, index) =>
     Math.ceil((CHARGE_STAGES[0].ms + index * (CHARGE_STAGES[1].ms - CHARGE_STAGES[0].ms)) / chargeSpeed))
   const protection = accessory.protectionScale * (1 + sum('protection'))
   return {
-    tap: { ...tap, shot: { ...scaleShot(tap.shot, quick.stats), ...(accessory.refrain === 'bank-note' ? { ricochet: true } as const : {}) } },
-    charge: { ...charge, shot: scaleShot(charge.shot, held.stats) }, accessory,
-    maxAmmo: 6 + accessory.ammo + sum('ammo'), ammoRegenTicks: Math.round(28 * accessory.reloadScale / (1 + sum('reload'))),
+    tap: { ...tap, shot: { ...scaleShot(bell ? {...tap.shot, damage: baseDamage * .4} : tap.shot, quick.stats), ...(accessory.refrain === 'bank-note' ? { ricochet: true } as const : {}) } },
+    charge: { ...charge, shot: scaleShot(bell ? {...charge.shot, damage:baseDamage} : charge.shot, held.stats) }, accessory,
+    maxAmmo: tap.id ? 6 + accessory.ammo + sum('ammo') : 0, ammoRegenTicks: Math.round(28 * accessory.reloadScale / (1 + sum('reload'))),
     flightScale: accessory.flightScale, invulnerableTicks: Math.round(feel.invulnerableTicks * protection),
     stompProtectionTicks: Math.round(feel.stompProtectionTicks * protection), defenseTicks: Math.round(defense.protection * protection),
     chargeTimes, chargeSpeed, critChance: Math.min(.75, sum('crit')), critPower: 1.65 + sum('critDamage'),
@@ -397,70 +299,70 @@ export const rooms: Room[] = [
   {
     id: 'gate', name: '风门', hint: '先躲过定点哨兵的扇形弹幕', kind: 'combat', start,
     platforms: [platform(38, 676, 157), platform(352, 561, 143), platform(105, 342, 123), platform(416, 245, 108)],
-    spawns: [spawn('sentry', 310, 473)], rewardIds: ['reed'],
+    spawns: [spawn('sentry', 310, 473)], rewardIds: [],
   },
   {
     id: 'slope', name: '鸣坡', hint: '两座哨兵交错封路', kind: 'combat', start,
     platforms: [platform(114, 482, 128), platform(348, 596, 162), platform(443, 261, 105)],
-    spawns: [spawn('sentry', 151, 389), spawn('sentry', 414, 344)], rewardIds: ['plucked', 'reed'],
+    spawns: [spawn('sentry', 151, 389), spawn('sentry', 414, 344)], rewardIds: [],
   },
   {
     id: 'reeds', name: '苇窗', hint: '飞掠者会追着你调整位置', kind: 'combat', start,
     platforms: [platform(34, 594, 121), platform(392, 436, 144), platform(155, 293, 113), platform(363, 658, 103)],
-    spawns: [spawn('skimmer', 218, 426), spawn('skimmer', 417, 292)], rewardIds: ['plucked', 'reed'],
+    spawns: [spawn('skimmer', 218, 426), spawn('skimmer', 417, 292)], rewardIds: [],
   },
   {
     id: 'bridge', name: '空桥', hint: '哨兵与飞掠者同时出动', kind: 'combat', start,
     platforms: [platform(189, 532, 188), platform(54, 343, 96), platform(429, 435, 92), platform(110, 659, 80)],
-    spawns: [spawn('sentry', 394, 374), spawn('skimmer', 173, 279)], rewardIds: ['plucked', 'reed'],
+    spawns: [spawn('sentry', 394, 374), spawn('skimmer', 173, 279)], rewardIds: [],
   },
   {
     id: 'bell', name: '回音钟守', hint: '沿扇面边缘飞开，折回的钟声会扫进上一轮空隙', kind: 'boss', start,
     platforms: [platform(34, 580, 119), platform(420, 567, 123), platform(246, 683, 95)],
-    spawns: [spawn('keeper', 269, 360)], rewardIds: ['zither', 'horn'],
+    spawns: [spawn('keeper', 269, 360)], rewardIds: [],
   },
   {
     id: 'arch', name: '长风拱', hint: '绕过高台，从侧面逼近哨兵', kind: 'combat', start,
     platforms: [platform(47, 555, 168), platform(309, 460, 163), platform(155, 260, 113), platform(444, 655, 98)],
-    spawns: [spawn('sentry', 420, 333), spawn('sentry', 147, 446)], rewardIds: ['plucked', 'reed', 'zither'],
+    spawns: [spawn('sentry', 420, 333), spawn('sentry', 147, 446)], rewardIds: [],
   },
   {
     id: 'perch', name: '归羽台', hint: '跟上巡游的灯盏，再找出手角度', kind: 'combat', start,
     platforms: [platform(338, 569, 175), platform(63, 363, 148), platform(211, 648, 115), platform(433, 249, 86)],
-    spawns: [spawn('lantern', 326, 338), spawn('skimmer', 192, 475)], rewardIds: ['reed', 'zither'],
+    spawns: [spawn('lantern', 326, 338), spawn('skimmer', 192, 475)], rewardIds: [],
   },
   {
     id: 'kiln', name: '星窑入口', hint: '避开同一方向连续飞来的快弹', kind: 'combat', region: 'hollow', start,
     platforms: [platform(306, 575, 175), platform(83, 384, 154), platform(406, 285, 116)],
-    spawns: [spawn('needle', 346, 333), spawn('lantern', 202, 273)], rewardIds: ['zither', 'horn'],
+    spawns: [spawn('needle', 346, 333), spawn('lantern', 202, 273)], rewardIds: [],
   },
   {
     id: 'drums', name: '回声阶', hint: '两波环形弹幕交错，等空隙再飞', kind: 'combat', region: 'hollow', start,
     platforms: [platform(49, 532, 136), platform(391, 565, 132), platform(199, 311, 115), platform(234, 668, 88)],
-    spawns: [spawn('drummer', 209, 449), spawn('drummer', 419, 295)], rewardIds: ['reed', 'zither', 'horn'],
+    spawns: [spawn('drummer', 209, 449), spawn('drummer', 419, 295)], rewardIds: [],
   },
   {
     id: 'loom', name: '织音廊', hint: '巡飞者会交替发出扇形和环形弹幕', kind: 'combat', region: 'hollow', start,
     platforms: [platform(209, 527, 139), platform(70, 388, 120), platform(397, 381, 103), platform(439, 676, 91)],
-    spawns: [spawn('weaver', 292, 301), spawn('needle', 434, 504)], rewardIds: ['plucked', 'horn'],
+    spawns: [spawn('weaver', 292, 301), spawn('needle', 434, 504)], rewardIds: [],
   },
   {
     id: 'glass', name: '琉璃渠', hint: '快弹会封住低处斜线，从上方绕过去', kind: 'combat', region: 'hollow', start,
     platforms: [platform(172, 580, 141), platform(401, 453, 116), platform(70, 279, 119), platform(437, 676, 97)],
     spawns: [spawn('needle', 404, 344), spawn('needle', 252, 483), spawn('skimmer', 146, 440)],
-    rewardIds: ['reed', 'zither'],
+    rewardIds: [],
   },
   {
     id: 'lanterns', name: '游灯房', hint: '两盏游灯会在不同高度出手', kind: 'combat', region: 'hollow', start,
     platforms: [platform(29, 545, 135), platform(372, 603, 142), platform(218, 349, 151), platform(452, 252, 90)],
     spawns: [spawn('lantern', 281, 268), spawn('lantern', 332, 442), spawn('drummer', 414, 327)],
-    rewardIds: ['zither', 'horn'],
+    rewardIds: [],
   },
   {
     id: 'furnace', name: '旧炉台', hint: '低处有掩体，小心追得更近的飞掠者', kind: 'combat', region: 'hollow', start,
     platforms: [platform(221, 609, 140), platform(64, 422, 111), platform(378, 411, 126), platform(434, 542, 101)],
     spawns: [spawn('drummer', 283, 352), spawn('weaver', 439, 279), spawn('skimmer', 190, 358)],
-    rewardIds: ['reed', 'horn'],
+    rewardIds: [],
   },
   {
     id: 'heart', name: '星窑和鸣', hint: '炉轨会先标亮。躲进两道标线之间，或用平台挡住流星', kind: 'boss', region: 'hollow', start,
@@ -481,7 +383,7 @@ function validateShot(pattern: Shot, id: string) {
       !Number.isInteger(pattern.gap) || pattern.gap < 0 ||
       !Number.isInteger(pattern.pierce) || pattern.pierce < 0 ||
       !Number.isFinite(pattern.spread) || pattern.spread < 0 || pattern.spread > 360 ||
-      !Number.isFinite(pattern.speed) || pattern.speed <= 0 || !Number.isInteger(pattern.damage) || pattern.damage <= 0 ||
+      !Number.isFinite(pattern.speed) || pattern.speed <= 0 || !Number.isFinite(pattern.damage) || pattern.damage <= 0 ||
       (pattern.curve !== undefined && (!Number.isFinite(pattern.curve) || Math.abs(pattern.curve) > 2)) ||
       (pattern.mirrorCurve && (!(pattern.curve && pattern.curve > 0) || pattern.count !== 2 || pattern.spread <= 0 || pattern.spread >= 180)) ||
       (pattern.splash !== undefined && (!Number.isFinite(pattern.splash.radius) || pattern.splash.radius <= 0 ||

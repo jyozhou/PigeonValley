@@ -29,18 +29,18 @@ import northernPost from '../art/gallery/northern-post.jpg'
 import {birdName,readBlow} from './field-notes.ts'
 import type {ObservationBook} from './observation-book.ts'
 import {homecoming} from './flight-journal.ts'
-import { paintSparrow,stalls } from './sparrow-merchant.ts'
+import { paintSparrow,sparrowHeight,sparrowPose,sparrowWidth,stalls } from './sparrow-merchant.ts'
 import { paintHabitatShell, habitatStone } from './habitat-material.ts'
 import type { MigrationRegion } from './migration-chapters.ts'
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
-import { roomById, type AttackKind } from './content.ts'
+import { bellPanel, returnBell, roomById, type AttackKind } from './content.ts'
+import { paintBellSweep } from './bell-slash-art.ts'
 import { railColor, railReplyColor } from './enemy-patterns.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
 import {cardPaper,paintPostcard} from './postcard-art.ts'
 import type {Postcard} from './flight-postcard.ts'
-import {scoreInfo,scoreRegion} from './pocket-music.ts'
 import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
 import { gearCards, gearEffectList, gearEffectRowHeight, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { equipmentCard, slotLabels } from './loot.ts'
@@ -64,7 +64,7 @@ export interface Viewport {
 
 type Context = CanvasRenderingContext2D
 type Layer = { width: number; height: number; getContext(type: '2d'): Context | null }
-type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer; material?: Artwork; landmark?:Artwork }
+type RoomArtwork = { shell?: { layer: Layer; area: Rect }; depth?: Layer; material?: Artwork; landmark?:Artwork; sparrow?:CanvasImageSource }
 type Backdrop = keyof typeof environment | MigrationRegion
 type Artwork = { image: CanvasImageSource; width: number; height: number }
 type ArtLoader = (url: string, ready: (art: Artwork) => void, failed: () => void) => void
@@ -397,7 +397,7 @@ function portalArt(ctx: Context, { x, y }: Point, game: Game, now: number) {
   line(ctx, x - 16, y + 11, x + 16, y + 11, inlay)
 }
 
-function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
+function roomProp(ctx: Context, prop: Prop, game: Game, now: number, sparrow?:CanvasImageSource) {
   const { x, y } = prop
   if (prop.kind === 'chest') {
     chest(ctx, x, y + 6, !!game.world?.state.chestOpen)
@@ -405,14 +405,23 @@ function roomProp(ctx: Context, prop: Prop, game: Game, now: number) {
     portalArt(ctx, prop, game, now)
   } else if (prop.kind === 'shop') {
     const stall=stalls[game.world?.room.region ?? 'wind']
-    rect(ctx, x - 21, y - 22, 3, 36, '#9d7566')
-    rect(ctx, x + 18, y - 22, 3, 36, '#9d7566')
-    plate(ctx, x - 25, y - 29, 50, 10, stall.cloth, stall.stitch, 3)
+    const lift=game.battle?.result==='clear'?7:0
+    rect(ctx, x - 21, y - 22 - lift, 3, 36 + lift, '#9d7566')
+    rect(ctx, x + 18, y - 22 - lift, 3, 36 + lift, '#9d7566')
+    plate(ctx, x - 25, y - 29 - lift, 50, 10, stall.cloth, stall.stitch, 3)
     for (let i = 0; i < 5; i++) {
-      rect(ctx, x - 22 + i * 10, y - 24, 4, 5, stall.stitch)
-      rect(ctx, x - 22 + i * 10, y - 19, 7, 2, stall.cloth)
+      rect(ctx, x - 22 + i * 10, y - 24 - lift, 4, 5, stall.stitch)
+      rect(ctx, x - 22 + i * 10, y - 19 - lift, 7, 2, stall.cloth)
     }
-    paintSparrow(ctx,Math.round(x)-9,Math.round(y)-18,game.settings.reducedMotion?0:game.battle?.tick ?? 0,game.nearestProp===prop)
+    if (game.battle?.result !== 'clear') {
+      plate(ctx, x - 20, y - 17, 40, 28, '#574942', '#886e59', 2)
+      for (const dy of [-10, -3, 4]) line(ctx, x - 18, y + dy, x + 18, y + dy, '#403b39')
+      rect(ctx, x - 7, y - 5, 14, 3, '#ac8764')
+      rect(ctx, x - 2, y - 4, 4, 5, stall.stitch)
+      return
+    }
+    const gaze=game.nearestProp===prop ? Math.sign(game.battle.player.x-x) : 0
+    paintSparrow(ctx,Math.round(x)-4,Math.round(y)-23,sparrowPose(game.settings.reducedMotion?0:game.battle.tick,gaze),sparrow)
     plate(ctx, x - 19, y + 1, 38, 9, '#785959', '#ca9c76', 2)
     rect(ctx,x-15,y-1,8,2,'#e0ab6f')
     rect(ctx,x-14,y-3,5,2,'#efc682')
@@ -1134,6 +1143,15 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean, tick: 
   const x = Math.round(bullet.x)
   const y = Math.round(bullet.y)
   const r = bullet.radius
+  if (bullet.phantom) {
+    ctx.save()
+    ctx.translate(x,y)
+    ctx.rotate(Math.atan2(bullet.vy,bullet.vx))
+    path(ctx,[-12,3,-2,-3,9,-2,4,2,-3,4], '#6bd3c9')
+    path(ctx,[-9,2,0,-2,9,-2,1,1], '#fff7d7')
+    ctx.restore()
+    return
+  }
   if (bullet.hostile) {
     const { style } = bullet
     const art = attackArt[style ?? 'fan']
@@ -1297,7 +1315,7 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
     const t = clamp((now - effect.began) / effect.duration, 0, 1)
     const { x, y, direction = 0, kind, charged, critical } = effect
     const color = effect.color ?? gold
-    if (kind === 'dry' || kind === 'windup') continue
+    if (kind === 'dry' || kind === 'windup' || effect.form === 'spin') continue
     const completeness = 1 - t
     ctx.globalAlpha = completeness * (reduced ? .65 : 1)
     if (kind === 'fire' || kind === 'ricochet') {
@@ -1445,8 +1463,13 @@ function arrowStock(ctx: Context, battle: Battle, x: number, bottom: number) {
     ctx.quadraticCurveTo(x + 7, y - 2, x + 4, y - 3)
     ctx.lineTo(x + 1, y)
     ctx.closePath()
-    ctx.fillStyle = i < battle.ammo ? '#b9f3dc' : '#8395a066'
+    const opportunity = i === battle.maxAmmo-1 && battle.bellFollowReady
+    ctx.fillStyle = opportunity ? '#ffe395' : i < battle.ammo ? '#b9f3dc' : '#8395a066'
     ctx.fill()
+    if (opportunity) {
+      ring(ctx,x+6,y-5,9,'#ffe5a1',1.2)
+      sparkle(ctx,x+13,y-12,2.4,'#fff4cb')
+    }
   }
 }
 
@@ -1496,6 +1519,13 @@ function combatBossBar(ctx: Context, target: Target, name: string, center: numbe
 function battleFooter(ctx: Context, game: Game, battle: Battle) {
   if (!game.inBattle) return
   const { center, confirm } = game.hud
+  if (game.isGearTrial && battle.room.id === 'recital-bell') {
+    const tip = battle.bellFollowReady ? '追加已就绪 · 点按追敌，或反向短划出斩' :
+      battle.bellEye ? '斩击将扫到风眼时亮金，松手出斩' :
+      battle.isAiming ? '蓄到一级可回旋，蓄满出现风眼' : '点按射幻刃 · 按住蓄力，松手回旋'
+    text(ctx,tip,center,confirm.y+22,12,'#eff4dc','center',true)
+    return
+  }
   if (game.isGearTrial && battle.tick < 185) {
     plate(ctx, center - 77, confirm.y + 7, 154, 21, '#132331c7', '#a9c8b57a', 4)
     text(ctx, '暂停可' + game.trialReturnLabel, center, confirm.y + 18, 11, mint, 'center')
@@ -1520,13 +1550,13 @@ function battleFooter(ctx: Context, game: Game, battle: Battle) {
     const tips = {
       move: ['向下短划，松手起飞', '任意方向短划，会向反方向弹起。'],
       tap: ['点按击中风铃', '地面点按起跳，空中点按自动射击。'],
-      charge: ['用蓄射击中第二只风铃', '静止长按蓄力，松手自动射击并下落。'],
-      stomp: ['从上方踩中最后一只风铃', '先飞到风铃上方，再松手沿箭头回落。'],
+      charge: ['用回旋斩击中第二只风铃', '飞近风铃，长按到一级后松手。'],
+      stomp: ['从上方踩中风铃', '先飞到风铃上方，再松手沿箭头回落。'],
       done: ['练习完成', ''],
     }[battle.tutorial]
     text(ctx, tips[0], center, confirm.y + 8, 15, ink, 'center', true)
     text(ctx, tips[1], center, confirm.y + 29, 11, ink, 'center')
-    if (battle.tutorial === 'charge') text(ctx, '拖动可手动瞄准，松手会向反方向弹起。', center, confirm.y + 45, 11, mint, 'center')
+    if (battle.tutorial === 'charge') text(ctx, '向后拉，松手沿反向箭头回旋。', center, confirm.y + 45, 11, mint, 'center')
   }
 }
 
@@ -1600,7 +1630,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     visible,battle.tick,reduced,getFlight('nest-starling')?.image)
   const world = game.world
   if (world) {
-    for (const prop of world.props) if (inside(prop, nearView)) roomProp(ctx, prop, game, now)
+    for (const prop of world.props) if (inside(prop, nearView)) roomProp(ctx, prop, game, now,art.sparrow)
     if(world.score && battle.result==='clear')echoBells(ctx,world.score,battle,reduced)
     if(world.nest)paintNest(ctx,world.nest,world.state.nest,bodyCenter,battle.tick,reduced,nearView,
       getFlight(`nest-${world.nest.species.bird}`)?.image)
@@ -1648,6 +1678,11 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     if (target.call) paintFieldCall(ctx,target.call,battle.tick)
     if (!inside(target, nearView)) continue
     enemy(ctx, target, battle.tick, reduced, player.x, getFlight)
+    if ((target.phantomUntil ?? 0) > battle.tick) {
+      const x = target.x, y = target.y-target.data.radius-9
+      path(ctx,[x-4,y+4,x-2,y-2,x+5,y-6,x+3,y,x,y+2], '#c5f4de','#447c80')
+      line(ctx,x-3,y+4,x+3,y-3,'#fff7c5',1)
+    }
     if (target.elements) {
       let index = 0
       for (const element of elements) {
@@ -1657,6 +1692,23 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       }
     }
   }
+  const dash = battle.bellDestination
+  if (battle.bellEye) {
+    const {x,y} = battle.bellEye
+    const primed = dash?.throughEye || battle.bellSlash?.throughEye
+    const heading = reduced ? -.5 : battle.tick * .055
+    for (const side of [0,Math.PI]) {
+      const a = heading+side
+      ctx.beginPath()
+      ctx.arc(x,y,returnBell.eyeRadius,a,a+2.4)
+      ctx.lineWidth=battle.bellSlash ? 3 : 2
+      ctx.strokeStyle=primed ? '#fff2b8' : '#a6f3d9'
+      ctx.stroke()
+      sparkle(ctx,x+Math.cos(a)*returnBell.eyeRadius,y+Math.sin(a)*returnBell.eyeRadius,2.6,primed?'#fff4ce':'#dcfff1')
+    }
+    diamond(ctx,x,y,2.6,4,primed?'#fff2b8':'#c9f7e5')
+  }
+  if (battle.bellSweep) paintBellSweep(ctx,battle.bellSweep,battle.walls,bounds,reduced)
   for(const mark of battle.marks)if(inside(mark.bird,nearView))paintScoreSign(ctx,mark,battle.tick,reduced)
   for(const bell of battle.bells){
     if(!inside(bell,nearView))continue
@@ -1739,7 +1791,17 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       line(ctx, turn.x, turn.y, end.x, end.y, '#9cd3ffb8', 1.65)
       ctx.restore()
     }
-    if (manualAim !== undefined) {
+    if (dash) {
+      const length=distance(dash.from,dash.to)
+      if (length > rim) {
+        ctx.save()
+        ctx.translate(dash.to.x,dash.to.y)
+        ctx.rotate(face+Math.PI)
+        line(ctx,rim-length,0,-5,0,dash.throughEye?'#ffdf958a':'#a8ead469',1.25)
+        path(ctx,[-8,-4,0,0,-8,4,-5,0],dash.throughEye?'#ffe69b':'#d8f7df')
+        ctx.restore()
+      }
+    } else if (manualAim !== undefined) {
       ctx.save()
       const behind = rim + 13
       ctx.translate(origin.x - unitX * behind, origin.y - unitY * behind)
@@ -1748,7 +1810,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       path(ctx, [2, -5, 8, 0, 2, 5, 5, 5, 11, 0, 5, -5], '#d0efe1')
       ctx.restore()
     }
-    if (battle.stats.charge.mode !== 'guard') {
+    if (battle.stats.charge.id && battle.stats.charge.mode !== 'guard') {
       const color = automatic?.target && !automatic.visible ? '#a7b3c59c' : aimColor
       if (tip > tail) {
         line(ctx, origin.x + tail * unitX, origin.y + tail * unitY, origin.x + tip * unitX, origin.y + tip * unitY, color, 1.5)
@@ -2031,7 +2093,10 @@ function roomLootStrip(ctx: Context, game: Game) {
       text(ctx, '!', left + 78.5, top + 8, 10, '#253248', 'center', true, 8)
     }
     const badges = offer.affixes ?? []
-    if (!badges.length) text(ctx, '无词条', left + 7, top + 40, 10, muted)
+    if (offer.id === returnBell.id) {
+      const { damage, hastePercent } = bellPanel(offer.weaponRoll)
+      text(ctx,`攻 ${damage.toFixed(1)} · 蓄 +${hastePercent}%`,left+7,top+40,10,ink)
+    } else if (!badges.length) text(ctx, '无词条', left + 7, top + 40, 10, muted)
     badges.forEach((id, index) => {
       const affix = affixById(id)!
       const badgeX = left + 5 + index * 39
@@ -2072,7 +2137,7 @@ function attributePanel(ctx: Context, game: Game) {
   const x = 31, right = 156
   plate(ctx, 20, 174, 146, 336, '#1b2b40', '#59728a', 8)
   text(ctx, '角色总属性', x, 190, 13, ink, 'left', true)
-  text(ctx, game.equipmentSlot === 'charge' ? '蓄射' : '点射', right, 190, 10, muted, 'right')
+  text(ctx, '武器点射', right, 190, 10, muted, 'right')
   let y = 213
   before.groups.forEach((group, groupIndex) => {
     line(ctx, x, y - 10, right, y - 10, '#6f8b9b55')
@@ -2137,7 +2202,7 @@ function equipmentPage(ctx: Context, game: Game, drawBird: BirdPainter, portrait
   const comparison = shop || decision || game.comparesEquipment ? game.rewardPreview : undefined
   const compareStats = comparison && (!decision || game.gearChoice === 'incoming')
   const shown = compareStats ? comparison.replacement : loadout
-  const weaponId = shown[game.equipmentSlot === 'charge' ? 'charge' : 'tap']
+  const weaponId = shown.weapon
   drawBird(ctx, 54, 102, .91, { pose: 'idle', facing: 0, frame: 0, weaponId })
   text(ctx, '阿翎', 85, 80, 16, ink, 'left', true)
   const hp = game.battle?.player.hp ?? game.run?.hp ?? game.maxHp
@@ -2251,24 +2316,14 @@ function flightJournal(ctx: Context, book: NonNullable<Game['flightBook']>) {
   text(ctx,chapter.title,44,103,26,'#fff1d7','left',true)
   text(ctx,(book.page+1)+' / '+book.pages.length,315,104,14,color,'right',true)
   const breakAt = chapter.line.indexOf('，') + 1
-  text(ctx,chapter.line.slice(0,breakAt),45,135,12,'#ccddd9','left',false,book.bars.length?165:267)
-  text(ctx,chapter.line.slice(breakAt),45,153,12,'#ccddd9','left',false,book.bars.length?165:267)
-  const playing=book.playing,bar=playing && book.bars[playing.index]
-  if(book.bars.length){
-    const start=50,dy=[0,-3,1,-4,-2,-5,0,-3]
-    line(ctx,start-5,174,start+(book.bars.length-1)*16+6,174,'#73887c80')
-    book.bars.forEach((mark,i)=>{
-      const x=start+i*16,y=173+dy[i%dy.length],tone=mark===bar?'#ffde96':'#96aa9a'
-      diamond(ctx,x,y,mark===bar?4:2.7,2.4,tone);line(ctx,x+2,y,x+2,y-6,tone)
-    })
-  }
+  text(ctx,chapter.line.slice(0,breakAt),45,135,12,'#ccddd9','left',false,267)
+  text(ctx,chapter.line.slice(breakAt),45,153,12,'#ccddd9','left',false,267)
   plate(ctx,24,184,312,301,'#142536ee','#647783aa',7)
   const rowY = (i: number) => 217+i*69
   const lastRow = rowY(chapter.entries.length-1)
   line(ctx,53,217,53,lastRow,color+'88',1.6)
   chapter.entries.forEach((entry,i)=>{
     const y = rowY(i), secret = entry.kind === 'secret'
-    if(bar?.depth===entry.depth)plate(ctx,34,y-20,292,55,'#46504588','#dabc7877',3)
     if (i) line(ctx,77,y-25,312,y-25,'#78909336')
     if (entry.kind === 'room') {
       circle(ctx,53,y,5.4,'#213747')
@@ -2344,14 +2399,14 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
     plate(ctx,25,69,310,499,'#282d30',stall.stitch,8)
     plate(ctx,30,74,300,143,stall.cloth,undefined,5)
     if(merchant) {
-      const frame=merchant.width/3
+      const frame=merchant.height
       ctx.save()
       ctx.imageSmoothingEnabled=true
       ctx.drawImage(merchant.image,frame*game.merchantPose,0,frame,merchant.height,33,77,140,140)
       ctx.restore()
     } else {
       ctx.save();ctx.translate(58,104);ctx.scale(5,5)
-      paintSparrow(ctx,0,0,0,true);ctx.restore()
+      paintSparrow(ctx,0,0,1);ctx.restore()
     }
     plate(ctx,161,81,164,127,'#223133e8',undefined,4)
     text(ctx,game.shopName,173,106,19,ink,'left',true,143)
@@ -2360,20 +2415,16 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
     words.forEach((words,i)=>text(ctx,words,173,157+i*21,12,ink,'left',false,142))
     text(ctx,`羽币 ${game.purse}`,60,233,13,gold,'left',true)
     text(ctx,`门能 ${game.energy ?? 0}`,298,233,13,mint,'right')
-    text(ctx,game.notice ?? '轻点货架，比较随身装备',180,256,11,muted,'center')
+    text(ctx,game.notice ?? '轻点货架选购补给',180,256,11,muted,'center')
   } else if (game.scene === 'story') {
     plate(ctx, 25, 207, 310, 304, surface, stroke, 8)
     header(ctx, '谷中记事', 253)
     game.storyLines.forEach((line, i) => text(ctx, line, 180, 300 + i * 33, 13, i === 0 ? gold : ink, 'center', false, 278))
-  } else if (game.scene === 'restart') {
-    plate(ctx, 25, 238, 310, 253, surface, stroke, 8)
-    header(ctx, '开新局', 287, '新局会替换当前房间与局内装备。')
-    text(ctx, '从风门出发，保留长期战绩和设置。', 180, 353, 12, mint, 'center')
   } else if (game.scene === 'ending') {
     const { ending } = game
     const won = ending?.result === 'win'
     const blow=ending?.lastBlow && readBlow(ending.lastBlow)
-    if (ending?.result === 'loss') defeatArt(ctx, drawBird, ending.loadout.tap)
+    if (ending?.result === 'loss') defeatArt(ctx, drawBird, ending.loadout.weapon)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
     const chapter=game.rehearsingChapter
     const title=chapter?chapter.title+(won?' · 排演完成':' · 排演止步'):coda?.title
@@ -2384,7 +2435,7 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
       const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
       const progressLine=chapter?`种子 ${ending.seed} · 行经 ${ending.trail.length} / 4 房`:`种子 ${ending.seed} · ${reached} · 回声 +${ending.feathers}`
       text(ctx,progressLine,180,395,12,won?gold:mint,'center',false,275)
-      const kit = (['tap', 'charge', 'accessory'] as const).map(slot => equipment(slot, ending.loadout[slot])?.name)
+      const kit = (['weapon', 'accessory'] as const).map(slot => equipment(slot, ending.loadout[slot])?.name)
       text(ctx, kit.filter(Boolean).join(' · '), 180, 468, 11, '#add5ce', 'center', false, 275)
     }
   } else if (game.scene === 'settings') {
@@ -2411,7 +2462,7 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
     text(ctx,'携当前配装走四房。排演进度只在本次保留。',45,396,11,muted,'left',false,268)
   } else if (game.scene === 'practice') {
     plate(ctx, 25, 61, 310, 550, surface, stroke, 8)
-    header(ctx, '首领训练', 97, game.practiceStatus ?? (game.run?'使用本局配装':'携带初始乐器'))
+    header(ctx, '首领训练', 97, game.practiceStatus ?? (game.run?'使用本局配装':'使用初始配装'))
     const { feathers } = game.journal.data.profile
     const count=game.practiceRooms.length
     text(ctx, '回声 ' + feathers, 44, 160, 12, gold)
@@ -2433,8 +2484,7 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
     }
     const paused = game.scene === 'paused'
     if (paused && game.battle?.room.kind === 'combat' && game.world) pausedRoomMap(ctx, game, game.battle)
-    const hasFlight = paused && game.run && !game.isBossPractice && !game.isGearTrial && game.battle?.room.kind !== 'training'
-    plate(ctx, 25, 234, 310, hasFlight ? 387 : paused ? 339 : 314, surface, stroke, 8)
+    plate(ctx, 25, 234, 310, paused ? 282 : 314, surface, stroke, 8)
     if (game.isGearTrial) {
       header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 268,game.battle?.room.name)
       text(ctx,game.trialResultLine,180,321,12,mint,'center')
@@ -2468,7 +2518,7 @@ function controls(ctx: Context, game: Game, flight:(id:FlightId)=>Artwork|undefi
       if (game.battle?.room.id === 'gate') {
         const left = game.settings.leftHanded ? x + w - 5 : x - 87
         plate(ctx, left, y + 12, 90, 19, '#16263ae6', '#a9c7c390', 4)
-        text(ctx, '点宝箱比较装备', left + 45, y + 22, 10, mint, 'center')
+        text(ctx, '点宝箱查看掉落', left + 45, y + 22, 10, mint, 'center')
       }
     }
   })
@@ -2553,18 +2603,19 @@ function flightCard(ctx:Context,button:Button,route:Game['routePreview'][number]
 
 type MapMarker = 'bird' | 'chick' | 'enemy' | 'portal' | 'shop' | 'echo'
 
-function pausedMapMarker(ctx: Context, kind: MapMarker, { x, y }: Point, portalLocked: boolean) {
+function pausedMapMarker(ctx: Context, kind: MapMarker, { x, y }: Point, locked: boolean) {
   if (kind === 'shop') {
     rect(ctx, x - 4, y - 3, 8, 7, navy)
-    rect(ctx, x - 3, y - 1, 6, 4, '#e9bf93')
-    rect(ctx, x - 4, y - 3, 8, 2, '#ed997e')
+    rect(ctx, x - 3, y - 1, 6, 4, locked ? '#796b64' : '#e9bf93')
+    rect(ctx, x - 4, y - 3, 8, 2, locked ? muted : '#ed997e')
+    if (locked) rect(ctx, x - 2, y, 4, 1, navy)
   } else if (kind === 'echo') {
     plate(ctx, x - 3.2, y - 4.8, 6.4, 9.6, '#9984b4', navy, 1.2)
     line(ctx, x - 1.6, y - 1, x + 1.6, y - 1, '#f5e7f7')
   } else if(kind==='chick'){
     rect(ctx,x-3,y-1,6,4,'#f4b9a6');rect(ctx,x+1,y-3,3,4,'#f4b9a6');rect(ctx,x+4,y-2,2,1,gold)
   } else if (kind === 'enemy') circle(ctx, x, y, 2.65, threat)
-  else diamond(ctx, x, y, kind === 'portal' ? 3.4 : 3.8, 4.5, kind === 'bird' ? gold : portalLocked ? muted : mint, navy)
+  else diamond(ctx, x, y, kind === 'portal' ? 3.4 : 3.8, 4.5, kind === 'bird' ? gold : locked ? muted : mint, navy)
 }
 
 function pausedRoomMap(ctx: Context, game: Game, battle: Battle) {
@@ -2573,8 +2624,9 @@ function pausedRoomMap(ctx: Context, game: Game, battle: Battle) {
   const contour = room.contour && room.attachedPlatforms ? [...room.contour, ...room.attachedPlatforms] : room.contour
   const locate = paintRoomMap(ctx, { bounds, platforms: room.platforms, contour }, { x: 69, y: 73, w: 222, h: 107 })
   const props = game.world?.props ?? []
+  const locked = (kind: MapMarker) => kind === 'shop' ? battle.result !== 'clear' : kind === 'portal' && !!game.portalLocked
   for (const prop of props) {
-    if (prop.kind !== 'chest') pausedMapMarker(ctx, prop.kind, locate(prop), !!game.portalLocked)
+    if (prop.kind !== 'chest') pausedMapMarker(ctx, prop.kind, locate(prop), locked(prop.kind))
   }
   for (const target of battle.targets) if (target.hp) {
     pausedMapMarker(ctx, 'enemy', locate(target), false)
@@ -2589,7 +2641,7 @@ function pausedRoomMap(ctx: Context, game: Game, battle: Battle) {
   shown.forEach(([kind, name], index) => {
     const space = 222 / shown.length
     const x = 69 + index * space + (space - (name.length * 10 + 11)) / 2
-    pausedMapMarker(ctx, kind, { x: x + 4, y: 201 }, !!game.portalLocked)
+    pausedMapMarker(ctx, kind, { x: x + 4, y: 201 }, locked(kind))
     text(ctx, name, x + 11, 201, 10, ink)
   })
 }
@@ -2757,11 +2809,16 @@ export class Renderer {
   private readonly requests = new Map<ArtKey, { retryAt: number; attempts: number }>()
   private scenery?: { room: Battle['room']; art: RoomArtwork }
   private readonly playerPainter: BirdPainter
+  private readonly sparrow?: CanvasImageSource
   private readonly flight = (id:FlightId|NestArtId) => this.image(id)
 
   constructor(private readonly canvas: { width: number; height: number }, private readonly ctx: Context,
       private readonly makeLayer?: () => Layer, private readonly loadArt?: ArtLoader) {
     this.playerPainter = makeBirdPainter(() => this.image('combat')?.image)
+    // Minify each complete pose so adjacent pixel runs keep their shared edges.
+    this.sparrow=this.rasterize({x:0,y:0,w:4*sparrowWidth,h:sparrowHeight},1,ctx=>{
+      for(let pose=0;pose<4;pose++)paintSparrow(ctx,pose*sparrowWidth,0,pose)
+    }) as CanvasImageSource | undefined
   }
 
   resize({ width, height, ratio, safe, hudTop }: Viewport) {
@@ -2799,7 +2856,7 @@ export class Renderer {
     const coda=game.scene==='ending' && game.ending?.result==='win' && !chapterEnding ? homecoming(game.ending,!!game.journal.data.profile.tideEcho):undefined
     const illustratedEnding=!!coda?.art
     const watching=game.scene==='birdBook'?game.observation:undefined
-    const battle = illustratedEnding || watching || chapterEnding || game.scene==='pocketMusic' ? undefined : game.battle
+    const battle = illustratedEnding || watching || chapterEnding ? undefined : game.battle
     const room = battle?.room ?? (game.run && (game.scene === 'reward' || game.scene === 'route') ? roomById(game.run.room) : undefined)
     const book = game.flightBook
     const place = watching?.page.region ?? book?.pages[book.page].place ??
@@ -2838,26 +2895,7 @@ export class Renderer {
     if (battle && !book) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
     else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
-    if(game.scene==='pocketMusic' && !game.error){
-      const p=game.pocket,item=scoreInfo(p.current),region=item.pack
-      const picture=this.image(region==='wind'?'valley':region==='tide'?'tidal':region==='kiln'?'hollow':region)
-      rect(ctx,view.x,view.y,view.w,view.h,'#102132db')
-      plate(ctx,24,36,312,584,'#1b303b','#788b7e',6)
-      text(ctx,'归音曲匣',43,64,19,ink,'left',true)
-      text(ctx,p.picksOnly?'我的留选':scoreRegion(p.current),317,65,12,gold,'right')
-      if(picture){
-        const w=280,h=151,ratio=Math.max(w/picture.width,h/picture.height)
-        const sw=w/ratio,sh=h/ratio
-        ctx.save();ctx.imageSmoothingEnabled=true;ctx.drawImage(picture.image,(picture.width-sw)/2,(picture.height-sh)*.32,sw,sh,40,88,w,h);ctx.restore()
-      }else{
-        for(let j=0;j<5;j++)line(ctx,48,130+j*14,311,130+j*14,'#708d8a',1)
-        for(let j=0;j<9;j++)diamond(ctx,60+j*27,150+Math.sin(j*.9)*20,4,3,gold)
-      }
-      text(ctx,item.title,180,268,23,'#fff0d5','center',true,276)
-      text(ctx,item.style,180,302,12,'#cbdad4','center',false,274)
-      const list=p.list
-      text(ctx,p.message || (p.playing?'正在试听　':'')+(list.indexOf(p.current)+1)+' / '+list.length,180,341,11,mint,'center',false,272)
-    }else if(book?.card && !game.error){
+    if(book?.card && !game.error){
       rect(ctx,view.x,view.y,view.w,view.h,'#14232cd9')
       ctx.save();ctx.translate(20,59)
       paintPostcard(ctx,book.card,this.image(book.card.picture))
@@ -2975,7 +3013,7 @@ export class Renderer {
     const shell = this.rasterize(area, resolution, ctx => terrainArt(ctx, battle, hollow,material))
     const depth = previous?.depth ?? this.rasterize(battle.bounds, .84, ctx => region ? paintHabitat(ctx,battle.bounds,region) :
       paintRoomDepth(ctx, battle.room, battle.bounds, hollow, battle.room.region === 'tidal'))
-    const art = { shell: shell ? { layer: shell, area } : undefined, depth,material,landmark }
+    const art = { shell: shell ? { layer: shell, area } : undefined, depth,material,landmark,sparrow:this.sparrow }
     this.scenery = { room: battle.room, art }
     return art
   }

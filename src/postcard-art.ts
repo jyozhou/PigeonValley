@@ -1,13 +1,8 @@
 import {gearById} from './content.ts'
 import {drawGearGlyph} from './gear-art.ts'
-import type {Postcard} from './flight-postcard.ts'
+import {postcardMarks, type Postcard} from './flight-postcard.ts'
 
 export const cardPaper={w:320,h:448} as const
-const marks={
-  bell:['钟','回音钟守'],heart:['炉','星窑炉心'],'tide-court':['潮','听潮鸮'],
-  'apiary-crown':['蜜','百房蜂后'],'glacier-keel':['冰','龙骨鹤'],'zero-bell':['时','报时鹭'],
-  'black-hour':['影','黑刻双影'],'return-beacon':['信','信天翁'],
-} as const
 type Ctx=CanvasRenderingContext2D
 interface CardImage {image:CanvasImageSource;width:number;height:number}
 const ink='#283e43',red='#a35842',blue='#476c76',paper='#f1e4c7'
@@ -66,17 +61,17 @@ export function paintPostcard(ctx:Ctx,card:Postcard,image?:CardImage){
       const x=15+36*i,tone=id==='tide-court'||id==='black-hour'?red:blue
       ctx.save();ctx.translate(x+14,331);ctx.rotate((i%3-1)*.035)
       ctx.strokeStyle=tone;ctx.lineWidth=1.2;ctx.strokeRect(-13,-13,26,26);ctx.lineWidth=.5;ctx.strokeRect(-10.5,-10.5,21,21)
-      ctx.textAlign='center';label(ctx,marks[id][0],0,0,16,tone,20,true)
-      label(ctx,marks[id][1],0,22,7,ink,33);ctx.restore()
+      ctx.textAlign='center';label(ctx,postcardMarks[id][0],0,0,16,tone,20,true)
+      label(ctx,postcardMarks[id][1],0,22,7,ink,33);ctx.restore()
     })
   }else label(ctx,'这一程，还没有收下首领的印记。',15,334,11,'#786f61',281)
   line(ctx,14,371,305,371,'#bcac8d')
-  const slots=['tap','charge','accessory'] as const
+  const slots=['weapon','accessory'] as const
   slots.forEach((slot,i)=>{
     const item=gearById(slot,card.record.loadout[slot]);if(!item)return
     const x=15+99*i
     drawGearGlyph(ctx,x+11,403,slot,item.id,item.color,22)
-    label(ctx,['点射','蓄射','饰品'][i],x+26,393,8,blue,67)
+    label(ctx,['武器','饰品'][i],x+26,393,8,blue,67)
     label(ctx,item.name,x+26,409,11,ink,67,true)
   })
   ctx.restore()

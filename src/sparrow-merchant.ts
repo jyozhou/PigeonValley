@@ -14,30 +14,37 @@ export const stalls:Record<Region,Stall> = {
 }
 
 const palette:Record<string,string> = {
-  h:'#654338',b:'#895c44',a:'#ad7950',l:'#d39968',
-  f:'#efbb8c',p:'#ffd8a6',e:'#504339',w:'#f3e0bc',s:'#bdb898',
-  n:'#52695a',g:'#89966d',u:'#a77442',y:'#cf9854',d:'#77523c',
+  h:'#583e37', b:'#915f49', a:'#aa765a', l:'#c99470', // 栗色齐颊短发
+  t:'#f4d39d', v:'#87563e', g:'#93a882', G:'#536a54', // 斑羽、发夹与领结
+  W:'#fff2df', w:'#e6d7c3', s:'#b4a49a', D:'#51464a', d:'#39333b',
+  f:'#dfa991', p:'#f6d6ba',
 }
 const rows = [
-  '...w....aa......',
-  '..wws.abhba.....',
-  '...wsahabbbba...',
-  '...bbalabbabba..',
-  '..hhbalabbbabha.',
-  '..bhbahpfppbbbh.',
-  '..hhbpppppppabh.',
-  '...hbfpfpppfbh..',
-  '...hbfffpppfhh..',
-  '....hbfppffbh...',
-  '...wsssfgngsww..',
-  '..wswwggnggwsww.',
-  '..wssyugnnguyws.',
-  '.sswwyuygguuyws.',
-  '.sswyuuyyyuuyws.',
-  '.wwsyuyyyyyuyww.',
-  '..ssuuyuyyyuyss.',
-  '....uyuydduyu...',
-  '....uyyyyyyud...',
+  '.......swWWwws.......',
+  '.....swWwwWwwwWws....',
+  '....sWwhbbabbahsw....',
+  '....swbbaaabbbabh..tt',
+  '...swbbaallabbbbh.tvv',
+  '...shbbabbbabbbhbttt.',
+  '...hbbabbabbbbfbvtv..',
+  '..hbbhbffbffbffbvg...',
+  '..hbabpppppppppgGb...',
+  '..habhppppppppphbh...',
+  '..hbbhfpppppppfhbh...',
+  '..hbbbhfpppppfhbbh...',
+  '...hbh..ffpff..hh....',
+  '...sWwssdwwfwwdswWs..',
+  '..wsWwDwwGwwDwWws....',
+  '.dDswwDwgGgwDwwsDd...',
+  '.dDdswWWggWWwsdDd....',
+  '..dDdsWWgWgWWsdDd....',
+  '..dDdswwWWWWWsdDd....',
+  '...dDswswwwwwswDd....',
+  '...swwsWWWWWWWswws...',
+  '...dfppwwWWWwwppfd...',
+  '..dDsfppfWWWfppfsDd..',
+  '..dDswffwWWWwffwsDd..',
+  '.dDdswWwWWWWWwWwsdDd.',
 ]
 const inks = rows.flatMap((row,y)=>{
   const runs:{x:number;y:number;width:number;color:string}[]=[]
@@ -49,23 +56,28 @@ const inks = rows.flatMap((row,y)=>{
   return runs
 })
 
-/** Face, feather clip and sage scarf read even in the normal zoomed-out field view. */
-export function paintSparrow(ctx:CanvasRenderingContext2D,x:number,y:number,tick:number,near:boolean) {
-  const dot=(dx:number,dy:number,w:number,h:number,color:string)=>{
-    ctx.fillStyle=color;ctx.fillRect(x+dx,y+dy,w,h)
-  }
-  for(const ink of inks)dot(ink.x,ink.y,ink.width,1,ink.color)
+export const sparrowWidth=rows[0].length, sparrowHeight=rows.length
+export function sparrowPose(tick:number,gaze:number) {
   const phase=tick%300
-  const blink=phase>=263 && phase<270
-  const glance=near?1:0
-  dot(7+glance,6,1,blink?1:2,palette.e)
-  dot(10+glance,6,1,blink?1:2,palette.e)
-  if(near){
-    dot(13,13,2,3,palette.s);dot(14,14,4,2,palette.p)
-    dot(17,13,2,2,palette.f)
-  }else{
-    const counting=phase>112 && phase<189 ? 1:0
-    dot(3+counting,15,4,2,palette.f);dot(6+counting,16,2,1,palette.p)
-    dot(11,15,3,2,palette.p);dot(11,16,2,1,palette.y)
+  return phase>=263 && phase<270 ? 3 : 1+Math.sign(gaze)
+}
+
+export function paintSparrow(ctx:CanvasRenderingContext2D,x:number,y:number,pose:number,sheet?:CanvasImageSource) {
+  if(sheet){
+    ctx.drawImage(sheet,pose*sparrowWidth,0,sparrowWidth,sparrowHeight,x,y,sparrowWidth,sparrowHeight)
+    return
+  }
+  for(const ink of inks){
+    ctx.fillStyle=ink.color
+    ctx.fillRect(x+ink.x,y+ink.y,ink.width,1)
+  }
+  for(const eye of [7,12]){
+    ctx.fillStyle='#553e38'
+    ctx.fillRect(x+eye,y+8,2,1)
+    if(pose!==3){
+      ctx.fillStyle='#916746'
+      const iris=pose===2 || (pose===1 && eye===7) ? 1 : 0
+      ctx.fillRect(x+eye+iris,y+9,1,1)
+    }
   }
 }

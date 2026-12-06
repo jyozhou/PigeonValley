@@ -1,7 +1,12 @@
 import {roomById} from './content.ts'
 import {chapterPlaces} from './flight-journal.ts'
-import {flightBars} from './flight-song.ts'
 import type {FlightRecord} from './save.ts'
+
+export const postcardMarks={
+  bell:['钟','回音钟守'],heart:['炉','星窑炉心'],'tide-court':['潮','听潮鸮'],
+  'apiary-crown':['蜜','百房蜂后'],'glacier-keel':['冰','龙骨鹤'],'zero-bell':['时','报时鹭'],
+  'black-hour':['影','黑刻双影'],'return-beacon':['信','信天翁'],
+} as const
 
 type Region=keyof typeof chapterPlaces
 type Picture='north'|'valley'|'tidal'|Exclude<Region,'wind'>
@@ -14,7 +19,8 @@ const returningMail={
 export function flightPostcard(record:FlightRecord,chapter?:string){
   const last=roomById(record.trail[record.trail.length-1]),area=last?.region??'wind'
   const region=area==='tidal'?'潮镜庭':chapterPlaces[area].title
-  const seals=flightBars(record.trail,record.depth,record.result==='win').map(bar=>bar.room)
+  const cleared = record.result === 'win' ? record.trail : record.trail.slice(0, -1)
+  const seals = cleared.filter((id): id is keyof typeof postcardMarks => Object.prototype.hasOwnProperty.call(postcardMarks, id))
   const tide=seals.includes('tide-court'),hour=seals.includes('black-hour')
   const arrived=record.result==='win' && !chapter && seals.includes('return-beacon')
   const letter=returningMail[tide && hour?'both':tide?'tide':hour?'hour':'plain']

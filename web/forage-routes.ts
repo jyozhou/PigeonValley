@@ -1,5 +1,5 @@
 import { isFinal, roomBenefits, routeOptions, SHOWCASE_CAMPAIGN } from '../src/campaign.ts'
-import { accessories, chargeAttacks, roomById, STARTER_LOADOUT, tapAttacks, type GearSlot } from '../src/content.ts'
+import { accessories, roomById, STARTER_LOADOUT, tapAttacks, type GearSlot } from '../src/content.ts'
 import { MAX_HP } from '../src/config.ts'
 import { buildOffers } from '../src/loot.ts'
 import { merchantWares } from '../src/merchant.ts'
@@ -31,7 +31,7 @@ export function chartForage(seed:number,keep:(find:FieldFind)=>void) {
       found('study',world.score?.study.prize)
       found('nest',world.nest?.species.prize)
       found(room.chestGear ? 'fixedChest' : 'chest',world.state.chestLoot)
-      found('enemy',id===TIDE_COURT_ID ? offers.find(o=>o.slot!=='charge') : offers[0])
+      found('enemy',offers[0])
       if (world.props.some(p=>p.kind==='shop')) {
         for (const ware of merchantWares(room,seed,run.depth,ROOM_LAYOUT)) found('shop',ware)
       }
@@ -41,7 +41,7 @@ export function chartForage(seed:number,keep:(find:FieldFind)=>void) {
   }
 }
 
-export function findKey(slot:GearSlot|'pair',id:string) { return slot+'/'+id }
+export function findKey(slot:GearSlot,id:string) { return slot+'/'+id }
 
 export function readForagingRun(code:string) {
   if (code.length>680) return
@@ -56,7 +56,7 @@ export function readForagingRun(code:string) {
 }
 
 const priority:Record<FindMethod,number> = {guardian:0,study:0,nest:0,fixedChest:1,enemy:2,chest:2,shop:3}
-const keyCount=tapAttacks.length+chargeAttacks.length+accessories.length-3
+const keyCount=tapAttacks.length+accessories.length
 
 /** Give the foreground back between seeds. Reuse this shelf for every subsequent selection. */
 export async function findRoutes() {
@@ -65,7 +65,7 @@ export async function findRoutes() {
     await new Promise(resolve=>setTimeout(resolve,0))
     chartForage(seed,find=>{
       const {offer,method,trail}=find
-      if(offer.slot==='pair' || offer.id===STARTER_LOADOUT[offer.slot])return
+      if(offer.id===STARTER_LOADOUT[offer.slot])return
       const key=findKey(offer.slot,offer.id)
       const entries=found.get(key)??[]
       const old=entries.find(e=>e.method===method)

@@ -1,4 +1,4 @@
-import { accessories, chargeAttacks, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
+import { accessories, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
 import { drawGearGlyph } from '../src/gear-art.ts'
 import { guardianPortrait, guardianPortraits } from '../src/guardian-portraits.ts'
 import {relicSource} from '../src/guardian-relics.ts'
@@ -21,7 +21,7 @@ import {savePickList} from './pick-list.ts'
 import {chapterTrips} from '../src/chapter-rehearsal.ts'
 import {bindForaging} from './forage-desk.ts'
 
-const catalog = { tap: tapAttacks, charge: chargeAttacks, accessory: accessories }
+const catalog = { weapon: tapAttacks, accessory: accessories }
 const request=new URLSearchParams(location.search)
 const selection = rehearsalSelection(request)
 let slot = selection.slot
@@ -30,7 +30,10 @@ const favoriteKey = 'pigeon-valley-workshop-picks-v1'
 const picks = new Set<string>()
 try {
   const stored: unknown = JSON.parse(localStorage.getItem(favoriteKey) ?? '[]')
-  if (Array.isArray(stored)) for (const id of stored) if (typeof id === 'string') picks.add(id)
+  if (Array.isArray(stored)) {
+    const current=new Set(gearSlots.flatMap(slot=>catalog[slot].map(item=>slot+'/'+item.id)))
+    for(const id of stored)if(current.has(id))picks.add(id)
+  }
 } catch { /* The shelf also works with session-only picks. */ }
 
 const node = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -57,6 +60,7 @@ function icon(canvas: HTMLCanvasElement, type: GearSlot, id: string, size: numbe
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   canvas.width = canvas.height = size
+  if (!id) return
   drawGearGlyph(ctx, size / 2, size / 2, type, id, gearById(type, id)!.color, Math.floor(size * .74))
 }
 
@@ -73,7 +77,7 @@ function paintSlots() {
     const name = document.createElement('strong')
     const label = document.createElement('small')
     label.textContent = slotLabels[type]
-    name.textContent = gearById(type, loadout[type])!.name
+    name.textContent = gearById(type, loadout[type])?.name ?? '未装备'
     tab.className = 'tab'
     tab.setAttribute('aria-pressed', String(type === slot))
     tab.append(label, name)
@@ -124,7 +128,9 @@ function paintDetail() {
     keeper && keeper.name+'的遗音'].filter(Boolean).join(' · ')
   node('gear-name').textContent = card.name
   node('description').textContent = card.detail
-  forage(slot,card.id)
+  node('forage').hidden=!card.id
+  if(card.id)forage(slot,card.id)
+  favorite.hidden=!card.id
   beatPreview(slot,loadout)
   const attributes = node('attributes')
   attributes.replaceChildren()
@@ -208,7 +214,7 @@ function updateLink() {
   const road=roadInstrumentFor(room.id)
   hint.textContent = room.id === trialRoom.id ? '两座风铃靶和一名哨兵，适合比较弹道。' :
     recitalById(room.id) ? room.hint : [room.hint, visitor ? fieldSpecies[visitor].hint : road ? roadHints[road] : region && deviceHints[region]].filter(Boolean).join(' ')
-  const params = new URLSearchParams({ tap: loadout.tap, charge: loadout.charge, accessory: loadout.accessory,
+  const params = new URLSearchParams({ weapon: loadout.weapon, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
   params.set('trip',chapterSelect.value)
   if(method.value)params.set('method',method.value)
@@ -243,6 +249,7 @@ function refresh() {
   updateLink()
 }
 favorite.onclick = () => {
+  if(!loadout[slot])return
   const key = gearKey(slot, loadout[slot])
   if (picks.has(key)) picks.delete(key)
   else picks.add(key)

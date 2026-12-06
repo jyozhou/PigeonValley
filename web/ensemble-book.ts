@@ -12,7 +12,7 @@ function readable(item:unknown):item is Recital {
     typeof r.seed!=='number' || !Number.isInteger(r.seed) || r.seed<0 || r.seed>0xffffffff || !r.loadout)return false
   const room=recitalById(r.room) ?? roomById(r.room)
   return !!room && room.kind!=='training' && (r.verse===undefined || Number.isInteger(r.verse) && r.verse>=1 && r.verse<=verseCount(room)) &&
-    gearSlots.every(slot=>!!gearById(slot,r.loadout![slot]))
+    gearSlots.every(slot=>r.loadout![slot]==='' || !!gearById(slot,r.loadout![slot]))
 }
 
 export function bindEnsembles(current:()=>Omit<Recital,'name'>|undefined,apply:(entry:Recital)=>void){
@@ -33,6 +33,7 @@ export function bindEnsembles(current:()=>Omit<Recital,'name'>|undefined,apply:(
   }
   function select() {
     const {mine,part}=entry()
+    use.disabled=!part
     remove.hidden=!mine
     name.value=mine && part?part.name:''
     status.textContent=''

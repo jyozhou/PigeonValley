@@ -117,11 +117,11 @@ export async function openAuditionJournal() {
     }
   } catch { /* A rehearsal can use the local mirror when the career cannot be opened. */ }
   const saved = mergeLegacy(slots)
-  const { music, muted, musicLevel, effectsLevel, reducedMotion, leftHanded } =
+  const { muted, effectsLevel, reducedMotion, leftHanded } =
     new SaveJournal({ get: key => saved.get(key), set() {} }).data.profile
   const scratch: Slots = new Map()
   const journal = new SaveJournal({ get: key => scratch.get(key), set: (key,value) => { scratch.set(key,value) } })
-  journal.commit({profile:{...journal.data.profile,music,muted,musicLevel,effectsLevel,reducedMotion,leftHanded},run:null})
+  journal.commit({profile:{...journal.data.profile,muted,effectsLevel,reducedMotion,leftHanded},run:null})
   return journal
 }
 

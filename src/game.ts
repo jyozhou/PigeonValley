@@ -3,11 +3,10 @@ import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { flightPages, type FlightPage } from './flight-journal.ts'
 import {flightPostcard,type Postcard} from './flight-postcard.ts'
-import {PocketMusic} from './pocket-music.ts'
-import { gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
+import { hasEquipment, gearById, resolveLoadout, roomById, rooms, returnBell, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
-import { clamp, distance, inside, segmentRect, type Point, type Rect } from './math.ts'
+import { clamp, distance, inside, randomSource, segmentRect, type Point, type Rect } from './math.ts'
 import { applyOffer, buildOffers, loadoutAttributes, previewOffer, slotLabels } from './loot.ts'
 import { cardBenefit, formLabels, MARKET_LAYOUT, TIDE_LAYOUT, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
@@ -25,9 +24,8 @@ import {birdName,readBlow} from './field-notes.ts'
 import {ObservationBook,fieldPoses,observationRoom,type FieldPose} from './observation-book.ts'
 import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
-import {flightBars,type FlightBar} from './flight-song.ts'
 
-export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'restart' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook' | 'pocketMusic'
+export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'shopPreview' | 'story' | 'reward' | 'equipment' | 'gearDecision' | 'route' | 'paused' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; card?: boolean; act: () => void
   ware?:{item:Offer|'medicine'|'crystal';name:string;detail:string;price:number;sold:boolean} }
 export interface CombatViewport { screen: Rect; safe: Rect }
@@ -114,13 +112,12 @@ export class Game {
   private notification?: { text: string; until: number }
   debug = false
   ending?: FlightRecord
-  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow']; bars:FlightBar[]; playing?:{index:number;until:number};
+  flightBook?: { pages: FlightPage[]; page: number; seed: number; depth: number; state: 'win'|'loss'|'active'; from: 'paused'|'ending'|'settings';lastBlow?:FlightRecord['lastBlow'];
     record?:FlightRecord;card?:Postcard;cardMessage?:string;exporting?:boolean }
   savePostcard?: (card:Postcard)=>Promise<string>
-  pocket=new PocketMusic()
   rewardSelection = 0
   lootScroll = 0
-  equipmentSlot: GearSlot = 'tap'
+  equipmentSlot: GearSlot = 'weapon'
   practiceStatus?: string
   practicePage = 0
   chapterPage = 0
@@ -140,7 +137,6 @@ export class Game {
   private nearbyGear?: GearDrop
   private shopWares: readonly Offer[] = []
   private shopShelf = weaponShelf
-  private shopOpenedAt = 0
   private saleAt = -Infinity
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
   private equipmentAttributes?: { loadout: Readonly<Loadout>; slot: GearSlot; offer?: Offer; view: AttributeView; scroll: number }
@@ -151,7 +147,8 @@ export class Game {
   private pending?: { label: string; hint: string; act: () => void }
   private pauseAfterSave = false
   private commands: Command[] = []
-  private gesture = new Gesture(command => this.commands.push(command), () => this.battle?.firstChargeMs)
+  private gesture = new Gesture(command => this.commands.push(command), () => this.battle?.firstChargeMs,
+    () => this.battle?.loadout.weapon === returnBell.id)
   private clock = new FixedClock()
   private viewport: CombatViewport = { screen: COMBAT_VIEW, safe: COMBAT_VIEW }
 
@@ -190,7 +187,7 @@ export class Game {
   }
   get checkpointHint() { return this.pending?.hint }
   get battlePaused() {
-    return this.scene === 'paused' || this.scene === 'restart' || this.scene === 'equipment' && this.equipmentReturn === 'paused' ||
+    return this.scene === 'paused' || this.scene === 'equipment' && this.equipmentReturn === 'paused' ||
       this.scene === 'settings' && this.settingsReturn === 'paused' || this.scene === 'flightBook' &&
       (this.flightBook?.from === 'paused' || this.flightBook?.from === 'settings' && this.settingsReturn === 'paused')
   }
@@ -236,11 +233,9 @@ export class Game {
   get energy() { return this.world ? this.fieldEnergy : undefined }
   private get shopGear() { return this.shopWares[this.shopShelf-weaponShelf] }
   get shopGearPrice() { return this.merchantPrice(stock[this.shopShelf].price) }
-  get shopName() { return this.shopWares.length === 2 ? marketName(this.world?.room.region) : '行旅商店' }
+  get shopName() { return marketName(this.world?.room.region) }
   get merchantPose() {
-    const now=this.presentationNow ?? 0
-    if(now-this.saleAt<2300)return 1
-    return !this.settings.reducedMotion && (now-this.shopOpenedAt)%14500>10500 ? 2:0
+    return (this.presentationNow ?? 0) - this.saleAt < 2300 ? 1 : 0
   }
   get resourceGain() { return this.gainedResources }
   get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
@@ -253,15 +248,13 @@ export class Game {
     if(nest){
       const home=this.world?.state.nest==='home'
       return [nest.species.name,nest.species.story,home?'风门下的小巢多了一道呼吸。':'在雏鸟身边原地蓄到一级，再松手。',
-        home?'巢边的回礼　'+equipment(nest.species.prize.slot,nest.species.prize.id)!.name:'听到它回应，就带它一起飞回风门。']
+        home?'雏鸟已经回巢。':'听到它回应，就带它一起飞回风门。']
     }
     const score=this.world?.score
     if(score){
-      const prize=equipment(score.study.prize.slot,score.study.prize.id)!.name
       return [score.study.title,score.study.line,
         score.progress===score.bells.length ? '风带来了回信。' : '清场后，原地蓄到一级松手留下音记。',
-        score.progress===score.bells.length ? '谱上的乐器或饰品已放在碑旁。' : '飞到另一边点射，让回声从音记飞向你。',
-        score.progress===score.bells.length ? prize : figureInstructions[score.study.figure]]
+        ...(score.progress===score.bells.length ? [] : ['飞到另一边点按，让回声从音记飞向你。',figureInstructions[score.study.figure]])]
     }
     if (this.world?.room.id === TIDE_COURT_ID) return this.journal.data.profile.tideEcho ? tideCourtCoda : tideCourtHint
     const crossing=this.world && crossingById.get(this.world.room.id)
@@ -274,7 +267,7 @@ export class Game {
     const story = this.world && expeditionStories[this.world.room.id]
     if (story) return story
     return this.world?.room.id === 'kiln' ? ['断掉的钟声来自星窑。', '守炉人把旧谱刻在炉壁，等一个归巢的人接续。'] :
-      ['每年春天，谷中的风钟引候鸟归巢。', '星窑一夜失声，哨塔也认不出迁徙的鸟群。', '阿翎带着羽弦琴下谷，去找下一声钟响。']
+      ['每年春天，谷中的风钟引候鸟归巢。', '星窑一夜失声，哨塔也认不出迁徙的鸟群。', '阿翎沿风门下谷，去找下一声钟响。']
   }
   get maxHp() { return this.battle?.maxHp ?? this.run?.maxHp ?? MAX_HP + this.journal.data.profile.lifeBonus }
   get practiceRooms() {
@@ -285,8 +278,8 @@ export class Game {
   get practicePageRooms() { return this.practiceRooms.slice(this.practicePage * 3, this.practicePage * 3 + 3) }
   get transition() { return this.settings.reducedMotion ? 0 : Math.max(0, 1 - this.sceneAge / transitionMs) }
   get settings() {
-    const { music, muted, reducedMotion, leftHanded } = this.journal.data.profile
-    return { music, effects: !muted, muted: muted && !music, reducedMotion, leftHanded }
+    const { muted, reducedMotion, leftHanded } = this.journal.data.profile
+    return { effects: !muted, muted, reducedMotion, leftHanded }
   }
   private get selectedOffer() {
     if (this.scene === 'gearDecision') return this.nearbyGear?.offer
@@ -341,7 +334,7 @@ export class Game {
   get viewingFieldLoot() { return this.scene === 'reward' && this.run?.phase === 'reward' && !!this.run.field }
   get canTryGear() {
     const offer = this.selectedOffer
-    return this.viewingFieldLoot && this.comparesEquipment && !!(this.battle && this.world && offer && offer.slot !== 'pair')
+    return this.viewingFieldLoot && this.comparesEquipment && !!(this.battle && this.world && offer)
   }
   private get unreadRoomGear() {
     return this.world?.state.drops.filter(drop => drop.kind === 'gear' && !drop.wasEquipped && !drop.viewed).length ?? 0
@@ -377,8 +370,7 @@ export class Game {
     })
   }
   private get offerTab() {
-    const slot = this.selectedOffer?.slot
-    return slot === 'pair' ? 'tap' : slot
+    return this.selectedOffer?.slot
   }
   get routePreview(): readonly RoutePreview[] {
     const run = this.run
@@ -394,7 +386,7 @@ export class Game {
       const option = possible.find(choice => choice.room.id === id) ?? roomBenefits({ ...run, room: id, depth })
       const risk = option.kind === 'risk' ? 'risky' as const : option.kind === 'recovery' ? 'safe' as const : 'normal' as const
       const reward = [option.healing ? `清房恢复 ${option.healing}` : '', option.coins ? `羽币 +${option.coins}` : '',
-        option.bonusRewards ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
+        option.bonusRewards && hasEquipment ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
       const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth, layout) : undefined
       if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
       const { bounds, platforms, contour, attachedPlatforms, start, spawns, form, card } = generated
@@ -471,41 +463,30 @@ export class Game {
           button('再试一次', 418, () => this.retryGearTrial())]
         return [button(this.run ? '继续挑战' : '开始挑战', 359, () => this.run ? this.resume() : this.start(), undefined, true),
           button('再练一次', 418, () => this.train()), button('返回标题', 477, () => this.open('title'))]
-      case 'pocketMusic':{
-        const p=this.pocket
-        return [halfButton('上一首',369,0,()=>p.step(-1)),halfButton('下一首',369,1,()=>p.step(1)),
-          halfButton(p.playing?'停止试听':'试听',428,0,()=>{
-            if(this.settings.music)p.playing=!p.playing
-            else p.message='可在设置中开启音乐。'
-          }),halfButton(p.picks.has(p.current)?'取消留选':'留选这首',428,1,()=>p.mark()),
-          button(p.picksOnly?'浏览全部曲目':'查看留选曲目',489,()=>p.filter()),
-          button(p.from==='paused'?'返回暂停':'返回设置',551,()=>{p.playing=false;this.open(p.from)})]
-      }
       case 'paused': {
-        const score={title:'本房曲目',bounds:{x:239,y:245,w:77,h:33},act:()=>this.showPocket('paused')}
-        const settings = button('设置', 508, () => this.showSettings('paused'))
-        if (this.gearTrial) return [button('继续试奏', 334, () => this.open('training'), undefined, true),
-          button('重开试奏', 393, () => this.retryGearTrial()),
-          halfButton('角色装备', 452, 0, () => this.showEquipment()),
-          halfButton('结束试奏', 452, 1, () => this.finishGearTrial()), settings,score]
-        if(this.chapterTrip)return [button('继续排演',334,()=>this.open(this.pausedScene),undefined,true),
-          button('回到本房检查点',393,()=>this.resume()),
-          halfButton('角色装备',452,0,()=>this.showEquipment()),halfButton('结束排演',452,1,()=>this.closeChapter()),
-          button('本章航路',508,()=>this.showFlightBook('paused')),score]
-        const bottom = this.run && !this.practiceRoom && this.pausedScene !== 'training' ? [
-          { ...settings, bounds: { ...settings.bounds, w: 173 } },
-          { title: '开新局', bounds: { x: 219, y: 508, w: 103, h: 48 }, act: () => this.open('restart') },
-          { title: '本局航路', bounds: { x: 38, y: 567, w: 284, h: 39 }, act: () => this.showFlightBook('paused') },
-        ] : [settings]
-        return [button('继续', 334, () => this.open(this.pausedScene), undefined, true),
-          button(this.pausedScene === 'training' ? '重开训练房' : this.pausedScene === 'field' ? '回到检查点' : '重进当前房间', 393,
-            () => this.practiceRoom ? this.trainBoss(this.practiceRoom) : this.pausedScene === 'training' ? this.train() : this.resume()),
-          halfButton('角色装备', 452, 0, () => this.showEquipment()),
-          halfButton(this.practiceRoom ? '返回首领训练' : '返回标题', 452, 1, () => this.open(this.practiceRoom ? 'practice' : 'title')), ...bottom,score]
+        const resumeLabel = this.gearTrial ? '继续试奏' : this.chapterTrip ? '继续排演' : '继续'
+        const resume = button(resumeLabel, 334, () => this.open(this.pausedScene), undefined, true)
+        const gear = halfButton('角色装备', 393, 0, () => this.showEquipment())
+        const settings = halfButton('设置', 452, 0, () => this.showSettings('paused'))
+        let besideGear: Button
+        let leave = halfButton('返回标题', 452, 1, () => this.open('title'))
+        if (this.gearTrial) {
+          besideGear = halfButton('重开试奏', 393, 1, () => this.retryGearTrial())
+          leave = halfButton('结束试奏', 452, 1, () => this.finishGearTrial())
+        } else if (this.chapterTrip) {
+          besideGear = halfButton('本章航路', 393, 1, () => this.showFlightBook('paused'))
+          leave = halfButton('结束排演', 452, 1, () => this.closeChapter())
+        } else if (this.practiceRoom) {
+          const room = this.practiceRoom
+          besideGear = halfButton('重进当前房间', 393, 1, () => this.trainBoss(room))
+          leave = halfButton('返回首领训练', 452, 1, () => this.open('practice'))
+        } else if (this.pausedScene === 'training') {
+          besideGear = halfButton('重开训练房', 393, 1, () => this.train())
+        } else {
+          besideGear = halfButton('本局航路', 393, 1, () => this.showFlightBook('paused'))
+        }
+        return [resume, gear, besideGear, settings, leave]
       }
-      case 'restart':
-        return [{ ...halfButton('保留本局', 422, 0, () => this.open('paused')), primary: true },
-          halfButton('确认开新局', 422, 1, () => this.restartRun())]
       case 'equipment':
       case 'reward':
         return this.equipmentButtons()
@@ -528,7 +509,7 @@ export class Game {
         return actions
       }
       case 'shop':
-        return [...stock.slice(0,this.shopWares.length === 2 ? 4 : 3).map(({ name, price }, index) => {
+        return [...stock.slice(0,weaponShelf + this.shopWares.length).map(({ name, price }, index) => {
           const cost = this.merchantPrice(price)
           const sold = !!((this.world?.state.purchases ?? 0) & 1 << index)
           if (index >= weaponShelf) {
@@ -572,19 +553,16 @@ export class Game {
           halfButton('返回标题', 548, 1, () => this.open('title'))]
       }
       case 'settings': {
-        const { music, effects, reducedMotion, leftHanded } = this.settings
-        const { musicLevel, effectsLevel } = this.journal.data.profile
+        const { effects, reducedMotion, leftHanded } = this.settings
+        const { effectsLevel } = this.journal.data.profile
         const on = (active: boolean) => active ? '开启' : '关闭'
         return [
-          halfButton('音乐 · ' + on(music), 320, 0, () => this.toggle('music')),
-          halfButton('音量 · ' + audioLevels[musicLevel].name, 320, 1, () => this.cycleLevel('musicLevel')),
-          halfButton('音效 · ' + on(effects), 374, 0, () => this.toggle('muted')),
-          halfButton('音量 · ' + audioLevels[effectsLevel].name, 374, 1, () => this.cycleLevel('effectsLevel')),
-          button('减弱动效 · ' + on(reducedMotion), 428, () => this.toggle('reducedMotion')),
-          button(leftHanded ? '左手布局' : '右手布局', 482, () => this.toggle('leftHanded')),
-          button(this.settingsReturn === 'paused' ? '返回暂停' : '返回标题', 536, () => this.open(this.settingsReturn)),
-          ...(this.journal.data.profile.lastFlight ? [{title:'上次航路',bounds:{x:38,y:590,w:284,h:34},act:()=>this.showFlightBook('settings')}] : []),
-          {title:'归音曲匣',bounds:{x:234,y:247,w:81,h:36},act:()=>this.showPocket('settings')},
+          halfButton('音效 · ' + on(effects), 320, 0, () => this.toggle('muted')),
+          halfButton('音量 · ' + audioLevels[effectsLevel].name, 320, 1, () => this.cycleEffectsLevel()),
+          button('减弱动效 · ' + on(reducedMotion), 374, () => this.toggle('reducedMotion')),
+          button(leftHanded ? '左手布局' : '右手布局', 428, () => this.toggle('leftHanded')),
+          button(this.settingsReturn === 'paused' ? '返回暂停' : '返回标题', 482, () => this.open(this.settingsReturn)),
+          ...(this.journal.data.profile.lastFlight ? [{title:'上次航路',bounds:{x:38,y:546,w:284,h:34},act:()=>this.showFlightBook('settings')}] : []),
         ]
       }
       case 'flightBook': {
@@ -600,14 +578,11 @@ export class Game {
         const revisit=book.from==='settings' && this.settingsReturn==='title' && book.state==='loss' && book.page===book.pages.length-1 && recent?.result==='loss'
         const controls = revisit ? [halfButton(back,565,0,()=>this.open(book.from)),
           halfButton('重练失利房间',565,1,()=>this.rehearseLoss(recent))] : [button(back,565,()=>this.open(book.from))]
-        if (book.page > 0) controls.push(halfButton('上一章',505,0,()=>{book.playing=undefined;book.page--}))
-        if (book.page+1 < book.pages.length) controls.push(halfButton('下一章',505,1,()=>{book.playing=undefined;book.page++}))
+        if (book.page > 0) controls.push(halfButton('上一章',505,0,()=>{book.page--}))
+        if (book.page+1 < book.pages.length) controls.push(halfButton('下一章',505,1,()=>{book.page++}))
         else if(book.record)controls.push(halfButton('航路明信片',505,1,()=>{
-          book.playing=undefined
           book.card=flightPostcard(book.record!,book.from==='ending'?this.rehearsingChapter?.title:undefined)
         }))
-        if(book.bars.length) controls.push({title:book.playing?'停止演奏':'演奏航线',bounds:{x:221,y:123,w:98,h:35},
-          act:()=>{if(book.playing)book.playing=undefined;else this.playFlightBar(0,this.presentationNow??0)}})
         return controls
       }
       case 'practice': {
@@ -671,8 +646,8 @@ export class Game {
     const actions: Button[] = [
       { title: '返回', bounds: { x: 272, y: 22, w: 66, h: 40 }, act: () => this.closeEquipment() },
       ...gearSlots.map((slot, index) => ({
-        title: slotLabels[slot], detail: gearById(slot, loadout[slot])!.name,
-        bounds: { x: 20 + index * 108, y: 119, w: 104, h: 45 }, primary: this.equipmentSlot === slot,
+        title: slotLabels[slot], detail: gearById(slot, loadout[slot])?.name ?? '未装备',
+        bounds: { x: 20 + index * 162, y: 119, w: 158, h: 45 }, primary: this.equipmentSlot === slot,
         act: () => this.selectEquipmentSlot(slot),
       })),
     ]
@@ -808,7 +783,6 @@ export class Game {
       this.sceneAge = Math.min(transitionMs, this.sceneAge + Math.max(0, now - this.presentationNow))
     }
     this.presentationNow = now
-    if(this.flightBook?.playing && now>=this.flightBook.playing.until)this.playFlightBar(this.flightBook.playing.index+1,now)
     if (this.saving) return
     this.advanceConfirm(now)
     if (this.saving || !this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
@@ -822,7 +796,7 @@ export class Game {
     const commands = this.commands
     this.commands = []
     const field = this.scene === 'field'
-    this.battle.step(commands, field)
+    this.battle.step(commands, field, this.isGearTrial)
     if (this.gearTrial && this.battle.visuals.some(e=>e.tick===this.battle!.tick && e.kind==='hurt'))
       this.gearTrial.wounds++
     if (this.battle.sounds.length && !this.journal.data.profile.muted) {
@@ -836,7 +810,7 @@ export class Game {
         const calling=commands.some(c=>c.kind==='release' && c.angle===undefined && c.heldMs>=first)
         const changed=this.world.advanceNest(this.battle.reachableBodyCenter,calling)
         if(changed){
-          this.notice=changed==='home'?'雏鸟归巢 · 风门旁有回礼':this.world.nest.species.name+'跟上来了'
+          this.notice=changed==='home'?'雏鸟已回到风门下的小巢':this.world.nest.species.name+'跟上来了'
           this.playEffect(changed==='home'?'nest-home':this.world.nest.species.call)
           if(field){this.rememberField();return}
         }
@@ -874,14 +848,15 @@ export class Game {
       if(command.kind==='release' && command.angle===undefined && command.heldMs>=battle.firstChargeMs){
         score.mark={...battle.reachableBodyCenter}
         this.playEffect('warn-reply')
-      } else if(command.kind==='tap' && battle.visuals.some(v=>v.tick===battle.tick && v.kind==='fire' && !v.hostile && !v.charged)){
+      } else if(command.kind==='tap'){
         const result=answerEcho(score,battle.reachableBodyCenter,battle.tick,battle.walls)
         if(result==='answered')this.playEffect('charge-step-3')
         if(result==='complete'){
           const stand=world.props.find(p=>p.kind==='echo')!
-          world.drop({...stand,id:echoParcel,kind:'gear',offer:score.study.prize})
+          world.state.echoComplete=true
+          if(score.study.prize)world.drop({...stand,id:echoParcel,kind:'gear',offer:score.study.prize})
           this.rememberField(()=>{
-            this.notice='回声谱已合奏 · 礼物在碑旁'
+            this.notice='回声谱已合奏'
             this.playEffect('tide-echo')
           })
         }
@@ -995,8 +970,6 @@ export class Game {
   }
 
   hide() {
-    this.pocket.playing=false
-    if(this.flightBook)this.flightBook.playing=undefined
     if (this.saving) this.pauseAfterSave = true
     else if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.pause()
     this.presentationNow = undefined
@@ -1020,7 +993,12 @@ export class Game {
 
   start(challenge = false, replaySeed?: number) {
     if (this.saving || this.error || this.run || challenge && !this.journal.data.profile.wins) return
-    this.startRun(challenge, replaySeed)
+    const maxHp = challenge ? 1 : MAX_HP + this.journal.data.profile.lifeBonus
+    const seed = (replaySeed ?? this.seed()) >>> 0
+    const run: Run = { room: 'gate', campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT,
+      seed,
+      hp: maxHp, maxHp, loadout: { ...STARTER_LOADOUT, weaponRoll: Math.floor(randomSource(seed)() * 20) }, coins: 0, phase: 'battle', expedition: { energy: travel.maxEnergy, sealed: false } }
+    this.save({ ...this.journal.data, run }, () => this.resume())
   }
 
   private showFlightBook(from: 'ending'|'paused'|'settings') {
@@ -1029,26 +1007,10 @@ export class Game {
     const trail = 'room' in source ? source.trail ?? [source.room] : source.trail
     const pages = flightPages(source,trail)
     if (!pages.length) return
-    const clearedLast='result' in source ? source.result==='win' : source.phase!=='battle' || this.battle?.result==='clear'
     this.flightBook = {pages,page:pages.length-1,seed:source.seed,depth:source.depth,state:'result' in source ? source.result : 'active',from,
-      bars:flightBars(trail,source.depth,clearedLast),record:'result' in source?source:undefined,
+      record:'result' in source?source:undefined,
       ...('lastBlow' in source && source.lastBlow ? {lastBlow:source.lastBlow}:{})}
     this.open('flightBook')
-  }
-
-  private showPocket(from:'paused'|'settings'){
-    this.pocket.open(from)
-    this.open('pocketMusic')
-  }
-
-  private playFlightBar(index:number,now:number) {
-    const book=this.flightBook
-    if(!book)return
-    const bar=book.bars[index]
-    if(!bar){book.playing=undefined;return}
-    book.playing={index,until:now+bar.ms}
-    book.page=book.pages.findIndex(page=>page.entries.some(entry=>entry.depth===bar.depth))
-    if(this.journal.data.profile.music)this.sound(bar.cue)
   }
 
   private async exportCard(){
@@ -1075,19 +1037,6 @@ export class Game {
       this.flightBook=book
       this.open(previous)
     },record.seed ^ record.depth)
-  }
-
-  private restartRun() {
-    if (this.saving || this.error || this.scene !== 'restart' || !this.run) return
-    this.startRun(this.run.maxHp === 1)
-  }
-
-  private startRun(challenge: boolean, replaySeed?: number) {
-    const maxHp = challenge ? 1 : MAX_HP + this.journal.data.profile.lifeBonus
-    const run: Run = { room: 'gate', campaign: SHOWCASE_CAMPAIGN, depth: 0, layout: ROOM_LAYOUT,
-      seed: (replaySeed ?? this.seed()) >>> 0,
-      hp: maxHp, maxHp, loadout: { ...STARTER_LOADOUT }, coins: 0, phase: 'battle', expedition: { energy: travel.maxEnergy, sealed: false } }
-    this.save({ ...this.journal.data, run }, () => this.resume())
   }
 
   resume() {
@@ -1143,15 +1092,15 @@ export class Game {
 
   private swapGear(drop: GearDrop) {
     const { world, battle, run } = this
-    if (!world || !battle || !run || drop.offer.slot === 'pair' || !world.state.drops.includes(drop)) return
+    if (!world || !battle || !run || !world.state.drops.includes(drop)) return
     const { slot } = drop.offer
     const affixes = battle.loadout.affixes?.[slot]
-    const previous = { slot, id: battle.loadout[slot], ...(affixes?.length ? { affixes: [...affixes] } : {}) }
+    const previous = { slot, id: battle.loadout[slot], ...(slot==='weapon'?{weaponRoll:battle.loadout.weaponRoll}:{}), ...(affixes?.length ? { affixes: [...affixes] } : {}) }
     const loadout = applyOffer(battle.loadout, drop.offer)
     const field = world.snapshot()
     const { id, x, y } = drop
     const exchanged: GearDrop = { kind: 'gear', id, x, y, offer: previous, wasEquipped: true }
-    field.drops = field.drops.map(item => item === drop ? exchanged : item)
+    field.drops = previous.id ? field.drops.map(item => item === drop ? exchanged : item) : field.drops.filter(item=>item!==drop)
     const equip = () => {
       world.state.drops = [...field.drops]
       battle.equip(loadout)
@@ -1216,7 +1165,6 @@ export class Game {
         trail:run.trail??[run.room],loadout:battle.loadout,feathers:0,challenge:false,
         ...(!won && battle.lastBlow?{lastBlow:battle.lastBlow}:{})}
       this.open('ending')
-      if(won)this.playEffect('homecoming')
       return
     }
     if (battle.result === 'dead' || isFinal(run)) {
@@ -1236,7 +1184,6 @@ export class Game {
       this.save({ profile:{...profile,lastFlight:record}, run: null }, () => {
         this.ending = record
         this.open('ending')
-        if (result === 'win' && run.campaign !== 'prototype') this.playEffect('homecoming')
       })
       return
     }
@@ -1324,11 +1271,9 @@ export class Game {
         this.rememberField(() => { this.notice = '宝箱已开'; this.playEffect('pickup') })
         break
       case 'gear':
-        if (nearby.offer.slot !== 'pair') {
-          this.nearbyGear = nearby
-          this.equipmentSlot = nearby.offer.slot
-          this.open('gearDecision')
-        }
+        this.nearbyGear = nearby
+        this.equipmentSlot = nearby.offer.slot
+        this.open('gearDecision')
         break
       case 'heal': this.usePotion(nearby); break
       case 'shop': this.openShop(); break
@@ -1337,7 +1282,7 @@ export class Game {
         if (this.portalLocked) this.notice = '传送门封闭 · 先清场'
         else if (this.fieldEnergy < this.portalCost && this.battle!.player.hp <= 1) {
           this.notice = this.scene === 'battle' ? '能量不足 · 先清场' :
-            this.world.props.some(prop => prop.kind === 'shop') ? '能量不足 · 可到商店补给' : '能量不足 · 查看能否换上减费装备'
+            this.world.props.some(prop => prop.kind === 'shop') ? '能量不足 · 可到商店补给' : '门能不足'
         }
         else this.open('route')
     }
@@ -1351,9 +1296,8 @@ export class Game {
 
   private openShop() {
     const { battle, world, run } = this
-    if (!world || !battle || !run) return
+    if (!world || battle?.result !== 'clear' || !run) return
     this.shopShelf = weaponShelf
-    this.shopOpenedAt = this.presentationNow ?? 0
     this.saleAt = -Infinity
     if ((run.layout ?? 0) >= MARKET_LAYOUT) {
       this.shopWares = merchantWares(battle.room,run.seed,run.depth,run.layout)
@@ -1367,7 +1311,7 @@ export class Game {
 
   private previewShopGear(index:number) {
     const world = this.world, offer = this.shopWares[index-weaponShelf]
-    if (this.scene !== 'shop' || !world || !offer || offer.slot === 'pair' || (world.state.purchases & (1 << index))) return
+    if (this.scene !== 'shop' || !world || !offer || (world.state.purchases & (1 << index))) return
     this.shopShelf = index
     this.notice = undefined
     this.equipmentSlot = offer.slot
@@ -1378,7 +1322,7 @@ export class Game {
     const { battle, world, run } = this
     const isGear = index >= weaponShelf
     const offer = isGear ? this.shopGear : undefined
-    if (this.saving || this.error || this.scene !== (isGear ? 'shopPreview' : 'shop') || !world || !battle || !run || isGear && !offer) return
+    if (this.saving || this.error || this.scene !== (isGear ? 'shopPreview' : 'shop') || !world || battle?.result !== 'clear' || !run || isGear && !offer) return
     const flag = 1 << index
     const price = this.merchantPrice(stock[index].price)
     if (world.state.purchases & flag) return
@@ -1412,7 +1356,6 @@ export class Game {
       this.notice = offer ? '装备已放在商店旁' : '购买成功'
       this.playEffect('pickup')
     }
-    if (battle.result !== 'clear') { purchase(); return }
     const expedition = { energy: Math.min(travel.maxEnergy, this.fieldEnergy + energy), sealed: false }
     this.save({ ...this.journal.data, run: { ...this.fieldBase(run), phase: 'field', field, hp, coins, expedition } }, purchase)
   }
@@ -1422,7 +1365,7 @@ export class Game {
   }
 
   private canTune(run: Extract<Run, { phase: 'reward' }>) {
-    return run.campaign === SHOWCASE_CAMPAIGN && run.coins >= this.shopPrice && !run.tuned && roomById(run.room)?.kind === 'boss'
+    return !!run.offers.length && run.campaign === SHOWCASE_CAMPAIGN && run.coins >= this.shopPrice && !run.tuned && roomById(run.room)?.kind === 'boss'
   }
 
   private tune() {
@@ -1467,16 +1410,16 @@ export class Game {
       lifeBonus: profile.lifeBonus + 1, feathers: profile.feathers - this.lifeCost } })
   }
 
-  private toggle(key: keyof Pick<Profile, 'muted' | 'music' | 'reducedMotion' | 'leftHanded'>) {
+  private toggle(key: keyof Pick<Profile, 'muted' | 'reducedMotion' | 'leftHanded'>) {
     const { profile } = this.journal.data
     this.save({ ...this.journal.data, profile: { ...profile, [key]: !profile[key] } })
   }
 
-  private cycleLevel(key: 'musicLevel' | 'effectsLevel') {
+  private cycleEffectsLevel() {
     const { profile } = this.journal.data
-    const level = (profile[key] + 1) % audioLevels.length
-    this.save({ ...this.journal.data, profile: { ...profile, [key]: level } }, () => {
-      if (key === 'effectsLevel') this.playEffect('shot-harp-0')
+    const level = (profile.effectsLevel + 1) % audioLevels.length
+    this.save({ ...this.journal.data, profile: { ...profile, effectsLevel: level } }, () => {
+      this.playEffect('confirm')
     })
   }
 
