@@ -76,7 +76,7 @@ export const crossings:readonly Crossing[]=[
 ]
 const allSites=[...crossings,...antiphonSites]
 export const crossingById:ReadonlyMap<string,Crossing>=new Map(allSites.map(site=>[site.id,site]))
-const colors={wind:'#bad5a3',hollow:'#e7ae83',tidal:'#a6dcdb',canopy:'#bfdc9e',rime:'#a9dce9',belfry:'#edc38d',aurora:'#b7e6d5'}
+const colors={wind:'#bad5a3',hollow:'#e7ae83',tidal:'#a6dcdb'}
 export function crossingCard(site:Crossing):RoomCard{
   return {...site.card,id:`song-${site.form}`,form:site.form,color:colors[site.region]}
 }

@@ -1,6 +1,5 @@
 import { randomSource } from './math.ts'
 import {crossingById,crossingCard} from './coastal-crossings.ts'
-import { migrationCard } from './migration-chapters.ts'
 import { hasEquipment, type Room } from './content.ts'
 
 export const CARD_LAYOUT = 7
@@ -78,8 +77,6 @@ export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, se
   if (room.kind !== 'combat') return
   const crossing=layout>=CROSSING_LAYOUT && crossingById.get(room.id)
   if(crossing)return crossingCard(crossing)
-  const local = migrationCard(room)
-  if (local) return local
   if (room.id === 'gate') return deck['first-bell']
   if (room.id === 'kiln') return deck.wayfarer
   let salt = Math.imul(depth + 1, 0x85ebca6b)

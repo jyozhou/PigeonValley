@@ -1,13 +1,13 @@
-import { accessories, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
+import { accessories, bellEdition, bellEditions, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
 import { drawGearGlyph } from '../src/gear-art.ts'
 import { guardianPortrait, guardianPortraits } from '../src/guardian-portraits.ts'
 import {relicSource} from '../src/guardian-relics.ts'
-import { deviceHints } from '../src/habitat-devices.ts'
 import {roadHints,roadInstrumentFor} from '../src/road-instruments.ts'
-import { fieldSpecies, flywayFlocks } from '../src/field-calls.ts'
+import { fieldSpeciesFor } from '../src/field-calls.ts'
+import { earlyFlocks } from '../src/rookery-calls.ts'
 import { equipmentCard, slotLabels } from '../src/loot.ts'
 import { parseRunSeed } from '../src/math.ts'
-import { bossChapters, habitats, migrationRegion } from '../src/migration-chapters.ts'
+import { bossChapters } from '../src/migration-chapters.ts'
 import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
 import { canVisitMarket,rehearsalSelection,verseCount } from './rehearsal.ts'
@@ -132,13 +132,32 @@ function paintDetail() {
   if(card.id)forage(slot,card.id)
   favorite.hidden=!card.id
   beatPreview(slot,loadout)
-  const attributes = node('attributes')
-  attributes.replaceChildren()
-  for (const line of card.attributes) {
-    const span = document.createElement('span')
-    span.textContent = line
-    attributes.append(span)
+  const attacks = node('attacks')
+  attacks.replaceChildren()
+  for (const attack of card.attacks) {
+    const row=document.createElement('div'), title=document.createElement('dt'), amount=document.createElement('span'), description=document.createElement('dd')
+    amount.textContent=attack.damage+' 伤害'
+    title.append(attack.label,amount)
+    description.textContent=attack.description
+    row.append(title,description)
+    attacks.append(row)
   }
+  node('attributes').replaceChildren(...card.attributes.map(({label,value})=>{
+    const row=document.createElement('div'), term=document.createElement('dt'), data=document.createElement('dd')
+    term.textContent=label
+    data.textContent=value
+    row.append(term,data)
+    return row
+  }))
+  const inherited=node<HTMLDetailsElement>('grade-effects')
+  const rank=bellEdition(card.id)?.rank ?? 0
+  inherited.hidden=rank<2
+  const effects = bellEditions.filter(edition=>edition.rank<rank).flatMap(edition=>[...edition.effects] as string[])
+  inherited.querySelector('ul')!.replaceChildren(...effects.map(value=>{
+    const item=document.createElement('li')
+    item.textContent=value
+    return item
+  }))
   const kept = picks.has(gearKey(slot, loadout[slot]))
   favorite.setAttribute('aria-pressed', String(kept))
   favorite.textContent = kept ? '★ 已留选' : '☆ 留选'
@@ -153,8 +172,7 @@ function stageOptions() {
   const groups = new Map<string, HTMLOptGroupElement>()
   for (const room of rooms) {
     if (room.kind === 'training') continue
-    const local = migrationRegion(room.region)
-    const region = local ? habitats[local].title : room.region === 'tidal' ? '潮镜支路' : room.region === 'hollow' ? '星窑' : '风谷'
+    const region = room.region === 'tidal' ? '潮镜支路' : room.region === 'hollow' ? '星窑' : '风谷'
     const groupName = room.kind === 'boss' ? '首领房' : region
     let group = groups.get(groupName)
     if (!group) {
@@ -209,11 +227,10 @@ function updateLink() {
   }
   seed.removeAttribute('aria-invalid')
   launch.removeAttribute('aria-disabled')
-  const region = migrationRegion(room.region)
-  const visitor = flywayFlocks[room.id]
+  const visitor = fieldSpeciesFor(earlyFlocks[room.id] ?? '')
   const road=roadInstrumentFor(room.id)
   hint.textContent = room.id === trialRoom.id ? '两座风铃靶和一名哨兵，适合比较弹道。' :
-    recitalById(room.id) ? room.hint : [room.hint, visitor ? fieldSpecies[visitor].hint : road ? roadHints[road] : region && deviceHints[region]].filter(Boolean).join(' ')
+    recitalById(room.id) ? room.hint : [room.hint, visitor ? visitor.hint : road ? roadHints[road] : undefined].filter(Boolean).join(' ')
   const params = new URLSearchParams({ weapon: loadout.weapon, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
   params.set('trip',chapterSelect.value)

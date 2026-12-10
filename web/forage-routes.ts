@@ -47,7 +47,7 @@ export function readForagingRun(code:string) {
   if (code.length>680) return
   const [number,...trail]=code.split('.')
   const seed=Number(number)
-  if (!/^\d+$/.test(number) || !Number.isInteger(seed) || seed>0xffffffff || trail[0]!=='gate' || trail.length>24) return
+  if (!/^\d+$/.test(number) || !Number.isInteger(seed) || seed>0xffffffff || trail[0]!=='gate') return
   for(let i=1;i<trail.length;i++) {
     if (!routeOptions(foragingRun(seed,trail.slice(0,i))).some(room=>room.id===trail[i])) return
   }

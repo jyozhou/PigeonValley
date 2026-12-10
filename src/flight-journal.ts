@@ -1,19 +1,11 @@
 import { roomById } from './content.ts'
-import { bossChapters, habitats } from './migration-chapters.ts'
+import { bossChapters } from './migration-chapters.ts'
 import { CARD_LAYOUT, roomCard } from './room-cards.ts'
 import type { FlightRecord, RunBase } from './save.ts'
 import { TIDE_COURT_ID } from './tide-court.ts'
 
 export function homecoming(record:Pick<FlightRecord,'campaign'|'trail'>,heardTide:boolean) {
   const tide=heardTide && record.trail.includes(TIDE_COURT_ID)
-  if(record.trail.includes('return-beacon')){
-    const hour=record.trail.includes('black-hour')
-    const line=tide && hour?'水声合上钟声。六地的风，终于有了回信。':
-      hour?'钟城遗落的那一拍，随末班邮船回了家。':
-      tide?'北方的白灯亮起，潮镜的第二声仍跟着鸟群。':
-      '阿翎拨响码头的最后一根弦。鸟群起飞了。'
-    return {title:'极昼来信',line,art:'north'} as const
-  }
   if(record.campaign==='prototype')return {title:'风门之外',line:'通往谷底的风门敞开了。',art:undefined} as const
   return {title:'归音',line:tide?'回声绕过水门，候鸟循第二声归巢。':'阿翎敲响风钟，候鸟循声翻过山脊。',art:'dawn'} as const
 }
@@ -21,10 +13,6 @@ export function homecoming(record:Pick<FlightRecord,'campaign'|'trail'>,heardTid
 export const chapterPlaces = {
   wind:{title:'风谷',color:'#b5dac3',line:'羽弦的第一声，从山风里传回来。'},
   hollow:{title:'星窑',color:'#eeb88f',line:'熄炉的余温还在，铜羽把火星送上夜空。'},
-  canopy:{...habitats.canopy,line:'花房系在芦苇上，风一过，万盏小灯一起点头。'},
-  rime:{...habitats.rime,line:'雪雁低下头，听见脚下的冰正唱着不同的音。'},
-  belfry:{...habitats.belfry,line:'指针歇了很久，屋脊上的铜雀仍然记得报时。'},
-  aurora:{...habitats.aurora,line:'在最北的一座白灯下，回信终于有了收件人。'},
 } as const
 type Place = keyof typeof chapterPlaces
 export interface FlightEntry {

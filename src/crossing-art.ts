@@ -8,15 +8,11 @@ import pans from '../art/gallery/crossing-salt-stairs.png'
 import mast from '../art/gallery/crossing-tidal-semaphore.png'
 import whistles from '../art/gallery/crossing-second-whistle.png'
 import shift from '../art/gallery/crossing-shift-bell.png'
-import nests from '../art/gallery/crossing-braided-nests.png'
-import ferry from '../art/gallery/crossing-floe-ferry.png'
-import organ from '../art/gallery/crossing-organ-loft.png'
-import north from '../art/gallery/crossing-twin-beacons.png'
 
 export const crossingArt = {
   scorelines, 'lark-well':well, 'wing-mill':mill, 'lamp-wicket':hatch,
   'water-trough':trough, 'lostwax-pit':mold, 'salt-stairs':pans, 'tidal-semaphore':mast,
-  'second-whistle':whistles,'shift-bell':shift,'braided-nests':nests,'floe-ferry':ferry,'organ-loft':organ,'twin-beacons':north,
+  'second-whistle':whistles,'shift-bell':shift,
 }
 export function hasLandmark(room:string):room is keyof typeof crossingArt {
   return Object.prototype.hasOwnProperty.call(crossingArt,room)

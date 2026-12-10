@@ -1,4 +1,4 @@
-import type {Accessory,ChargeAttack,TapAttack} from '../src/content.ts'
+import {chargeById,type Accessory,type ChargeAttack,type TapAttack} from '../src/content.ts'
 
 export const playingStyles={
   volley:'多发与贯穿',terrain:'借墙与落点',set:'布置与召回',beat:'合拍与重音',
@@ -10,6 +10,10 @@ export function stylesOf(g:Gear):PlayingStyle[]{
   const styles=new Set<PlayingStyle>()
   if('shot' in g){
     const s=g.shot
+    const chargedShape=chargeById(g.id)?.shot.shape
+    if(s.shape?.kind==='beam' || s.shape?.kind==='homing')styles.add('volley')
+    if(chargedShape?.kind==='blast' && chargedShape.terrain)styles.add('terrain')
+    if(chargedShape?.kind==='vortex')styles.add('defend')
     if(s.count>1 || s.passes || s.pierce>0 || ['bloom','fork'].includes(s.phrase?.kind??''))styles.add('volley')
     if(s.ricochet || s.gravity || s.tie || s.wallAnswer)styles.add('terrain')
     if(g.bell || g.echoOrigin || g.retrace || s.tie || s.phrase?.kind==='nest' || s.phrase?.kind==='return' ||

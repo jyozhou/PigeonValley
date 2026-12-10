@@ -3,16 +3,12 @@ import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
 import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, ROAD_LAYOUT, SHORE_LAYOUT, SONGBOOK_LAYOUT, TEMPO_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { createEchoScore, echoStudies, type EchoScore } from './echo-score.ts'
-import { flywayFlocks } from './field-calls.ts'
 import { earlyFlocks } from './rookery-calls.ts'
 import { ANTIPHON_LAYOUT,CROSSING_LAYOUT,ENSEMBLE_LAYOUT,MARGIN_LAYOUT,NEST_LAYOUT,RELIC_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
 import {crossingById,crossingPlan} from './coastal-crossings.ts'
 import {guardianGifts} from './guardian-relics.ts'
 import {flyWithNest,nestFlights,nestGift,placeNest,type NestFlight,type NestState} from './nest-flight.ts'
-import { habitats, landmarkPlatforms, migrationRegion } from './migration-chapters.ts'
-import { flywayById, guardianArena } from './flyway-sites.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
-import { habitatDeck } from './habitat-contours.ts'
 import {roadInstrumentFor} from './road-instruments.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { TIDE_COURT_ID } from './tide-court.ts'
@@ -109,9 +105,8 @@ function sizedRoom(template: Room, seed: number, depth: number, layout: RoomLayo
   const boss = template.kind === 'boss'
   const tidal = template.id === TIDE_COURT_ID
   const shape = Math.floor(rng() * roomSizes.length)
-  const arena = layout >= FLYWAY_LAYOUT ? guardianArena(template.id) : undefined
-  const size = arena ?? (tidal ? {w:[744,816],h:[645,714]} as const : boss ? {w:[628,746],h:[635,782]} as const :
-    card ? cardSizes[card.form] : roomSizes[shape])
+  const size = tidal ? {w:[744,816],h:[645,714]} as const : boss ? {w:[628,746],h:[635,782]} as const :
+    card ? cardSizes[card.form] : roomSizes[shape]
   const bounds = { x: FIELD.x, y: FIELD.y,w:pick(size.w),h:pick(size.h) }
   const mirror = rng() < .5
   const point = (x: number, y: number) => ({
@@ -120,17 +115,6 @@ function sizedRoom(template: Room, seed: number, depth: number, layout: RoomLayo
   })
   const map = (p: Point) => point((p.x - FIELD.x) / FIELD.w, (p.y - FIELD.y) / FIELD.h)
   const start = map(template.start)
-  if (migrationRegion(template.region)) {
-    const visit = flywayById.get(template.id)
-    const variant = arena ? arena.plans[Math.floor(rng()*arena.plans.length)] : visit && rng()<.5 ? visit.alternate : undefined
-    const authored = variant ? landmarkPlatforms(variant) : template.platforms
-    const platforms = authored.map(shelf => {
-      const w = Math.round(shelf.w * bounds.w / FIELD.w)
-      const anchor = map(shelf)
-      return { x: anchor.x - (mirror ? w : 0), y: anchor.y + pick([-6, 6]), w, h: Math.round(shelf.h * bounds.h / FIELD.h) }
-    })
-    return { ...template, bounds, start, platforms, card, spawns: template.spawns.map(spawn => ({ ...spawn, ...map(spawn) })) }
-  }
   const spawns = template.spawns.map(spawn => {
     const alternate = !template.secondFlock && variants[spawn.enemy]?.[1]
     const enemy = depth >= 2 && alternate && rng() < .38 ? alternate : spawn.enemy
@@ -198,7 +182,7 @@ function sizedRoom(template: Room, seed: number, depth: number, layout: RoomLayo
 function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout, card?: RoomCard): Room {
   if (layout === 1) return legacyRoom(template, seed, depth)
   const room = sizedRoom(template, seed, depth, layout, card)
-  if (layout === 2 || room.kind !== 'combat' || !room.bounds || migrationRegion(room.region) && !room.secondFlock) return room
+  if (layout === 2 || room.kind !== 'combat' || !room.bounds) return room
   const bounds = room.bounds
 
   if (depth === 0 && room.id === 'gate') {
@@ -406,12 +390,11 @@ function populateCardRoom(room: Room, seed: number, depth: number, layout: numbe
       y: Math.round(bounds.y + bounds.h * (.20 + row * .103 + (roll() - .5) * .052)),
     })
   }
-  const biome = migrationRegion(room.region)
-  const reserve = biome ? habitats[biome].foes : room.region === 'tidal' ? ['tide-mirror', 'porcelain-ray'] :
+  const reserve = room.region === 'tidal' ? ['tide-mirror', 'porcelain-ray'] :
     room.region === 'hollow' ? ['needle', 'lantern', 'drummer'] : ['sentry', 'sentry', 'wind-knot']
   for (let i = 0; i < count; i++) {
     const intent = room.spawns[i]
-    const guest = layout >= FLOCK_LAYOUT && i === 1 ? flywayFlocks[room.id] ?? (layout>=ROOKERY_LAYOUT?earlyFlocks[room.id]:undefined) : undefined
+    const guest = layout>=ROOKERY_LAYOUT && i===1 ? earlyFlocks[room.id] : undefined
     const enemy = guest ?? intent?.enemy ?? reserve[Math.floor(roll() * reserve.length)]
     const radius = enemyById(enemy)!.radius
     const fits = (point: Point) => inside(point, pad(bounds, -radius - 10)) &&
@@ -439,24 +422,16 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
   const room = interiorRoom(template, seed, depth, layout, card)
   if (layout < 5) return room
   const bounds = room.bounds ?? FIELD
-  const coast=layout>=SHORE_LAYOUT ? migrationRegion(room.region) : undefined
   const contour = roomContour(bounds, room.kind, room.region === 'hollow' || room.region === 'tidal', seed ^ Math.imul(depth + 1, 0x77eb5421),
-    room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form,coast)
+    room.start.x > bounds.x + bounds.w / 2, layout >= 6, room.form)
   const shaped:Room = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }
-  if(coast){
-    shaped.decks=shaped.platforms.map(p=>habitatDeck(p,coast))
-    shaped.platforms=shaped.decks.flatMap(deck=>deck.pieces)
-  }
   const populated = card ? populateCardRoom(shaped, seed, depth, layout) : shaped
   const gift=guardianGifts[room.id]
   if(layout>=RELIC_LAYOUT && gift)populated.guardianGift=gift
   const instrument=layout>=ROAD_LAYOUT ? roadInstrumentFor(room.id) : undefined
   if(instrument)populated.roadInstrument=instrument
   if(layout>=NEST_LAYOUT && nestFlights[room.id])populated.nestFlight=true
-  if (layout >= WAYFARER_LAYOUT && room.id === 'black-hour') {
-    return { ...populated,enemyEnergy:29 }
-  }
   if (layout >= MIGRATION_LAYOUT && populated.kind === 'boss') {
     const original = { bell: 'chord', heart: 'forge', 'tide-court': 'tide' } as const
     const guardianMotion = original[populated.id as keyof typeof original]
@@ -557,7 +532,7 @@ export function propsIn(room: Room, seed: number, depth: number, final: boolean)
     if (!final) props.push(prop('echo', -59))
   } else {
     if (!final && room.kind === 'combat' && (room.card?.shop || room.id === 'gate' || room.id === 'kiln' || rng() < .43)) props.push(prop('shop', 223))
-    if (room.id === 'gate' || room.id === 'kiln' || room.echoStudy || expeditionStories[room.id] || crossingById.has(room.id) || migrationRegion(room.region) && room.form === 'flat') props.push(prop('echo', -59))
+    if (room.id === 'gate' || room.id === 'kiln' || room.echoStudy || expeditionStories[room.id] || crossingById.has(room.id)) props.push(prop('echo', -59))
   }
   return placeFacilities(bounds, solids, props)
 }

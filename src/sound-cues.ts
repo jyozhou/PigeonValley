@@ -11,21 +11,20 @@ export const tapReplyTicks=30
 export const chargeSteps = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-step-4', 'charge-step-5',
   'charge-step-6', 'charge-step-7', 'charge-step-8', 'charge-step-9'] as const
 export const maneuverWarnings = {
-  chord:'warn-sweep', forge:'warn-forge', tide:'warn-tide', dive:'warn-hive', quake:'warn-glass',
-  pendulum:'warn-clock', undertow:'warn-wind', shadow:'warn-twin',
+  chord:'warn-sweep', forge:'warn-forge', tide:'warn-tide',
 } as const satisfies Record<EncounterMotion,string>
-export const landscapeCues=['vane-song','bellows-draw','bellows-fire','basin-song','reed-lift','ice-hairline','ice-ground','brass-shutter','post-answer'] as const
+export const landscapeCues=['vane-song','bellows-draw','bellows-fire','basin-song','ice-hairline','post-answer'] as const
 export type LandscapeCue=typeof landscapeCues[number]
-export const flockCues=['flock-whistle','flock-shift','flock-reed','flock-ferry','flock-hour','flock-beacon'] as const
+export const flockCues=['flock-whistle','flock-shift'] as const
 export type FlockCue=typeof flockCues[number]
 export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
   'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', ...Object.values(maneuverWarnings), 'warn-reply','cadence',
-  'confirm', 'pickup', 'portal', 'tide-echo', 'chick-sparrow','chick-tern','chick-starling','nest-home',
+  'confirm', 'pickup', 'portal', 'tide-echo', 'chick-sparrow','nest-home',
   'ink-dry','ink-answer',...landscapeCues,...flockCues] as const
 export const nativeMotifs = new Set<string>(['tide-echo','nest-home','clear',...flockCues,
-  'warn-tide','warn-forge','warn-sweep','basin-song','boss-phase','chick-tern','portal',
-  'chick-starling','ice-hairline','warn-clock','warn-wind','warn-twin','brass-shutter',
-  'warn-hive','warn-glass','ice-ground','bellows-fire','cadence','reed-lift','post-answer','vane-song',
+  'warn-tide','warn-forge','warn-sweep','basin-song','boss-phase','portal',
+  'ice-hairline',
+  'bellows-fire','cadence','post-answer','vane-song',
   'ink-answer','pickup','charge-ready','bellows-draw','warn-reply',
   ...shotVoices.flatMap(voice=>[2,3].map(level=>`shot-${voice}-${level}`)),
   ...banks.flatMap(bank=>shotVariants.map(variant=>`shot-${bank}-${variant}`))])

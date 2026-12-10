@@ -18,12 +18,12 @@ function margin(ctx:Ctx,y:number){
     ctx.fillStyle=i%2?blue:red;ctx.beginPath();ctx.moveTo(x,y+3);ctx.lineTo(x+4,y);ctx.lineTo(x+11,y);ctx.lineTo(x+7,y+3);ctx.fill()
   }
 }
-function vignette(ctx:Ctx,image:CardImage|undefined,north:boolean){
+function vignette(ctx:Ctx,image:CardImage|undefined){
   ctx.fillStyle='#75878b';ctx.fillRect(12,39,296,152)
   if(image){
     const {width,height}=image,ratio=296/152,w=Math.min(width,height*ratio),h=w/ratio
     ctx.imageSmoothingEnabled=true
-    ctx.drawImage(image.image,(width-w)/2,(height-h)*(north ? 0.12 : 0.37),w,h,12,39,296,152)
+    ctx.drawImage(image.image,(width-w)/2,(height-h)*.37,w,h,12,39,296,152)
   }else{
     for(const [y,color] of [[76,'#97ada3'],[118,'#687c84'],[146,'#496571']] as const){
       ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(12,191);ctx.lineTo(12,y+19)
@@ -48,7 +48,7 @@ export function paintPostcard(ctx:Ctx,card:Postcard,image?:CardImage){
   ctx.strokeStyle='#b7a789';ctx.lineWidth=.8;ctx.strokeRect(3.5,3.5,313,441);margin(ctx,7);margin(ctx,438)
   label(ctx,'鸽谷  ·  候鸟邮政',13,25,12,ink,148,true)
   ctx.textAlign='right';label(ctx,'航线种子  '+card.record.seed,306,26,9,blue,139);ctx.textAlign='left'
-  vignette(ctx,image,card.picture==='north');postmark(ctx,card.region,card.record.result==='win')
+  vignette(ctx,image);postmark(ctx,card.region,card.record.result==='win')
   label(ctx,card.heading,14,217,23,ink,287,true)
   label(ctx,card.message,15,242,11,'#4c5852',287)
   line(ctx,14,258,305,258,'#bcac8d')
@@ -58,7 +58,7 @@ export function paintPostcard(ctx:Ctx,card:Postcard,image?:CardImage){
   ctx.textAlign='left';label(ctx,'沿途收下的首领邮印',15,303,10,blue,200)
   if(card.seals.length){
     card.seals.forEach((id,i)=>{
-      const x=15+36*i,tone=id==='tide-court'||id==='black-hour'?red:blue
+      const x=15+36*i,tone=id==='tide-court'?red:blue
       ctx.save();ctx.translate(x+14,331);ctx.rotate((i%3-1)*.035)
       ctx.strokeStyle=tone;ctx.lineWidth=1.2;ctx.strokeRect(-13,-13,26,26);ctx.lineWidth=.5;ctx.strokeRect(-10.5,-10.5,21,21)
       ctx.textAlign='center';label(ctx,postcardMarks[id][0],0,0,16,tone,20,true)

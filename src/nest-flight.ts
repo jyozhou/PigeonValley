@@ -4,7 +4,7 @@ import type {Offer} from './save.ts'
 import type {EffectSound} from './sound-cues.ts'
 
 interface Fledgling {
-  bird:'sparrow'|'tern'|'starling'
+  bird:'sparrow'
   name:string
   story:string
   call:EffectSound
@@ -13,10 +13,6 @@ interface Fledgling {
 export const nestFlights:Readonly<Partial<Record<string,Fledgling>>>={
   perch:{bird:'sparrow',name:'系红线的麻雀',story:'半截断鸢挂在石沿，小麻雀还在等风停。',
     call:'chick-sparrow'},
-  'tallow-cove':{bird:'tern',name:'错过船的燕鸥',story:'渔人收了船，披黄旗的燕鸥却在冰岸睡过了头。',
-    call:'chick-tern'},
-  'falling-calendar':{bird:'starling',name:'第一次送信的椋鸟',story:'信封上画的是北方。小椋鸟还没有飞过这条邮路。',
-    call:'chick-starling'},
 }
 export const nestGift='fledgling-letter'
 export const callNest='靠近雏鸟，原地蓄到一级再松手；带它回风门。'

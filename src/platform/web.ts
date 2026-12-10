@@ -1,4 +1,4 @@
-import { Game, gearEffectList, gearEffectRowHeight, type Scene } from '../game.ts'
+import { Game, type Scene } from '../game.ts'
 import { parseRunSeed } from '../math.ts'
 import { Renderer } from '../render.ts'
 import { SaveJournal } from '../save.ts'
@@ -83,13 +83,6 @@ for (const [name, kind] of [
     }
   })
 }
-canvas.addEventListener('wheel', event => {
-  if (!game || event.ctrlKey) return
-  const rect = canvas.getBoundingClientRect()
-  const point = renderer.point(event.clientX - rect.left, event.clientY - rect.top)
-  const scale = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? gearEffectRowHeight : gearEffectList.h
-  if (game.scrollEffects(event.deltaY * scale, point)) event.preventDefault()
-}, { passive: false })
 canvas.addEventListener('contextmenu', event => event.preventDefault())
 window.addEventListener('resize', resize)
 const hide = () => {
@@ -103,7 +96,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
-  if (extras) extras.hidden = quietStudy || shopVisit || nestVisit || forage ? !['paused','title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
+  if (extras) extras.hidden = quietStudy || shopVisit || nestVisit || forage ? !['title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
   if (previewReloadPending && !game.saving && !game.error) {
     previewReloadPending = false
     location.reload()

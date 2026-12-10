@@ -1,7 +1,7 @@
 import { slashDistance, eyeFits, windEye, closestOnSweep } from './return-bell.ts'
 import { FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
-import { enemyById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, STARTER_LOADOUT, returnBell,
-  type AttackKind, type Instrument, type Loadout, type Room, type Shot } from './content.ts'
+import { bellEdition, enemyById, instrumentById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, STARTER_LOADOUT, returnBell,
+  type AttackKind, type Instrument, type Loadout, type NoteShape, type Room, type Shot } from './content.ts'
 import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
 import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
@@ -9,13 +9,11 @@ import { angleTo, clamp, direction, distance, inside, pad, pointAt, randomSource
 import { chargeCue, instrumentTimbre, maneuverWarnings, shotCue, tapReplyTicks, type EffectSound, type LandscapeCue, type ShotTimbre } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
-import { chordWaves, deckSounds, echoBeat, fitFurnaceValves, fixTwinPath, makeMove, moveColors, pendulumPoint, tideReturnOpen, twinPosition, valveOpen, windLane, type EncounterMove } from './encounter-motion.ts'
+import { chordWaves, deckSounds, echoBeat, fitFurnaceValves, makeMove, moveColors, tideReturnOpen, valveOpen, type EncounterMove } from './encounter-motion.ts'
 import {wallReplyAngles} from './guardian-relics.ts'
-import {offerLetter,passLetter,type NorthboundLetter} from './northbound-letter.ts'
-import { deviceContact, habitatDevice, iceImpact, icePosition, iceWarning, type HabitatDevice } from './habitat-devices.ts'
-import {isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
+import {mountRoadStop,roadContact,type RoadStop,isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
 import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
-import { beginCall, breakableCall, callPosition, fieldSpeciesFor, shardTips, type FieldCall } from './field-calls.ts'
+import { beginCall, breakableCall, callPosition, fieldSpeciesFor, type FieldCall } from './field-calls.ts'
 import { coalsUnderfoot } from './rookery-calls.ts'
 import {bellAnswers,caughtByBell,emptyClasp,hangBell,ribbonConduct,turnInFlight,type BellSpec,type Conduct,type HangingBell} from './answering-bells.ts'
 import { aimLob } from './arcing-notes.ts'
@@ -37,7 +35,8 @@ function bellPosition(path: BellPath, age: number): Point {
 }
 type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
 export type BattleVisual = Point & {
-  kind: 'launch' | 'fire' | 'ricochet' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element'
+  kind: 'launch' | 'fire' | 'ricochet' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element' | 'markBurst' | 'beam' | 'windFan' | 'emberBurst'
+  rim?: Point[]
   tick: number
   direction?: number
   charged?: boolean
@@ -83,15 +82,14 @@ interface Target extends Point {
   replanAt?: number
   maneuverAt?: number
   move?: EncounterMove
-  swingSide?: number
-  approachAt?: number
   exposedUntil?: number
   callAt?: number
   call?: FieldCall
 }
 
 interface Bullet extends Point {
-  phantom?: true
+  shape?: NoteShape
+  phantom?: 'tap' | 'jump' | 'eye'
   vx: number
   vy: number
   radius: number
@@ -112,7 +110,6 @@ interface Bullet extends Point {
   phrase?: { at: number; kind: NonNullable<Shot['phrase']>['kind'] }
   payload?: Payload
   orbit?: { angle: number; speed: number; life: number }
-  posted?: true
   lifted?: true
   passes?: number
   nestReady?: number
@@ -122,6 +119,12 @@ interface Bullet extends Point {
   brushed?: true
   conducted?:true
   impression?:InkedNote
+}
+
+type ImpactNote = Pick<Bullet,'damage'|'charged'|'color'|'payload'|'phantom'|'firedFrom'|'splash'|'hitIds'>
+type Vortex = Point & {
+  spec: Extract<NoteShape,{kind:'vortex'}>; angle: number; previous: Point
+  expires: number; durability: number; note: ImpactNote; contact?: {target: Target; at: number}
 }
 
 function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: readonly Rect[], field: Rect) {
@@ -208,13 +211,12 @@ export class Battle {
   playerPose: BirdPose
   readonly bounds: Rect
   readonly walls: readonly Rect[]
-  readonly device?: HabitatDevice
+  readonly device?: RoadStop
   private lastLandscapeCue=-Infinity
   // x/y register the sprite and terrain collider near the boots. Use bodyCenter to locate the character.
   readonly player = { x: 0, y: 0, vx: 0, vy: 0, hp: MAX_HP, radius: PLAYER_RADIUS, face: -0.5, invulnerable: 0 }
   readonly targets: Target[] = []
   incomingFlock?: {at:number;perches:Room['spawns']}
-  northboundLetter?:NorthboundLetter
   readonly bullets: Bullet[] = []
   readonly effects: (Point & { color: string; expires: number })[] = []
   readonly sounds: EffectSound[] = []
@@ -227,13 +229,19 @@ export class Battle {
   grounded = false
   bellSlash?: BellPath & { age: number; damage: number; critical: boolean; throughEye: boolean; crossed: boolean; hits: Set<number> }
   bellSweep?: { from: Point; to: Point; angle: number; form: BellForm; age: number }
-  bellEye?: Readonly<Point & {expires: number}>
+  bellEye?: Readonly<Point & {expires: number; renewed: boolean}>
   private eyePlacedForHold = false
   private readonly eyeSide: number
   private followUntil = -1
   private followGesture = false
+  private storedOrdinary = 0
+  private storedSuper = false
   private queuedSlash?: { angle?: number }
-  get bellFollowReady() { return this.tick <= this.followUntil || this.followGesture }
+  get ordinaryChances() {
+    return this.stats.bellRank >= 4 ? this.storedOrdinary : Number(this.tick <= this.followUntil || this.followGesture)
+  }
+  get superChances() { return Number(this.storedSuper) }
+  get bellFollowReady() { return this.storedSuper || this.ordinaryChances > 0 }
   private activeAim?: AimInput
   private braced = false
   private stompUntil = 0
@@ -271,6 +279,7 @@ export class Battle {
   }
   readonly strings: Partial<Record<'tap'|'charge',PinnedString>> = {}
   bells:(HangingBell & {payload:Payload})[]=[]
+  vortices: Vortex[] = []
   marks:PerchMark<Target>[]=[]
   pools:SoundPool[]=[]
   readonly flightTrail: Point[] = []
@@ -287,12 +296,14 @@ export class Battle {
     this.eyeSide = (seed & 1) ? 1 : -1
     this.bounds = room.bounds ?? FIELD
     this.walls = solidTerrain(room)
-    this.device = habitatDevice(room, this.walls)
+    if (room.bounds && room.roadInstrument) this.device = mountRoadStop(room.roadInstrument,
+      [...room.platforms,...room.attachedPlatforms??[]],this.walls,room.bounds)
     const legacy = 'id' in gear
     this.loadout = legacy ? loadoutFromInstrument(gear.id) : { ...gear }
-    const stats = resolveLoadout(legacy ? STARTER_LOADOUT : this.loadout)
+    const stats = resolveLoadout(legacy && !instrumentById(gear.id) ? STARTER_LOADOUT : this.loadout)
     this.stats = legacy ? {
       ...stats,
+      bellRank: bellEdition(gear.id)?.rank ?? 0,
       maxAmmo: 6,
       tap: { ...gear, shot: gear.tap, ammoCost: 1 },
       charge: { ...gear, shot: gear.charge },
@@ -328,7 +339,7 @@ export class Battle {
     const shot = (bulletRadius === 3 ? this.stats.tap : this.stats.charge).shot
     const walls = this.bulletWalls[bulletRadius]
     let best: Target | undefined
-    let bestAngle = this.loadout.weapon === returnBell.id ? (Math.cos(this.player.face) < 0 ? Math.PI : 0) : this.player.face
+    let bestAngle = this.stats.bellRank ? (Math.cos(this.player.face) < 0 ? Math.PI : 0) : this.player.face
     let bestScore = Infinity
     let visible = false
     for (const target of this.targets) {
@@ -345,7 +356,13 @@ export class Battle {
         }
       }
       const obstructed = shot.gravity ? lob === undefined : walls.some(wall => segmentRect(origin, target, wall) < 1)
-      if (this.loadout.weapon === returnBell.id) {
+      if (shot.shape) {
+        if (obstructed) continue
+        const reach = shot.shape.kind==='fan' || shot.shape.kind==='beam' ? shot.shape.reach :
+          shot.shape.kind==='vortex' ? 'edge' : shot.speed*(shot.life ?? 165)*DT
+        if (reach!=='edge' && distance(origin,target)>reach+target.data.radius) continue
+      }
+      if (this.stats.bellRank) {
         const span = distance(origin, target)
         if (obstructed || (bulletRadius === 4 && (span > returnBell.targetRange ||
             this.bellTravel(angleTo(origin,target), span) + target.data.radius < span))) continue
@@ -386,13 +403,13 @@ export class Battle {
   get automaticAim() {
     const aim = this.findTarget(4)
     // A targeted bell dash still travels toward the enemy. Its aim line is the pull-back direction.
-    if (this.loadout.weapon === returnBell.id && aim.hasTarget) aim.angle += Math.PI
+    if (this.stats.bellRank && aim.hasTarget) aim.angle += Math.PI
     return aim
   }
   get aim() { return this.aimAngle ?? this.automaticAim.angle }
   get charge() { return clamp((this.activeAim?.heldMs ?? 0) / this.stats.chargeTimes[this.maxCharge - 1], 0, 1) }
   get chargeLevel() {
-    if (this.followGesture && this.aimAngle !== undefined) return 0
+    if (this.stats.bellRank < 4 && this.followGesture && this.aimAngle !== undefined) return 0
     return this.chargeLevelAt(this.activeAim?.heldMs ?? 0)
   }
   get nextChargeProgress() {
@@ -527,9 +544,9 @@ export class Battle {
     this.previousPlayer.x = this.player.x
     this.previousPlayer.y = this.player.y
     const diving = this.move()
-    if (this.loadout.weapon === returnBell.id && this.chargeLevel === this.maxCharge && !this.eyePlacedForHold) this.placeEye(this.aim)
+    if (this.stats.bellRank && this.chargeLevel === this.maxCharge && !this.eyePlacedForHold) this.placeEye(this.aim)
     if (this.stats.tap.retrace || this.stats.charge.retrace) rememberFlight(this.flightTrail,this.reachableBodyCenter)
-    this.updateEnemies(diving)
+    this.updateEnemies()
     if (diving) this.stomp()
     while (this.volley.length && this.volley[0].tick <= this.tick) {
       const note = this.volley.shift()!
@@ -537,7 +554,6 @@ export class Battle {
     }
     this.playerPose = this.animation.sample(this)
     if (!freeRoam) {
-      this.updateIceChime()
       this.updateBellows()
     }
     this.updateBullets()
@@ -557,7 +573,7 @@ export class Battle {
           for(let i=this.targets.length;i<this.room.spawns.length;i++)this.addTarget(i)
           this.incomingFlock=undefined
         }
-      }else if (this.bellSlash || (finishTrialCombo && (this.bellFollowReady || this.bellEye))) {
+      }else if (this.bellSlash || (finishTrialCombo && (this.bellEye || this.bellFollowReady && this.tick <= this.followUntil || this.followGesture))) {
         // A trial ends at its results screen. Let the player spend a final earned slash first.
         return
       }else if (this.room.kind !== 'training' || this.tutorial === 'stomp') {
@@ -592,7 +608,7 @@ export class Battle {
   private apply(command: Command) {
     const player = this.player
     if (this.bellSlash && command.kind !== 'cancel') {
-      if ((this.bellSlash.crossed || this.bellSlash.throughEye && this.bellSlash.age >= this.bellSlash.form.ticks - 5) &&
+      if ((this.bellSlash.crossed || this.bellSlash.age >= this.bellSlash.form.ticks - 5) &&
           !this.queuedSlash && (command.kind === 'tap' || command.kind === 'release' && command.angle !== undefined))
         this.queuedSlash = { angle: command.kind === 'release' ? command.angle : undefined }
       return
@@ -609,7 +625,7 @@ export class Battle {
         this.braced = true
         break
       case 'tap': {
-        if (this.isAiming && this.loadout.weapon !== returnBell.id) break
+        if (this.isAiming && !this.stats.bellRank) break
         const follow = this.bellFollowReady
         this.cancelInput()
         if (follow) { this.useFollow(); break }
@@ -617,15 +633,19 @@ export class Battle {
         const onFloor = this.grounded
         if (this.grounded) {
           this.launchAway(Math.PI / 2, false)
-          if (target.hasTarget && this.loadout.weapon !== returnBell.id) break
+          if (target.hasTarget && !this.stats.bellRank && !this.stats.tap.shot.shape) break
         }
-        if (this.tick < this.readyAt) break
+        if (this.tick < this.readyAt) {
+          if (onFloor) this.jumpBlade()
+          break
+        }
         if (!onFloor && target.hasTarget) player.vy = -feel.tapHopSpeed
         if(!this.stats.tap.id)break
         this.readyAt = this.tick + this.stats.tap.cooldown
         const ember=this.stats.accessory.refrain==='ember-breath' && this.lastAttack==='charge' && this.tick-this.lastAttackTick<=90
         const cost=ember?0:this.stats.tap.ammoCost
         if (this.ammo < cost) {
+          if (onFloor || target.hasTarget) this.jumpBlade()
           this.show('dry', this.bodyCenter)
           this.sounds.push('dry')
         } else {
@@ -643,9 +663,9 @@ export class Battle {
         const previousLevel = this.chargeLevel
         this.activeAim = command
         const level = this.chargeLevel
-        if (this.followGesture && level && command.angle === undefined) {
+        if (this.followGesture && level && (command.angle === undefined || this.stats.bellRank >= 4)) {
           this.followGesture = false
-          this.followUntil = -1
+          if (this.stats.bellRank < 4) this.followUntil = -1
         }
         if (this.grounded && (command.angle !== undefined || level > 0)) this.stopFlight()
         if (level > previousLevel) {
@@ -660,15 +680,17 @@ export class Battle {
         const angle = command.angle
         const priorHeading = this.airborneHeading
         const follow = this.bellFollowReady
-        if (this.loadout.weapon === returnBell.id && level === this.maxCharge &&
-            !(follow && angle !== undefined) && !this.eyePlacedForHold) this.placeEye(angle ?? this.automaticAim.angle)
+        const manualFollow = follow && angle !== undefined && (this.stats.bellRank < 4 || !level)
+        if (this.stats.bellRank && level === this.maxCharge &&
+            !manualFollow && !this.eyePlacedForHold) this.placeEye(angle ?? this.automaticAim.angle)
         this.eyePlacedForHold = false
         this.cancelInput()
-        if (this.loadout.weapon === returnBell.id && (level || (follow && angle !== undefined))) {
-          if (follow && angle !== undefined) this.useFollow(angle)
+        if (this.stats.bellRank && (level || manualFollow)) {
+          if (manualFollow) this.useFollow(angle)
           else {
             const heading = angle ?? this.automaticAim.angle
-            this.followUntil = -1
+            if (this.stats.bellRank < 4) this.followUntil = -1
+            else if (level === this.maxCharge) this.grantOrdinary()
             this.startBellSlash(level === this.maxCharge ? returnBell.super : returnBell.ordinary, level, heading)
           }
           break
@@ -678,6 +700,7 @@ export class Battle {
         } else {
           player.face = level > 0 ? angle : angle + Math.PI
           this.launchAway(angle, level > 0)
+          if (!level) this.jumpBlade()
           if (!level && this.stats.accessory.trait === 'turn-chime' && priorHeading !== undefined &&
               Math.cos(angle + Math.PI - priorHeading) < 0.500001) {
             this.traitUntil = this.tick + 100
@@ -710,8 +733,8 @@ export class Battle {
   }
 
   get bellDestination() {
-    if (this.loadout.weapon !== returnBell.id || !this.isAiming || !(this.chargeLevel || this.bellFollowReady)) return
-    const form = this.chargeLevel === this.maxCharge ? returnBell.super : returnBell.ordinary
+    if (!this.stats.bellRank || !this.isAiming || !(this.chargeLevel || this.bellFollowReady)) return
+    const form = this.chargeLevel === this.maxCharge || !this.chargeLevel && this.storedSuper ? returnBell.super : returnBell.ordinary
     const path = this.bellPath(form,this.aim)
     return {from:this.reachableBodyCenter, to:this.reachableCenterAt(bellPosition(path,form.ticks)),
       throughEye:this.willTouchEye(path,this.tick+1)}
@@ -736,7 +759,11 @@ export class Battle {
   }
 
   private placeEye(angle: number) {
-    this.eyePlacedForHold = true
+    this.spawnWindEye(angle,returnBell.eyeTicks)
+    this.eyePlacedForHold = !!this.bellEye
+  }
+
+  private spawnWindEye(angle: number, lifetime: number) {
     if (this.bellEye) return
     const center = this.reachableBodyCenter
     const fits = (p: Point) => {
@@ -745,8 +772,21 @@ export class Battle {
         this.clearPath(center,p) && this.bellTravel(angleTo(center,p),span) >= span - .01
     }
     const point = windEye(center, angle + Math.PI, this.eyeSide, fits)
-    if (point) this.bellEye = {...point, expires:this.tick + returnBell.eyeTicks}
-    else this.eyePlacedForHold = false
+    if (point) this.bellEye = {...point, expires:this.tick + lifetime, renewed:lifetime===returnBell.chainEyeTicks}
+  }
+
+  private grantOrdinary() {
+    if (this.stats.bellRank >= 4) this.storedOrdinary = Math.min(returnBell.ordinaryLimit,this.storedOrdinary+1)
+    this.followUntil = this.tick + returnBell.followTicks
+  }
+
+  private jumpBlade() {
+    if (this.stats.bellRank < 2) return
+    this.spawnPhantom(this.reachableBodyCenter,this.findTarget(3).angle,'jump')
+  }
+
+  private spawnPhantom(origin: Point, angle: number, source: 'jump' | 'eye') {
+    this.spawnBullet(origin,angle,this.stats.tap.shot,false,false,this.stats.tap.color).phantom = source
   }
 
   private useFollow(angle?: number) {
@@ -755,9 +795,16 @@ export class Battle {
       if (!aim.hasTarget) return
       angle = aim.angle
     }
-    this.followUntil = -1
     this.followGesture = false
-    this.startBellSlash(returnBell.ordinary, this.maxCharge - 1, angle)
+    if (this.storedSuper) {
+      this.storedSuper = false
+      this.spawnWindEye(angle,returnBell.eyeTicks)
+      this.startBellSlash(returnBell.super,this.maxCharge,angle)
+    } else {
+      if (this.stats.bellRank >= 4) this.storedOrdinary--
+      else this.followUntil = -1
+      this.startBellSlash(returnBell.ordinary,this.maxCharge-1,angle)
+    }
   }
 
   private startBellSlash(form: BellForm, charge: number, aim: number) {
@@ -790,29 +837,57 @@ export class Battle {
       const nearest = closestOnSweep(from,to,enemy)
       if (distance(nearest,enemy) > slash.form.radius + enemy.data.radius || !this.clearPath(nearest,enemy)) continue
       slash.hits.add(enemy.id)
-      this.damageTarget(enemy,slash.damage,this.stats.charge.color,true,slash.critical)
+      const marked = this.stats.bellRank >= 2 && (enemy.phantomUntil ?? 0) > this.tick
+      if (marked) {
+        delete enemy.phantomUntil
+        this.show('markBurst',enemy,{color:'#e2ffab',direction:slash.angle})
+      }
+      const burst = marked ? this.stats.charge.shot.damage * returnBell.markDamage : 0
+      this.damageTarget(enemy,slash.damage + burst,this.stats.charge.color,true,slash.critical)
+      if (this.stats.bellRank >= 4 && slash.hits.size === 1 && !this.storedSuper && this.roll() < returnBell.superChance) {
+        this.storedSuper = true
+        this.followUntil = this.tick + returnBell.followTicks
+      }
     }
     const eye = this.bellEye
     if (eye && this.meetsEye(from,to,eye,slash.form.radius)) {
       slash.crossed = true
-      this.followUntil = this.tick + returnBell.followTicks
+      this.grantOrdinary()
       this.bellEye = undefined
+      if (this.stats.bellRank >= 3) {
+        const sector = Math.PI*2/returnBell.eyeBlades
+        const phase = this.roll()*Math.PI*2
+        for (let i=0;i<returnBell.eyeBlades;i++) this.spawnPhantom(eye,phase+(i+this.roll()*.65)*sector,'eye')
+      }
       this.show('gear',eye,{color:'#fff4b0',level:3})
       this.sounds.push('guard')
     }
     if (slash.age * slash.form.reach / slash.form.ticks < slash.length && slash.age < slash.form.ticks) return
+    this.finishBellSlash()
+  }
+
+  private finishBellSlash() {
+    const slash = this.bellSlash!
     this.bellSlash = undefined
-    if (slash.crossed) this.followUntil = this.tick + returnBell.followTicks
+    if (slash.crossed) {
+      this.followUntil = this.tick + returnBell.followTicks
+      if (this.stats.bellRank >= 5) this.spawnWindEye(slash.angle,returnBell.chainEyeTicks)
+    }
     const queued = this.queuedSlash
     this.queuedSlash = undefined
-    if (queued && slash.crossed) this.useFollow(queued.angle)
+    if (queued && this.bellFollowReady) this.useFollow(queued.angle)
   }
 
   private clearBell() {
     this.bellSlash = undefined
     this.bellSweep = undefined
+    this.bellEye = undefined
+    this.storedOrdinary = 0
+    this.storedSuper = false
     this.followUntil = -1
+    this.eyePlacedForHold = false
     this.cancelInput()
+    for (let i=this.bullets.length-1;i>=0;i--) if (this.bullets[i].phantom) this.bullets.splice(i,1)
     for (const t of this.targets) delete t.phantomUntil
   }
 
@@ -878,14 +953,6 @@ export class Battle {
     if (landed) {
       this.show('land', { x: player.x, y: player.y + player.radius })
       if (this.stats.accessory.refrain === 'landing-reload') this.restoreAmmo(1)
-      const leaf = this.device
-      if (leaf?.kind === 'reed' && player.y + player.radius === leaf.y && Math.abs(player.x - leaf.x) <= leaf.halfWidth &&
-          this.tick - leaf.lastBounce > 17) {
-        leaf.lastBounce = this.tick
-        player.vy = -feel.flightSpeed * 1.13
-        this.grounded = false
-        this.soundLandscape('reed-lift')
-      }
     }
     return diving && player.y > this.previousPlayer.y
   }
@@ -893,21 +960,15 @@ export class Battle {
   private stomp() {
     if (this.room.kind === 'training' && this.tutorial !== 'stomp') return
     const { player, previousPlayer } = this
-    let contact: { target: Target; shadow: boolean } | undefined
+    let contact: Target | undefined
     let fraction = Infinity
     for (const target of this.targets) {
       if (target.hp <= 0) continue
       const at=this.soleEntry(target.previous,target,target.data.radius)
-      if(at<fraction){fraction=at;contact={target,shadow:false}}
-      const move=target.move
-      if(!move?.twinPath || this.tick>=move.end)continue
-      const shadow=twinPosition(move,this.tick)
-      if(!shadow)continue
-      const shadeAt=this.soleEntry(twinPosition(move,this.tick-1)??shadow,shadow,9)
-      if(shadeAt<fraction){fraction=shadeAt;contact={target,shadow:true}}
+      if(at<fraction){fraction=at;contact=target}
     }
     if (!contact) return
-    const first=contact.target,impact=pointAt(previousPlayer,player,fraction)
+    const first=contact,impact=pointAt(previousPlayer,player,fraction)
     player.x = impact.x
     player.y = impact.y
     player.vx *= .55
@@ -923,8 +984,7 @@ export class Battle {
       player.hp++
       this.show('gear', this.bodyCenter, { color: '#bde7ac', level: 2 })
     }
-    if(contact.shadow)this.expose(first,55)
-    else this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
+    this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
     const sole = { x: impact.x + (Math.cos(player.face)<0?-diveSole.x:diveSole.x), y: impact.y + diveSole.y }
     if(this.stats.accessory.refrain==='wax-step' && this.room.kind!=='training'){
       const echo={count:1,spread:0,gap:0,speed:412,damage:2,pierce:1,life:38}
@@ -1040,6 +1100,21 @@ export class Battle {
     if(!charged && ammoBefore===this.stats.tap.ammoCost && this.stats.accessory.refrain==='empty-bell')
       this.placeBell(origin,angle,slot,emptyClasp,shot.damage,this.stats.accessory.color,payload,true)
     this.show('fire', origin, { direction: angle, charged, color, form })
+    if (shot.shape?.kind === 'fan') {
+      this.castFan(origin, angle, shot.shape, {damage:shot.damage, charged, color, payload, hitIds:[]})
+      return
+    }
+    if (shot.shape?.kind === 'vortex') {
+      const spec = shot.shape
+      for (let i=0; i<count; i++) {
+        const phase = angle + i * 2*Math.PI/count
+        const start = orbitPosition(this.bodyCenter,phase,spec.orbitRadius)
+        this.vortices.push({...start, previous:start, angle:phase, spec, durability:spec.durability,
+          expires:this.tick+spec.duration, note:{damage:shot.damage, charged, color, payload, hitIds:[]}})
+      }
+      return
+    }
+    if (shot.shape?.kind === 'blast') shot.shape = {...shot.shape, radius:shot.shape.radius + Math.max(0,level-1)*shot.shape.growth}
     if (strong) this.show('gear', origin, { color, level: 2, direction: angle })
     if (weapon.retrace && this.flightTrail.length > 1) {
       const path = this.flightTrail.slice(-weapon.retrace.samples).reverse()
@@ -1078,7 +1153,7 @@ export class Battle {
         : directed
       if (delay === 0) {
         const bullet=this.spawnBullet(origin, heading, note, false, charged, color)
-        if (!charged && weapon.id === returnBell.id) bullet.phantom = true
+        if (!charged && this.stats.bellRank) bullet.phantom = 'tap'
         bullet.payload=payload
         if(index===0 && !this.result && this.room.kind!=='training'){
           const special=weapon.impression ?? (charged && this.stats.accessory.refrain==='pool-charge'?starterPool:
@@ -1227,6 +1302,7 @@ export class Battle {
     const bullet: Bullet = {
       x: origin.x, y: origin.y, vx: aim.x * shot.speed, vy: aim.y * shot.speed,
       color, hostile, charged, radius: hostile ? 4 : charged ? 4 : 3, damage: shot.damage,
+      shape:shot.shape,
       pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve, splash: shot.splash,
       ricochet: hostile ? undefined : shot.ricochet,
       wallAnswer:hostile ? undefined : shot.wallAnswer,
@@ -1239,7 +1315,81 @@ export class Battle {
     return bullet
   }
 
-  private updateEnemies(diving:boolean) {
+  private acceptsNote(charged: boolean) {
+    return this.room.kind !== 'training' || (this.tutorial !== 'stomp' && (this.tutorial === 'charge') === charged)
+  }
+
+  private castFan(origin: Point, heading: number, shape: Extract<NoteShape,{kind:'fan'}>, note: ImpactNote) {
+    const {reach,halfAngle} = shape
+    const tip = (angle:number) => ({x:origin.x+Math.cos(angle)*reach, y:origin.y+Math.sin(angle)*reach})
+    const rim = Array.from({length:25}, (_,i) => {
+      const end = tip(heading + halfAngle*(i/12-1))
+      return pointAt(origin,end,this.noteLimit(origin,end))
+    })
+    this.show('windFan',origin,{rim,color:note.color})
+    if (!this.acceptsNote(note.charged)) return
+    for (const target of this.targets) {
+      if (target.hp<=0 || distance(origin,target)>reach+target.data.radius) continue
+      const delta = angleTo(origin,target)-heading
+      const offset = clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-halfAngle,halfAngle)
+      const end = tip(heading+offset)
+      const at = segmentCircle(origin,end,target,target.data.radius)
+      if (at <= this.noteLimit(origin,end)) this.hitWithNote(target,note)
+    }
+  }
+
+  private steerNote(bullet: Bullet, shape: Extract<NoteShape,{kind:'homing'}>) {
+    let best: Target | undefined, nearest = shape.sight
+    for (const target of this.targets) {
+      const span = distance(bullet,target)
+      if (target.hp>0 && span<nearest && this.clearPath(bullet,target)) { best=target; nearest=span }
+    }
+    if (!best) return
+    const delta = angleTo(bullet,best)-Math.atan2(bullet.vy,bullet.vx)
+    turnNote(bullet,clamp(Math.atan2(Math.sin(delta),Math.cos(delta))/DT,-shape.turnRate,shape.turnRate))
+  }
+
+  private moveVortices() {
+    this.vortices = this.vortices.filter(v => v.expires>this.tick)
+    for (const v of this.vortices) {
+      v.previous = {x:v.x,y:v.y}
+      v.angle += v.spec.angularSpeed*DT
+      Object.assign(v,orbitPosition(this.bodyCenter,v.angle,v.spec.orbitRadius))
+      v.contact = undefined
+      if (!this.acceptsNote(true)) continue
+      for (const target of this.targets) {
+        if (target.hp<=0) continue
+        const at = movingHit(v.previous,v,target,target.previous,v.spec.radius+target.data.radius)
+        if (at < (v.contact?.at ?? Infinity)) v.contact = {at,target}
+      }
+    }
+  }
+
+  private interceptWithVortex(bullet: Bullet, next: Point, limit: number) {
+    let first: Vortex | undefined, earliest = Infinity
+    for (const v of this.vortices) {
+      if (!v.durability) continue
+      const at = movingHit(bullet,next,v,v.previous,bullet.radius+v.spec.radius)
+      if (at<earliest && at<=limit && at<=(v.contact?.at ?? Infinity)) { first=v; earliest=at }
+    }
+    if (!first) return false
+    first.durability--
+    this.show('ricochet',pointAt(bullet,next,earliest),{color:first.note.color})
+    return true
+  }
+
+  private detonate(bullet: Bullet, impact: Point, direct?: Target) {
+    const shape = bullet.shape
+    if (shape?.kind !== 'blast') return
+    this.show('emberBurst',impact,{color:bullet.color,radius:shape.radius})
+    if (!this.acceptsNote(bullet.charged)) return
+    for (const target of this.targets) {
+      if (target===direct || target.hp<=0 || distance(impact,target)>shape.radius+target.data.radius || !this.clearPath(impact,target)) continue
+      this.hitWithNote(target,{...bullet,damage:bullet.damage*shape.splashScale})
+    }
+  }
+
+  private updateEnemies() {
     for (const target of this.targets) {
       target.previous.x = target.x
       target.previous.y = target.y
@@ -1262,9 +1412,8 @@ export class Battle {
         this.show('phase', target, { level: target.phase, hostile: true })
         this.sounds.push('boss-phase')
       }
-      if(data.id==='north-albatross' && target.phase===3 && this.carryNorthboundLetter(target))continue
       if(resting)continue
-      if (this.updateFieldCall(target) || this.updateManeuver(target,diving) || this.updateEnemyAttack(target)) continue
+      if (this.updateFieldCall(target) || this.updateManeuver(target) || this.updateEnemyAttack(target)) continue
       const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
       if (data.behavior === 'skimmer') {
         const center = this.reachableBodyCenter
@@ -1312,7 +1461,7 @@ export class Battle {
     if(!call) {
       if(tick<target.callAt || target.telegraph || target.firePlan || distance(target,this.bodyCenter)>330)return false
       const species=fieldSpeciesFor(target.data.id)!
-      call=beginCall(species.kind,tick,target,this.bodyCenter,this.bounds,this.walls,target.data.radius,this.device)
+      call=beginCall(species.kind,tick,target,this.bodyCenter,this.bounds,this.walls,target.data.radius)
       target.callAt=tick+48
       if(!call)return false
       target.call=call
@@ -1320,7 +1469,7 @@ export class Battle {
       this.sounds.push('warning')
     }
     if(tick>=call.end) {
-      if(call.kind==='letter'||call.kind==='cinders'||call.kind==='porcelain') {
+      if(call.kind==='cinders'||call.kind==='porcelain') {
         target.x=call.destination.x;target.y=call.destination.y
         target.origin={...call.destination}
       }
@@ -1330,19 +1479,7 @@ export class Battle {
     if(tick<call.release)return true
     const body=this.bodyCenter, foot=this.player.y+this.player.radius
     let hit=false
-    if(call.kind==='pod') {
-      hit=call.decks.some(d=>body.x>=d.x && body.x<=d.x+d.w && foot>=d.y-23 && foot<=d.y+5 &&
-        Math.abs(body.x-call.anchor.x)<=7+(tick-call.release)*4)
-    } else if(call.kind==='shard') {
-      if(tick<=call.impact) hit=this.bodyHit({...callPosition(call,tick-1),radius:7},callPosition(call,tick),this.playerPose)<Infinity
-      if(!hit)hit=shardTips(call,tick).some(tip=>this.bodyHit({...tip,radius:6},tip,this.playerPose)<Infinity)
-    } else if(call.kind==='letter') {
-      Object.assign(target,callPosition(call,tick))
-      hit=this.bodyHit({...target.previous,radius:target.data.radius*.83},target,this.playerPose)<Infinity
-    } else if(call.kind==='spring') {
-      const reach=10+(tick-call.release)*4
-      hit=Math.abs(distance(target,body)-reach)<10 && this.clearPath(target,body)
-    } else if(call.kind==='spool'){
+    if(call.kind==='spool'){
       const bead=callPosition(call,tick)
       hit=this.bodyHit({...callPosition(call,tick-1),radius:7},bead,this.playerPose)<Infinity
     } else if(call.kind==='cinders'){
@@ -1368,27 +1505,14 @@ export class Battle {
     target.attackAt=this.tick+target.data.phases[0].attacks[target.attackIndex].cycle
   }
 
-  private updateManeuver(target: Target,diving:boolean): boolean {
+  private updateManeuver(target: Target): boolean {
     const kind = target.data.maneuver ?? this.room.guardianMotion
     if (!kind || target.maneuverAt === undefined) return false
     const boss = target.data.behavior === 'boss'
     if (!target.move) {
       if (this.tick < target.maneuverAt || target.telegraph || target.firePlan) return false
       if (!boss && distance(target, this.bodyCenter) > 360) return false
-      if (kind==='dive' && boss && distance(target,this.bodyCenter)>257) {
-        target.approachAt ??= this.tick
-        if (this.tick-target.approachAt<91) {
-          const aim=direction(angleTo(target,this.skimmerDestination(target,this.reachableBodyCenter)))
-          const speed=target.data.speed*1.5*DT
-          moveAxis(target,'x',aim.x*speed,target.data.radius,this.walls,this.bounds)
-          moveAxis(target,'y',aim.y*speed,target.data.radius,this.walls,this.bounds)
-          return true
-        }
-      }
-      target.approachAt=undefined
-      const side = -(target.swingSide ?? 1)
-      target.swingSide = side
-      target.move = makeMove(kind, this.tick, target, this.bodyCenter, this.bounds, this.walls, boss, side, boss && target.phase>1)
+      target.move = makeMove(kind, this.tick, target, this.bodyCenter, this.bounds, this.walls, boss, boss && target.phase>1)
       if(kind==='forge' && boss && target.phase>=3)fitFurnaceValves(target.move,this.walls)
       this.sounds.push(boss ? maneuverWarnings[kind] : 'warning')
     }
@@ -1400,32 +1524,14 @@ export class Battle {
       return false
     }
     const elapsed = this.tick - move.start
-    if ((kind === 'shadow' && (elapsed === 15 || elapsed === 30)) || (kind === 'tide' && elapsed === 25)) {
+    if (kind === 'tide' && elapsed === 25) {
       move.marks.push(this.bodyCenter)
-      if (kind==='shadow' && move.climax && elapsed===30) fixTwinPath(move,this.walls)
     }
     if(this.tick===move.end && move.caughtEcho)this.expose(target,47)
     if (this.tick < move.release || this.tick >= move.end) return true
-    const fraction = (this.tick - move.release) / (move.end - move.release)
     const player = this.bodyCenter
     let hit = false
-    if (kind === 'dive') {
-      const speed = (boss ? 490 : 390) * DT
-      const dx = Math.cos(move.heading) * speed, dy = Math.sin(move.heading) * speed
-      const bumpX = Math.abs(dx) > .0001 && moveAxis(target, 'x', dx, target.data.radius, this.walls, this.bounds)
-      const bumpY = Math.abs(dy) > .0001 && moveAxis(target, 'y', dy, target.data.radius, this.walls, this.bounds)
-      hit = this.bodyHit({ ...target.previous, radius: target.data.radius * .78 }, target, this.playerPose) < Infinity
-      if (bumpX || bumpY) {
-        move.end = this.tick + 1
-        move.recover = move.end + (boss ? 48 : 30)
-        this.show('land', target, { color: moveColors.dive })
-        if (boss) this.expose(target,48)
-      }
-    } else if (kind === 'pendulum') {
-      const end = pendulumPoint(move, fraction, this.walls)
-      const previous = pendulumPoint(move, fraction - 1 / (move.end - move.release), this.walls)
-      hit = this.bodyHit({ ...previous, radius: boss ? 17 : 11 }, end, this.playerPose) < Infinity
-    } else if (kind === 'chord') {
+    if (kind === 'chord') {
       const away=distance(player,move.origin)
       if(chordWaves(move,this.tick).some(radius=>Math.abs(away-radius)<12)){
         hit=this.clearPath(move.origin,player)
@@ -1435,7 +1541,7 @@ export class Battle {
           this.sounds.push('post-answer')
         }
       }
-    } else if (kind === 'shadow' || kind === 'tide') {
+    } else if (kind === 'tide') {
       if(tideReturnOpen(move,this.tick) && distance(player,move.marks[0])<=24 && this.clearPath(player,move.marks[0])){
         this.show('gear',move.marks[0],{color:'#a7f5e6',level:2})
         this.expose(target,52)
@@ -1443,48 +1549,17 @@ export class Battle {
       }
       hit = move.marks.some((mark,i) => {
         const pulse = echoBeat(move,i,this.tick)
-        return (kind !== 'tide' || i > 0) && pulse.live && distance(mark, player) < pulse.radius && this.clearPath(mark,player)
+        return i > 0 && pulse.live && distance(mark, player) < pulse.radius && this.clearPath(mark,player)
       })
-      const twin=twinPosition(move,this.tick)
-      if(twin){
-        const previous=twinPosition(move,this.tick-1)??twin
-        if(diving && this.soleEntry(previous,twin,9)<Infinity)hit=false
-        else hit ||= this.bodyHit({...previous,radius:9},twin,this.playerPose)<Infinity
-      }
-    } else if (kind === 'undertow') {
-      const reach = 105
-      const lane=windLane(move,this.tick)
-      if (Math.abs(player.y-lane.y) < 40 && this.clearPath({ x: player.x - reach * lane.side, y: player.y }, player)) {
-        moveAxis(this.player, 'x', lane.side * 165 * DT, this.player.radius, this.walls, this.bounds)
-      }
     } else {
       const foot = this.player.y + this.player.radius
       hit = move.decks.some(deck => player.x >= deck.x && player.x <= deck.x + deck.w &&
-        foot >= deck.y - (kind === 'forge' ? 34 : 22) && foot <= deck.y + 8 && deckSounds(move,deck,player.x,this.tick))
+        foot >= deck.y - 34 && foot <= deck.y + 8 && deckSounds(move,deck,this.tick))
     }
     if (hit && !this.player.invulnerable && this.player.hp > 0) {
       this.receiveHit({ vx: Math.cos(move.heading), vy: Math.sin(move.heading), color: moveColors[kind], damage: 1 },kind,target.data.id)
       this.playerPose = this.animation.sample(this)
     }
-    return true
-  }
-
-  private carryNorthboundLetter(target:Target) {
-    const lamps=this.device
-    if(lamps?.kind!=='post' || this.player.hp<=0 || this.northboundLetter?.state==='delivered')return false
-    const body=this.reachableBodyCenter
-    const letter=this.northboundLetter??=offerLetter(lamps.first,lamps.second,body,this.tick)
-    const previous={x:this.previousPlayer.x,y:this.previousPlayer.y-13}
-    const event=passLetter(letter,previous,body,this.tick,(from,to)=>this.clearPath(from,to))
-    if(event==='carried')this.sounds.push('chick-starling')
-    if(event!=='delivered')return false
-    lamps.lastPass=this.tick
-    target.telegraph=undefined
-    target.firePlan=undefined
-    target.attackAt=this.tick+136
-    this.expose(target,105)
-    this.damageTarget(target,6,'#fff1c4',false)
-    this.show('gear',letter.to,{color:'#c4f7de',level:2})
     return true
   }
 
@@ -1702,6 +1777,7 @@ export class Battle {
     const pose = this.playerPose
     let remaining = 0
     const fragments: Bullet[] = []
+    if (this.vortices.length) this.moveVortices()
     for (const bullet of this.bullets) {
       if (bullet.expires <= this.tick) continue
       if (bullet.needle && this.tick >= bullet.needle.at) {
@@ -1725,8 +1801,15 @@ export class Battle {
         if(drag<1 && this.clearPath(this.device,bullet))pace=Math.min(pace,drag)
       }
       if (bullet.gravity) bullet.vy += bullet.gravity * DT * pace
+      if (bullet.shape?.kind==='homing') this.steerNote(bullet,bullet.shape)
       turnNote(bullet, bullet.curve===undefined?undefined:bullet.curve*pace)
       let next = { x: bullet.x + bullet.vx * DT*pace, y: bullet.y + bullet.vy * DT*pace }
+      const beam = bullet.shape?.kind==='beam' ? bullet.shape : undefined
+      if (beam) {
+        const reach = beam.reach==='edge' ? Math.hypot(this.bounds.w,this.bounds.h) : beam.reach
+        const heading = Math.atan2(bullet.vy,bullet.vx)
+        next = {x:bullet.x+Math.cos(heading)*reach,y:bullet.y+Math.sin(heading)*reach}
+      }
       if (bullet.trace) {
         const waypoint = retraceStep(bullet.trace,bullet,DT)
         if (!waypoint) continue
@@ -1740,11 +1823,13 @@ export class Battle {
       }
       let normal = (bullet.ricochet || bullet.wallAnswer) && !bullet.orbit ? { x: 0, y: 0 } : undefined
       const wallAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
-      const contact = deviceContact(this.device, bullet, next, this.tick)
-      let blockedAt = Math.min(wallAt, contact?.at ?? Infinity)
-      let breakable:{target:Target;at:number;kind:'weight'|'call'|'valve';delay?:number}|undefined
+      const contact = this.device && roadContact(this.device, bullet, next, this.tick)
+      const edgeAt = (beam || bullet.shape?.kind==='blast') && !inside(next,this.bounds) ? this.noteEdge(bullet,next) : Infinity
+      let blockedAt = Math.min(wallAt, contact?.at ?? Infinity, edgeAt)
+      let breakable:{target:Target;at:number;kind:'call'|'valve';delay?:number}|undefined
       if (bullet.hostile) {
         const hit = this.bodyHit(bullet, next, pose)
+        if (this.vortices.length && this.interceptWithVortex(bullet,next,Math.min(hit,blockedAt))) continue
         const caught=this.bells.length?caughtByBell(this.bells,bullet,next,bullet.radius,this.tick,Math.min(blockedAt,hit)):undefined
         if(caught && this.clearPath(pointAt(bullet,next,caught.at),caught.bell)){
           const b=caught.bell
@@ -1779,12 +1864,7 @@ export class Battle {
         for (const target of this.targets) {
           if(target.hp<=0)continue
           const move=target.move
-          if (bullet.charged && move?.kind==='pendulum' && move.mount && this.tick<move.end && this.tick>=(target.exposedUntil??0)) {
-            const progress=clamp((this.tick-move.release)/(move.end-move.release),0,1)
-            const bob=pendulumPoint(move,progress,this.walls)
-            const at=segmentCircle(bullet,next,bob,17+bullet.radius)
-            if(at<blockedAt){breakable={target,at,kind:'weight'};blockedAt=at}
-          } else if(bullet.charged && move?.valves){
+          if(bullet.charged && move?.valves){
             for(const valve of move.valves){
               if(!valveOpen(move,valve.delay,this.tick))continue
               const at=segmentCircle(bullet,next,valve,9+bullet.radius)
@@ -1799,8 +1879,9 @@ export class Battle {
         }
         for (const target of this.targets) {
           if (target.hp <= 0 || bullet.hitIds.includes(target.id)) continue
-          if (this.room.kind === 'training' && (this.tutorial === 'stomp' || (this.tutorial === 'charge') !== bullet.charged)) continue
-          const at = movingHit(bullet, next, target, target.previous, target.data.radius + bullet.radius)
+          if (!this.acceptsNote(bullet.charged)) continue
+          const at = beam ? segmentCircle(bullet,next,target,target.data.radius+bullet.radius) :
+            movingHit(bullet, next, target, target.previous, target.data.radius + bullet.radius)
           if (at < blockedAt) hits.push({ target, at })
         }
         hits.sort((a, b) => a.at - b.at)
@@ -1809,12 +1890,13 @@ export class Battle {
           if (target.hp <= 0) continue
           if(bullet.impression)this.impress(bullet,pointAt(bullet,next,at),target)
           this.hitWithNote(target, bullet)
+          if (bullet.shape?.kind==='blast') this.detonate(bullet,pointAt(bullet,next,at),target)
           bullet.hitIds.push(target.id)
           if (bullet.passes && this.passNote(bullet, pointAt(bullet,next,at))) {
             passed = true
             break
           }
-          if (bullet.pierce-- <= 0) {
+          if (!beam && (bullet.shape?.kind==='blast' || bullet.pierce-- <= 0)) {
             blockedAt = at
             normal = undefined
             break
@@ -1825,6 +1907,7 @@ export class Battle {
           continue
         }
       }
+      if (beam) this.show('beam',bullet,{end:pointAt(bullet,next,Math.min(1,blockedAt)),color:bullet.color,charged:bullet.charged})
       if(breakable && breakable.at===blockedAt) {
         const {target,at,kind}=breakable
         let color='#ffe1a5'
@@ -1832,8 +1915,7 @@ export class Battle {
           target.move.ventedDelay=breakable.delay
           color='#9ae9d9'
           this.sounds.push('bellows-draw')
-        }else if(kind==='weight')this.expose(target,69)
-        else if(kind==='call'){
+        }else if(kind==='call'){
           this.finishFieldCall(target)
           this.expose(target,29)
           color=fieldSpeciesFor(target.data.id)!.color
@@ -1856,26 +1938,13 @@ export class Battle {
             const active=soundRoadStop(device,bullet.charged,this.tick)
             this.soundLandscape(device.kind==='vane'?'vane-song':device.kind==='basin'?'basin-song':active?'bellows-fire':'bellows-draw')
           }
-        }else if (device.kind === 'ice') {
-          device.struck = this.tick
-          device.touched.clear()
-          device.struckPlayer = false
-          this.soundLandscape('ice-hairline')
-        } else if (device.kind === 'post' && contact.exit) {
-          this.show('gear', contact.exit, { color: '#bcf4e2', level: 1 })
-          device.lastPass = this.tick
-          this.soundLandscape('post-answer',13)
-          bullet.posted = true
-          bullet.x = contact.exit.x
-          bullet.y = contact.exit.y
-          this.bullets[remaining++] = bullet
-        } else if (device.kind === 'curtain') {
-          this.soundLandscape('brass-shutter',18)
-          this.show('ricochet', pointAt(bullet, next, contact.at), { color: '#ebc98b', form: 'chime' })
         }
         continue
       }
+      if (beam) continue
       if (blockedAt !== Infinity) {
+        if (bullet.shape?.kind==='blast' && bullet.shape.terrain && (blockedAt===wallAt || blockedAt===edgeAt))
+          this.detonate(bullet,pointAt(bullet,next,blockedAt))
         if(bullet.impression && blockedAt===wallAt)this.impress(bullet,pointAt(bullet,next,Math.max(0,blockedAt-.002)))
         if (bullet.needle) {
           this.pinString(bullet,pointAt(bullet,next,Math.max(0,blockedAt-.002)))
@@ -1924,6 +1993,14 @@ export class Battle {
     }
     this.bullets.length = remaining
     for (const child of fragments) this.bullets.push(child)
+    if (this.vortices.length) {
+      for (const v of this.vortices) {
+        if (!v.durability || !v.contact || v.contact.target.hp<=0) continue
+        this.hitWithNote(v.contact.target,v.note)
+        v.durability=0
+      }
+      this.vortices=this.vortices.filter(v=>v.durability>0)
+    }
   }
 
   private pinString(bullet: Bullet, point: Point) {
@@ -1975,35 +2052,6 @@ export class Battle {
     }
   }
 
-  private updateIceChime() {
-    const ice = this.device
-    if (ice?.kind !== 'ice' || this.tick <= ice.struck + iceWarning || this.tick > iceImpact(ice)) return
-    const from = icePosition(ice, this.tick - 1), to = icePosition(ice, this.tick)
-    const impact = this.tick === iceImpact(ice)
-    const color = '#b6edfa'
-    if (impact) {
-      this.show('element', to, { element: 'ice', color, radius: 49 })
-      this.soundLandscape('ice-ground')
-    }
-    for (const enemy of this.targets) {
-      if (enemy.hp <= 0 || ice.touched.has(enemy.id)) continue
-      const direct = movingHit(from, to, enemy, enemy.previous, enemy.data.radius + 8) !== Infinity
-      if (!direct && !(impact && distance(enemy, to) <= 49)) continue
-      if (!this.clearPath(to, enemy)) continue
-      ice.touched.add(enemy.id)
-      this.damageTarget(enemy, direct ? 6 : 3, color, false)
-      if (enemy.hp > 0) {
-        this.applyElement(enemy, 'ice')
-        if (enemy.move?.kind==='quake' && enemy.move.powerful && this.tick<enemy.move.end) this.expose(enemy,59)
-      }
-    }
-    if (!ice.struckPlayer && !this.player.invulnerable && this.player.hp > 0 &&
-        this.bodyHit({ ...from, radius: 8 }, to, this.playerPose) !== Infinity) {
-      ice.struckPlayer = true
-      this.receiveHit({ vx: 0, vy: 1, damage: 1, color },'falling-ice')
-    }
-  }
-
   private bodyHit(bullet: Point & { radius: number }, next: Point, pose: BirdPose) {
     // Sweep in sprite-local space, including the player's own travel during this tick.
     const previous = this.previousPlayer, player = this.player
@@ -2045,8 +2093,8 @@ export class Battle {
       return
     }
     if (this.bellSlash || (this.bellEye && this.isAiming && this.chargeLevel === this.maxCharge)) {
-      this.bellSlash = undefined
       this.cancelInput()
+      if (this.bellSlash) this.finishBellSlash()
     }
     player.hp = Math.max(0, player.hp - bullet.damage)
     if(player.hp===0 && kind)this.lastBlow={kind,...(foe?{foe}:{}),tick:this.tick}
@@ -2082,35 +2130,19 @@ export class Battle {
     this.show('element', target, { color, hostile: true, element })
   }
 
-  private hitWithNote(target: Target, bullet: Bullet) {
+  private hitWithNote(target: Target, bullet: ImpactNote) {
     const interrupts = this.stats.accessory.refrain === 'warning-note' && (target.telegraph ||
       target.move && this.tick < target.move.release || target.call && this.tick < target.call.release)
-    if(target.call?.kind==='spring' && this.tick<target.call.release) {
-      if(bullet.charged) {
-        this.finishFieldCall(target)
-        this.expose(target,38)
-        this.burst(target,76,3,'#ffd392',target)
-      } else if(!target.call.absorbed) {
-        target.call.absorbed=true
-        this.show('ricochet',target,{color:'#ffe4ab',form:'chime'})
-        this.sounds.push('ricochet')
-        return
-      }
-    } else if(bullet.charged && target.call?.kind==='cinders'){
+    if(bullet.charged && target.call?.kind==='cinders'){
       this.finishFieldCall(target)
       this.expose(target,36)
       this.show('ricochet',target,{color:'#f1bd8d',form:'chime'})
-    } else if(bullet.posted && target.call?.kind==='letter') {
-      target.origin={x:target.x,y:target.y}
-      this.finishFieldCall(target)
-      this.expose(target,42)
     }
     const modifiers = bullet.payload?.elements ?? []
     let damage = bullet.damage
     if (this.stats.accessory.refrain === 'long-carry' && bullet.firedFrom && distance(bullet.firedFrom,target) >= 145) damage += 2
     if (interrupts) damage += 2
     if(this.tick<(target.exposedUntil??0))damage*=1.4
-    if(bullet.posted && target.move?.kind==='undertow' && this.tick<target.move.end && this.tick>=(target.exposedUntil??0))this.expose(target,51)
     if (this.stats.accessory.refrain === 'first-hit' && target.hp === target.data.hp) damage += 2
     if (this.stats.accessory.refrain === 'finisher' && target.hp <= target.data.hp * .3) damage *= 1.5
     if (this.stats.accessory.refrain === 'high-note' && target.y - this.bodyCenter.y >= 88) damage += 2
@@ -2164,8 +2196,8 @@ export class Battle {
   }
 }
 
-function orbitPosition(center: Point, angle: number): Point {
-  return { x: center.x + Math.cos(angle) * 28, y: center.y + Math.sin(angle) * 28 }
+function orbitPosition(center: Point, angle: number, radius = 28): Point {
+  return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius }
 }
 
 function turnNote(note: { vx: number; vy: number }, curve?: number) {

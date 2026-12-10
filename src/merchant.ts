@@ -1,4 +1,4 @@
-import {tapAttacks,accessories,type Room} from './content.ts'
+import {tapAttacks,accessories,pickGear,type Room} from './content.ts'
 import { randomSource } from './math.ts'
 import type { Offer } from './save.ts'
 
@@ -6,10 +6,6 @@ const stalls = {
   wind:   {name:'山风小摊',charm:'uplift'},
   hollow: {name:'炉边贸易所',charm:'rebuke'},
   tidal:  {name:'退潮货亭',charm:'afterglow'},
-  canopy: {name:'苇巢花市',charm:'stock'},
-  rime:   {name:'冰上渡市',charm:'afterglow'},
-  belfry: {name:'报时柜台',charm:'frugal'},
-  aurora: {name:'末班邮亭',charm:'recovery'},
 } as const
 export const marketName = (region: Room['region']) => stalls[region ?? 'wind'].name
 
@@ -26,5 +22,5 @@ export function merchantWares(room: Room, seed: number, depth: number,_layout=0)
     for(const item of catalog[slot])if(!item.chestOnly)shelf.push({slot,id:item.id,
       ...(slot==='accessory'?{affixes:[stalls[region].charm]}:{weaponRoll:Math.floor(rng()*20)})})
   }
-  return [weapons,charms].filter(shelf=>shelf.length).map(shelf=>shelf[Math.floor(rng()*shelf.length)])
+  return [weapons,charms].map(shelf=>pickGear(shelf,rng)).filter((offer): offer is Offer => !!offer)
 }

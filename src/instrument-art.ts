@@ -1,4 +1,4 @@
-import { chargeAttacks, tapAttacks } from './content.ts'
+import { bellEdition, returnBell, chargeAttacks, tapAttacks } from './content.ts'
 
 type Point = readonly [x: number, y: number]
 type Playing = 'pluck' | 'blow' | 'strike' | 'shake'
@@ -15,6 +15,22 @@ function model(playing: Playing, grip: Point, rows: string[], mouth?: Point) {
 // Both the hand and the equipment card draw the same native pixels. A is the
 // equipment's accent. Grip and mouthpiece are actual pixels on each instrument.
 const models:Record<string,ReturnType<typeof model>> = {
+  'swallow-whistle': model('blow',[4,4],[
+    '........A.m', '.....tAAmmt', '...tAffAmt.', 'ggYAfftAt..', 'bYYmAtmmt..',
+    '...tmAYgt..', '....tgg....', '.....Y.....',
+  ],[0,3]),
+  'prism-fork': model('strike',[3,8],[
+    '....lA...Af', '....sA..dAl', '....sA..dl.', '....sA.dAl.', '....sllAl..',
+    '.....dls...', '....gYg....', '...gYg.....', '..wYg......', '.bw........',
+  ]),
+  'ember-drum': model('strike',[1,5],[
+    '...ggYYg...', '..gffffYg..', '.gYffYYYwg.', '.wYAAwwgbb.', '.bgwgbYgwb.',
+    '.wgAwgAwgb.', '..ggYYYYg..', '...bwwbb...', '....Y..g...', '....A......',
+  ]),
+  'gale-fan': model('shake',[3,7],[
+    '...mAffm...', '.tAmAfmAAm.', 'tAmYmAYmmAt', '.tmYmfYmmAt', '..tmYYgYmt.',
+    '...tgYggt..', '....gYg....', '...gY......', '..bg.......', '..m........',
+  ]),
   'return-bell': model('shake', [4, 2], [
     '....gY...', '...gfg...', '...Yg..tm', '..sAAAmt.', '..AfAY...', '.sAffAY..',
     '.sAAAYg..', 'gYYYYYYg.', '...gY....', '....t....', '....m....',
@@ -38,7 +54,11 @@ function compile(id: string, item: ReturnType<typeof model>) {
     width: Math.max(...item.rows.map(row => row.length)), height: item.rows.length }
 }
 export type InstrumentArt = ReturnType<typeof compile>
-const library = new Map(Object.entries(models).map(([id, item]) => [id, compile(id, item)]))
+const library = new Map<string,InstrumentArt>()
+for (const id of equipment.keys()) {
+  const item = models[bellEdition(id) ? returnBell.id : id]
+  if (item) library.set(id,compile(id,item))
+}
 export const instrumentArt = (id: string) => library.get(id)
 export function heldInstrumentArt(id?:string) {
   return id ? library.get(id) : undefined

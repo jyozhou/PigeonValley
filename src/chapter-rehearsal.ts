@@ -2,14 +2,13 @@ import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { MAX_HP } from './config.ts'
 import type { Loadout } from './content.ts'
 import { chapterPlaces } from './flight-journal.ts'
-import { bossChapters, chapters } from './migration-chapters.ts'
+import { bossChapters } from './migration-chapters.ts'
 import { ROOM_LAYOUT, travel } from './room-world.ts'
 import { SaveJournal, type Profile, type Run } from './save.ts'
 
 const stages = [
   { region: 'wind', entry: 'gate', boss: 'bell' },
   { region: 'hollow', entry: 'kiln', boss: 'heart' },
-  ...chapters.map(({region,sites}) => ({region,entry:sites[0].id,boss:sites[5].id})),
 ] as const
 
 export const chapterTrips = stages.map(stage => ({

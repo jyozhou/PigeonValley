@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
-import { nativeMotifs } from '../src/sound-cues.ts'
+import { effectCues, nativeMotifs, shotTimbres, shotVariants } from '../src/sound-cues.ts'
 
 const target = process.argv[2] ?? 'all'
 const serve = process.argv.includes('--serve')
@@ -16,8 +16,8 @@ if (!['web', 'wechat', 'all'].includes(target) || (serve && target !== 'web')) {
 }
 validateContent()
 validateCampaigns()
-// Remove retired soundtrack outputs when upgrading an existing local build.
-async function removeRetiredAudio(out) {
+// Discard artwork and cues left by an earlier build in these generated directories.
+async function removeRetiredAssets(out) {
   const entries = async dir => {
     try { return await readdir(dir, { withFileTypes: true }) }
     catch (error) { if (error.code === 'ENOENT') return []; throw error }
@@ -35,16 +35,20 @@ async function removeRetiredAudio(out) {
   if (!(await entries(music)).length) {
     try { await rmdir(music) } catch (error) { if (error.code !== 'ENOENT') throw error }
   }
-  for (const file of await entries(out + '/sound')) {
-    if (file.isFile() && /^(?:music-.+|seal-.+|homecoming)\.(?:wav|mp3)$/.test(file.name))
+  const gallery = new Set(await readdir('art/gallery'))
+  for (const file of await entries(out + '/gallery'))
+    if (file.isFile() && /\.(?:png|jpg)$/.test(file.name) && !gallery.has(file.name))
+      await rm(out + '/gallery/' + file.name)
+  const cues = new Set([...effectCues, ...shotTimbres.flatMap(voice => shotVariants.map(level => `shot-${voice}-${level}`))])
+  for (const file of await entries(out + '/sound'))
+    if (file.isFile() && /\.(?:wav|mp3)$/.test(file.name) && !cues.has(file.name.slice(0, -4)))
       await rm(out + '/sound/' + file.name)
-  }
   for (const file of ['soundtrack.html', 'album.js', 'album.js.map'])
     await rm(out + '/' + file, {force:true})
 }
 
 async function prepare(name, out = 'dist/' + name) {
-  await removeRetiredAudio(out)
+  await removeRetiredAssets(out)
   await mkdir(out, { recursive: true })
   await mkdir(out + '/gallery', { recursive: true })
   if (!serve) await writeSounds(out + '/sound')

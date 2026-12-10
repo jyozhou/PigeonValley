@@ -1,10 +1,8 @@
 import sparrow from '../art/gallery/nest-sparrow.png'
-import tern from '../art/gallery/nest-tern.png'
-import starling from '../art/gallery/nest-starling.png'
 import type {NestFlight,NestState} from './nest-flight.ts'
 import {inside,type Point,type Rect} from './math.ts'
 
-export const nestSheets={'nest-sparrow':sparrow,'nest-tern':tern,'nest-starling':starling}
+export const nestSheets={'nest-sparrow':sparrow}
 export type NestArtId=keyof typeof nestSheets
 
 export function paintNest(ctx:CanvasRenderingContext2D,nest:NestFlight,state:NestState|undefined,body:Point,
@@ -31,7 +29,7 @@ export function paintNest(ctx:CanvasRenderingContext2D,nest:NestFlight,state:Nes
     ctx.imageSmoothingEnabled=false
     ctx.drawImage(sheet,cel*48,0,48,48,-16,-16,32,32)
   }else{
-    ctx.fillStyle=nest.species.bird==='starling'?'#af98cf':nest.species.bird==='tern'?'#ddd7d7':'#b88d72'
+    ctx.fillStyle='#b88d72'
     ctx.fillRect(-6,-3,11,7);ctx.fillRect(1,-6,6,6);ctx.fillRect(-10,-1,6,3)
     ctx.fillStyle='#f1bd7e';ctx.fillRect(7,-4,3,2)
   }

@@ -57,7 +57,17 @@
     #favorite { padding:5px 10px; font-size:13px; white-space:nowrap }
     #favorite[aria-pressed=true] { color:var(--gold); border-color:#ad9466 }
     p { margin:8px 0 14px }
-    #attributes { display:flex; flex-wrap:wrap; gap:3px 13px; font-size:13px; color:var(--quiet); min-height:20px }
+    #attacks,#attributes { margin:10px 0 }
+    #attacks > div { padding:7px 0; border-top:1px solid var(--line) }
+    #attacks dt { display:flex; justify-content:space-between; gap:8px; font-weight:600; color:var(--gold) }
+    #attacks dt span { color:var(--paper); font-size:13px; font-variant-numeric:tabular-nums }
+    #attacks dd { margin:2px 0 0; font-size:14px }
+    #attributes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px 12px }
+    #attributes dt { font-size:12px; color:var(--quiet) }
+    #attributes dd { margin:1px 0 0; font-size:14px; font-variant-numeric:tabular-nums }
+    #attacks:empty,#attributes:empty,#description:empty { display:none }
+    #grade-effects summary { cursor:pointer; color:var(--gold); font-size:13px }
+    #grade-effects ul { margin:6px 0; padding-left:20px; font-size:13px }
     .route { border-top:1px solid var(--line); padding:15px 21px 19px; background:#182923 }
     .fields { display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:10px }
     .fields label { font-size:13px; color:var(--quiet) }
@@ -112,8 +122,9 @@
         <div class="portrait"><canvas id="portrait" width="120" height="120" aria-hidden="true"></canvas></div>
         <div class="detail"><div id="family"></div><div class="title"><h2 id="gear-name"></h2>
           <button type="button" id="favorite">留选</button></div>
-          <p id="description"></p><button type="button" id="hear-beat" hidden>听一遍节拍</button><span id="beat-lights" hidden aria-hidden="true"></span>
-          <div id="attributes"></div></div>
+          <dl id="attacks" aria-label="攻击方式"></dl><dl id="attributes" aria-label="武器参数"></dl>
+          <p id="description"></p><details id="grade-effects" hidden><summary>已继承的品质效果</summary><ul></ul></details>
+          <button type="button" id="hear-beat" hidden>听一遍节拍</button><span id="beat-lights" hidden aria-hidden="true"></span></div>
         <div class="route"><div class="fields">
           <label>场地<select id="arena"></select></label>
           <label>地图种子<input id="seed" inputmode="numeric" type="text" maxlength="10" value="350"></label>

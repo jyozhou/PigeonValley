@@ -2,10 +2,9 @@ import {guardianGifts} from './guardian-relics.ts'
 import type {Impression} from './score-margins.ts'
 import type {BellSpec,Conduct} from './answering-bells.ts'
 import type {TimedPhrase} from './playing-beat.ts'
-import { migrationEnemies, migrationRooms, type EncounterMotion, type MigrationRegion } from './migration-chapters.ts'
+import { rookeryEnemies, type EncounterMotion } from './migration-chapters.ts'
 import type { Element } from './gear-effects.ts'
 import type { StringNeedle } from './flight-strings.ts'
-import type { HabitatDeck } from './habitat-contours.ts'
 import type { RoadInstrument } from './road-instruments.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
 import { affixes, defense, resolveModifiers, validAffixes, type GearStats } from './gear-effects.ts'
@@ -19,7 +18,16 @@ import {crossingRooms} from './coastal-crossings.ts'
 import { tideCourtRoom, tideOwl } from './tide-court.ts'
 export type GearSlot = 'weapon' | 'accessory'
 
+export type NoteShape =
+  | { kind: 'homing'; turnRate: number; sight: number }
+  | { kind: 'beam'; reach: number | 'edge' }
+  | { kind: 'blast'; radius: number; growth: number; splashScale: number; terrain: boolean }
+  | { kind: 'fan'; reach: number; halfAngle: number }
+  | { kind: 'vortex'; orbitRadius: number; radius: number; durability: number; duration: number; angularSpeed: number }
+
 export interface Shot {
+  shape?: NoteShape
+  powerScale?: number
   count: number
   spread: number
   gap: number
@@ -49,6 +57,8 @@ export function shotCurve(shot: Shot, index: number) {
   return (shot.curve ?? 0) * (shot.mirrorCurve && index === 1 ? -1 : 1)
 }
 export interface Instrument {
+  notesPerTier?: number
+  traitName?: string
   id: string
   name: string
   family: string
@@ -68,15 +78,62 @@ export const returnBell = {
   ordinary: { kind: 'ordinary', reach: 132, radius: 30, ticks: 12 },
   super: { kind: 'super', reach: 160, radius: 40, ticks: 14 },
   damageSteps: [1, 1.45, 1.9], eyeRadius: 13, eyeTicks: 180,
-  followTicks: 120, markTicks: 180, targetRange: 180,
+  followTicks: 120, markTicks: 180, targetRange: 180, chainEyeTicks: 90,
+  markDamage: 2, eyeBlades: 5, superChance: .2, ordinaryLimit: 2,
 } as const
-export function bellPanel(roll = 2) {
-  return { damage: (18 + roll % 5) / 10, hastePercent: Math.floor(roll / 5) }
+export const bellEditions = [
+  { id:returnBell.id, rank:1, quality:'白', color:'#c1f2dc', effects:['羽印持续 3 秒','穿眼追加最强普通斩'], notes:'回旋斩擦过风眼，就能再使出一次最强普通斩。' },
+  { id:'return-bell-green', rank:2, quality:'绿', color:'#9bea9d', effects:['起跳时射出铃羽','破印追加 2 倍攻击'], notes:'起跳也能射出铃羽。回旋斩击碎敌人身上的羽印，追加两倍基础攻击伤害。' },
+  { id:'return-bell-blue', rank:3, quality:'蓝', color:'#8bd4ff', effects:['穿眼散出 5 枚铃羽'], notes:'穿过风眼，五枚铃羽便向四周散开。折回扫过带羽印的敌人，就能引爆羽印。' },
+  { id:'return-bell-purple', rank:4, quality:'紫', color:'#d8b4ff', effects:['满蓄松手多存一斩','每斩首击 20% 存超级斩','普通存 2，超级存 1'], notes:'蓄满松手先存一次最强普通斩，穿眼再存一次。每斩首次命中有 20% 概率存一次超级斩，点按或短划优先用掉超级斩。' },
+  { id:'return-bell-gold', rank:5, quality:'金', color:'#ffdb88', effects:['穿眼再生风眼 1.5 秒'], notes:'穿眼收招时，身旁会再开一枚风眼。在 1.5 秒内用下一斩穿过去，便能再接一斩。' },
+] as const
+const bellById = new Map<string,typeof bellEditions[number]>(bellEditions.map(edition => [edition.id,edition]))
+export const bellEdition = (id: string) => bellById.get(id)
+const bellDropWeights = [10,7,4,2,1]
+export function pickGear<T extends { id: string }>(items: readonly T[], rng: () => number): T | undefined {
+  if (!items.length) return
+  const weight = (item: T) => bellDropWeights[(bellEdition(item.id)?.rank ?? 1)-1]
+  let ticket = rng()*items.reduce((sum,item)=>sum+weight(item),0)
+  for (const item of items) {
+    ticket -= weight(item)
+    if (ticket < 0) return item
+  }
 }
-export const instruments: Instrument[] = [{
-  id: returnBell.id, name: '回翎铃', family: '手铃 · 白色', voice: 'chime', color: '#c1f2dc',
-  notes: '点按发射幻刃，向后拉蓄力回旋。满蓄留下三秒风眼，松手使出超级回旋斩。任一回旋斩扫中风眼，可追加一次最强普通斩。',
+export function bellPanel(roll = 2, rank = 1) {
+  return { damage: (18 + (rank-1)*2 + roll % 5) / 10, hastePercent: (rank-1)*2 + Math.floor(roll / 5) }
+}
+const bellTechniques = { tap:'射出铃羽，命中留下羽印。', charge:'松手回旋，反向拖动选向。蓄满留风眼、出超级斩。' }
+type CatalogInstrument = Instrument & { techniques: Record<'tap'|'charge',string> }
+const tracker = { kind:'homing', turnRate:4.8, sight:245 } as const
+export const instruments: CatalogInstrument[] = [...bellEditions.map(({id, rank, quality, color, notes}): CatalogInstrument => ({
+  id, name: rank===1 ? '回翎铃' : quality+'·回翎铃', family: '手铃 · '+quality+'色', voice: 'chime', color,
+  notes, techniques:bellTechniques,
   tap: { ...shot(1, 0, 0, 320, .8), life: 52 }, charge: shot(1, 0, 0, 560, 2), cooldown: 8,
+})), {
+  id:'swallow-whistle', name:'唤燕哨', family:'管乐', voice:'reed', color:'#9dd9f4', cooldown:12,
+  traitName:'燕归群', notes:'哨音会转向附近可见的敌人。蓄力每升一级，多放出一枚追音，每枚的伤害也会提高。',
+  techniques:{tap:'吹出一枚会转弯追敌的燕音。', charge:'放出一束追音，蓄力越久，数量越多、单枚越强。'},
+  tap:{...shot(1,0,0,260,1.3),life:78,shape:tracker},
+  charge:{...shot(2,45,0,245,1.5),life:98,shape:tracker}, notesPerTier:1,
+}, {
+  id:'prism-fork', name:'星棱音叉', family:'击乐', voice:'chime', color:'#c6bcff', cooldown:13,
+  traitName:'一线穿星', notes:'光束瞬间贯穿直线上的敌人，遇实墙停下。蓄力把短光束延伸到房间边缘，等级决定伤害。',
+  techniques:{tap:'敲出一道近程贯穿光束。', charge:'放出直抵墙面的长光束，沿线敌人全部受击。'},
+  tap:{...shot(1,0,0,360,1.7),shape:{kind:'beam',reach:104}},
+  charge:{...shot(1,0,0,360,3),shape:{kind:'beam',reach:'edge'}},
+}, {
+  id:'ember-drum', name:'余烬手鼓', family:'击乐', voice:'drum', color:'#ffa77d', cooldown:19,
+  traitName:'落火成花', notes:'慢行的火种命中敌人时炸开。蓄力火种碰墙也会引爆，等级越高，直击和爆炸越重，波及越远。',
+  techniques:{tap:'送出一枚慢速火种，命中敌人后小范围爆炸。', charge:'送出碰敌或碰墙即爆的火种，蓄力提高威力和爆炸范围。'},
+  tap:{...shot(1,0,0,170,2),life:115,shape:{kind:'blast',radius:28,growth:0,splashScale:.75,terrain:false}},
+  charge:{...shot(1,0,0,181,3),life:155,shape:{kind:'blast',radius:42,growth:15,splashScale:.85,terrain:true}},
+}, {
+  id:'gale-fan', name:'团风铃扇', family:'手铃扇', voice:'zither', color:'#96e4c8', cooldown:14,
+  traitName:'风绕巢', notes:'每级蓄力多唤一枚护身风涡。风涡可穿过地形，碰敌即散，每枚最多拦下三发敌弹，三秒后消散。',
+  techniques:{tap:'挥出短程扇形风浪，扫中面前一片敌人。', charge:'唤出随身旋转的风涡，撞敌造成伤害，也能拦下敌弹。'},
+  tap:{...shot(1,0,0,300,2.1),shape:{kind:'fan',reach:78,halfAngle:Math.PI*.28}},
+  charge:{...shot(1,0,0,300,3),shape:{kind:'vortex',orbitRadius:38,radius:10,durability:3,duration:180,angularSpeed:3.9}}, notesPerTier:1,
 }]
 export const instrumentById = (id: string) => instruments.find(instrument => instrument.id === id)
 
@@ -100,7 +157,7 @@ export interface ChargeAttack extends PlayedGear {
 export function shotOutput(shot: Shot, level: number, notesPerTier = 0) {
   const stages = CHARGE_STAGES.length
   const bonus = level ? CHARGE_STAGES[Math.min(level, stages) - 1].bonusDamage + Math.floor(Math.max(0, level - stages) / 2) : 0
-  return { count: Math.min(24, shot.count + notesPerTier * Math.max(0, level - 1)), damage: shot.damage + bonus }
+  return { count: Math.min(24, shot.count + notesPerTier * Math.max(0, level - 1)), damage: shot.damage + bonus * (shot.powerScale ?? 1) }
 }
 export interface Accessory extends Gear {
   ammo: number
@@ -153,17 +210,18 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
     reply.effects.push({ element, kind: response, value: response === 'bonus' ? .35 : 1, requiresStatus: true })
   }
   const sum = (field: keyof GearStats) => (quick.stats[field] ?? 0) + (held.stats[field] ?? 0) + (charm.stats[field] ?? 0)
+  const bell = bellEdition(loadout.weapon)
+  const { damage: baseDamage, hastePercent } = bellPanel(loadout.weaponRoll,bell?.rank)
   const scaleShot = (base: Shot, stats: GearStats): Shot => {
     const speed = 1 + (stats.speed ?? 0)
     const life = stats.range || stats.speed ? Math.round((base.life ?? 165) * (1 + (stats.range ?? 0)) / speed) : base.life
-    return { ...base, speed: base.speed * speed, life, damage: base.damage * (1 + (stats.attack ?? 0)),
+    const powerScale = (base.shape ? baseDamage / bellPanel().damage : 1) * (1 + (stats.attack ?? 0))
+    return { ...base, speed: base.speed * speed, life, damage: base.damage * powerScale, powerScale,
       pierce: base.pierce + (accessory.extraPierce ?? 0) }
   }
   const maxCharge = Math.min(10, CHARGE_STAGES.length + (held.stats.chargeLevels ?? 0))
-  const { damage: baseDamage, hastePercent } = bellPanel(loadout.weaponRoll)
-  const bell = loadout.weapon === returnBell.id
-  const chargeSpeed = 1 + Math.min(1.2, sum('haste') + (bell ? hastePercent / 100 : 0))
-  const chargeTimes = loadout.weapon === returnBell.id ? returnBell.thresholds.map(ms => Math.round(Math.ceil(ms * 60 / (1000 * chargeSpeed)) * TICK_MS * 1000) / 1000) : Array.from({ length: maxCharge }, (_, index) =>
+  const chargeSpeed = 1 + Math.min(1.2, sum('haste') + (tap.id ? hastePercent / 100 : 0))
+  const chargeTimes = bell ? returnBell.thresholds.map(ms => Math.round(Math.ceil(ms * 60 / (1000 * chargeSpeed)) * TICK_MS * 1000) / 1000) : Array.from({ length: maxCharge }, (_, index) =>
     Math.ceil((CHARGE_STAGES[0].ms + index * (CHARGE_STAGES[1].ms - CHARGE_STAGES[0].ms)) / chargeSpeed))
   const protection = accessory.protectionScale * (1 + sum('protection'))
   return {
@@ -172,7 +230,7 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
     maxAmmo: tap.id ? 6 + accessory.ammo + sum('ammo') : 0, ammoRegenTicks: Math.round(28 * accessory.reloadScale / (1 + sum('reload'))),
     flightScale: accessory.flightScale, invulnerableTicks: Math.round(feel.invulnerableTicks * protection),
     stompProtectionTicks: Math.round(feel.stompProtectionTicks * protection), defenseTicks: Math.round(defense.protection * protection),
-    chargeTimes, chargeSpeed, critChance: Math.min(.75, sum('crit')), critPower: 1.65 + sum('critDamage'),
+    bellRank: bell?.rank ?? 0, chargeTimes, chargeSpeed, critChance: Math.min(.75, sum('crit')), critPower: 1.65 + sum('critDamage'),
     shield: Math.min(defense.maxShield, sum('shield')), parry: sum('parry') > 0,
     jumpShot: sum('jumpShot'), revenge: sum('revenge'), stompBurst: sum('stompBurst'),
     coinsBonus: sum('coins'), bargain: sum('bargain'), tapElements: quick.effects, chargeElements: held.effects,
@@ -247,7 +305,7 @@ export const enemies: EnemyDefinition[] = [
   ] },
   tideOwl,
   ...tideApproachEnemies,
-  ...migrationEnemies,
+  ...rookeryEnemies,
 ]
 export const enemyById = (id: string) => enemies.find(enemy => enemy.id === id)
 
@@ -256,7 +314,7 @@ export interface Room {
   name: string
   hint: string
   kind: 'training' | 'combat' | 'boss'
-  region?: 'wind' | 'hollow' | 'tidal' | MigrationRegion
+  region?: 'wind' | 'hollow' | 'tidal'
   form?: RoomForm
   card?: RoomCard
   enemyEnergy?: number
@@ -268,7 +326,6 @@ export interface Room {
   bounds?: Rect
   contour?: Rect[]
   attachedPlatforms?: Rect[]
-  decks?: HabitatDeck[]
   start: Point
   platforms: Rect[]
   spawns: (Point & { enemy: string })[]
@@ -372,7 +429,6 @@ export const rooms: Room[] = [
   ...expeditionRooms,
   tideCourtRoom,
   ...tideApproachRooms,
-  ...migrationRooms,
   ...crossingRooms,
 ]
 
