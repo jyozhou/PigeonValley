@@ -1,13 +1,13 @@
 import { build, context } from 'esbuild'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
-import { effectCues, nativeMotifs, shotVoices, shotVariants } from '../src/sound-cues.ts'
+import { nativeMotifs } from '../src/sound-cues.ts'
 
 const target = process.argv[2] ?? 'all'
 const serve = process.argv.includes('--serve')
@@ -16,40 +16,15 @@ if (!['web', 'wechat', 'all'].includes(target) || (serve && target !== 'web')) {
 }
 validateContent()
 validateCampaigns()
-// Discard artwork and cues left by an earlier build in these generated directories.
-async function removeRetiredAssets(out) {
-  const entries = async dir => {
-    try { return await readdir(dir, { withFileTypes: true }) }
-    catch (error) { if (error.code === 'ENOENT') return []; throw error }
-  }
-  const music = out + '/music'
-  for (const pack of await entries(music)) {
-    if (!pack.isDirectory()) continue
-    const dir = music + '/' + pack.name
-    for (const file of await entries(dir)) {
-      if (file.isFile() && (file.name.endsWith('.mp3') || file.name === 'game.js'))
-        await rm(dir + '/' + file.name)
-    }
-    if (!(await entries(dir)).length) await rmdir(dir)
-  }
-  if (!(await entries(music)).length) {
-    try { await rmdir(music) } catch (error) { if (error.code !== 'ENOENT') throw error }
-  }
-  const gallery = new Set(await readdir('art/gallery'))
-  for (const file of await entries(out + '/gallery'))
-    if (file.isFile() && /\.(?:png|jpg)$/.test(file.name) && !gallery.has(file.name))
-      await rm(out + '/gallery/' + file.name)
-  const cues = new Set([...effectCues, ...shotVoices.flatMap(voice => shotVariants.map(level => `shot-${voice}-${level}`))])
-  for (const file of await entries(out + '/sound'))
-    if (file.isFile() && /\.(?:wav|mp3)$/.test(file.name) && !cues.has(file.name.slice(0, -4)))
-      await rm(out + '/sound/' + file.name)
-  for (const file of ['soundtrack.html', 'album.js', 'album.js.map'])
-    await rm(out + '/' + file, {force:true})
-}
+const outputDirectories = new Set(['web', 'wechat', 'web-dev'].map(name => resolve('dist', name)))
 
 async function prepare(name, out = 'dist/' + name) {
-  await removeRetiredAssets(out)
+  if (!outputDirectories.has(resolve(out))) throw new Error('Unexpected build output directory')
   await mkdir(out, { recursive: true })
+  for (const entry of await readdir(out)) {
+    if (name === 'wechat' && entry === 'project.private.config.json') continue
+    await rm(resolve(out, entry), { recursive: true, force: true, maxRetries: 3, retryDelay: 150 })
+  }
   await mkdir(out + '/gallery', { recursive: true })
   if (!serve) await writeSounds(out + '/sound')
   if (name === 'wechat') {
