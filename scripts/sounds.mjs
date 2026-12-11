@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { effectCues, shotVariants, shotTimbres } from '../src/sound-cues.ts'
-import { fieldVoices } from './instrument-tones.mjs'
+import { effectCues, shotVariants, shotVoices } from '../src/sound-cues.ts'
 
 const rate = 16000
 const tau = Math.PI * 2
@@ -15,7 +14,6 @@ const cues = {
 }
 
 const voices = {
-  ...fieldVoices,
   harp: {
     midi: 74, reply: 7, length: .12, attack: .0035, decay: 3.6, gain: .23,
     tone: (phase, time, drive) =>
@@ -86,25 +84,15 @@ const motifs = {
   'bellows-draw':[note('drum',49,0,.105,.70,.20),note('horn',55,.03,.14,.35,.12)],
   'bellows-fire':[note('drum',43,0,.17,.72,.68),note('horn',50,.04,.22,.60,.65),note('zither',62,.091,.14,.37,.38)],
   'basin-song':[note('chime',69,0,.24,.73,.15),note('chime',81,.09,.31,.51,.12),note('reed',76,.14,.21,.29,.18)],
-  'ice-hairline':[note('chime',93,0,.066,.81,.53),note('chime',87,.061,.091,.58,.32),note('chime',94,.137,.17,.36,.2)],
   'post-answer':[note('reed',76,0,.068,.54,.17),note('harp',83,.081,.14,.61,.32)],
-  'ink-dry':[note('zither',74,0,.065,.54,.20),note('harp',74,.028,.06,.34,.16)],
-  'ink-answer':[note('zither',74,0,.092,.63,.26),note('harp',81,.053,.13,.72,.28)],
   'chick-sparrow':[note('reed',87,0,.054,.72),note('reed',92,.08,.076,.61),note('harp',87,.09,.05,.35)],
   'nest-home':[note('harp',71,0,.19,.68),note('reed',78,.14,.16,.7),note('harp',83,.32,.35,.77),note('chime',90,.38,.32,.4)],
   'charge-step-1': [note('chime', 74, 0, .088, .74)],
   'charge-step-2': [note('chime', 76, 0, .090, .82)],
   'charge-step-3': [note('chime', 81, 0, .103, .87)],
-  'charge-step-4': [note('chime', 83, 0, .106, .81)],
-  'charge-step-5': [note('chime', 86, 0, .111, .77)],
-  'charge-step-6': [note('chime', 88, 0, .113, .73)],
-  'charge-step-7': [note('chime', 79, 0, .111, .78), note('harp', 86, .032, .081, .47)],
-  'charge-step-8': [note('chime', 83, 0, .115, .74), note('harp', 88, .035, .089, .44)],
-  'charge-step-9': [note('chime', 86, 0, .121, .71), note('harp', 91, .036, .096, .41)],
   'charge-ready': [note('chime', 81, 0, .145, .76), note('harp', 86, .033, .142, .70)],
   guard: [note('drum', 62, 0, .086, .70), note('chime', 74, .009, .145, 1.15, .55)],
   stomp: [note('drum', 50, 0, .138, 1.18, .8), note('zither', 62, .017, .106, .44)],
-  ricochet: [note('drum', 59, 0, .052, .43), note('chime', 84, .011, .115, .72), note('chime', 79, .048, .085, .36)],
   pickup: [note('harp', 76, 0, .092, .74), note('chime', 81, .041, .140, .91)],
   portal: [note('horn', 57, 0, .196, .60), note('harp', 69, .051, .180, .64), note('chime', 76, .104, .202, .84)],
   'boss-phase': [note('drum', 45, 0, .232, .94), note('horn', 50, .052, .235, .96, .73), note('horn', 57, .134, .187, .56, .89)],
@@ -194,14 +182,14 @@ function replyWave(voice) {
 export async function writeSounds(path) {
   const clips = [
     ...Object.entries(cues).map(([id, cue]) => [id, () => cueWave(id, cue)]),
-    ...Object.keys(voices).flatMap(voice => [
+    ...shotVoices.flatMap(voice => [
       ...shotTiers.map((tier, index) => [`shot-${voice}-${index}`, () => shotWave(voice, tier)]),
       [`shot-${voice}-reply`, () => replyWave(voice)],
     ]),
     ...Object.entries(motifs).map(([id, notes]) => [id, () => arrangementWave(notes)]),
   ]
   const expected = new Set([...effectCues,
-    ...shotTimbres.flatMap(voice => shotVariants.map(variant => `shot-${voice}-${variant}`))])
+    ...shotVoices.flatMap(voice => shotVariants.map(variant => `shot-${voice}-${variant}`))])
   for (const [id] of clips) if (!expected.delete(id)) throw new Error('Unknown or repeated sound asset ' + id)
   if (expected.size) throw new Error('Missing sound assets ' + [...expected].join(', '))
   await mkdir(path, { recursive: true })

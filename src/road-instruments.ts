@@ -64,12 +64,12 @@ export function tideDrag(d:RoadStop,p:Point,tick:number){
   const radius=basinRadius(d),dx=p.x-d.x-d.side*radius*.66,dy=(p.y-d.y+7)*1.22
   return roadActive(d,tick) && dx*dx+dy*dy<radius*radius ? .24 : 1
 }
-interface Traveling extends Point {radius:number;hostile:boolean;charged?:boolean;orbit?:unknown;lifted?:true}
+interface Traveling extends Point {radius:number;hostile:boolean;charged?:boolean;lifted?:true}
 export function roadContact(d:RoadStop,n:Traveling,to:Point,tick:number){
   let at=Infinity
   if(n.hostile){
     if(d.kind==='vane' && !n.lifted && roadActive(d,tick))at=segmentRect(n,to,roadLane(d))
-  }else if(!n.orbit && (d.kind!=='basin' || n.charged)){
+  }else if(d.kind!=='basin' || n.charged){
     const age=tick-d.last
     if(age>(d.kind==='basin'?171:d.kind==='vane'?123:99) && tick-d.primed>=12)
       at=segmentCircle(n,to,d,10+n.radius)

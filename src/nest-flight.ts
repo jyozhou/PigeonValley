@@ -1,6 +1,5 @@
 import {distance,inside,pad,segmentRect,type Point,type Rect} from './math.ts'
 import type {Room} from './content.ts'
-import type {Offer} from './save.ts'
 import type {EffectSound} from './sound-cues.ts'
 
 interface Fledgling {
@@ -8,7 +7,6 @@ interface Fledgling {
   name:string
   story:string
   call:EffectSound
-  prize?:Offer
 }
 export const nestFlights:Readonly<Partial<Record<string,Fledgling>>>={
   perch:{bird:'sparrow',name:'系红线的麻雀',story:'半截断鸢挂在石沿，小麻雀还在等风停。',

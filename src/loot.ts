@@ -1,25 +1,17 @@
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { TICK_MS } from './config.ts'
-import { accessories, bellEdition, instrumentById, pickGear, resolveLoadout, returnBell, shotCurve, shotHeadings, shotOutput, STARTER_LOADOUT, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
-import { affixById } from './gear-effects.ts'
+import { accessories, bellEdition, instrumentById, pickGear, resolveLoadout, returnBell, shotOutput, STARTER_LOADOUT, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
 import { randomSource } from './math.ts'
 import { equipment, gearSlots, type Offer, type Run } from './save.ts'
 
 export const slotLabels = { weapon: '武器', tap: '点射', charge: '蓄射', accessory: '饰品' }
 
 export function equippedOffer(loadout: Readonly<Loadout>, slot: GearSlot): Offer {
-  const affixes = loadout.affixes?.[slot]
-  return { slot, id: loadout[slot], ...(slot === 'weapon' ? { weaponRoll: loadout.weaponRoll } : {}),
-    ...(affixes?.length ? { affixes: [...affixes] } : {}) }
+  return { slot, id: loadout[slot], ...(slot === 'weapon' ? { weaponRoll: loadout.weaponRoll } : {}) }
 }
 
 export function applyOffer(loadout: Loadout, offer: Offer): Loadout {
-  const { affixes: old, ...base } = loadout
-  const rolls = { ...old }
-  if (offer.slot === 'weapon') base.weaponRoll = offer.weaponRoll
-  delete rolls[offer.slot]
-  if (offer.affixes?.length) rolls[offer.slot] = [...offer.affixes]
-  return { ...base, [offer.slot]: offer.id, ...(Object.keys(rolls).length ? { affixes: rolls } : {}) }
+  return { ...loadout, [offer.slot]: offer.id, ...(offer.slot === 'weapon' ? { weaponRoll: offer.weaponRoll } : {}) }
 }
 
 const decimal = (value: number) => Number(value.toFixed(2))
@@ -28,7 +20,7 @@ const shotRange = (shot: Shot) => Math.round(shot.speed * (shot.life ?? 165) * T
 export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   const stats = resolveLoadout(loadout)
   const definition = equipment(slot, loadout[slot])
-  if (!definition) return { id:'', slot, name:'未装备', family:'空栏', detail:'', color:'#abb7bf', attributes:[], attacks:[], fullChargeTime:'', affixes:[] as string[], pattern:undefined }
+  if (!definition) return { id:'', slot, name:'未装备', family:'空栏', detail:'', color:'#abb7bf', attributes:[], attacks:[], fullChargeTime:'' }
   const shot = slot !== 'accessory' ? stats.tap.shot : undefined
   const weapon = shot && instrumentById(definition.id)
   const charge = stats.charge.shot.damage
@@ -46,14 +38,8 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
     {label:'首级蓄力',value:decimal(stats.chargeTimes[0]/1000)+' 秒'}, {label:'满蓄耗时',value:fullChargeTime},
     ...(stats.bellRank ? [{label:'普通斩距离',value:String(returnBell.ordinary.reach)},{label:'超级斩距离',value:String(returnBell.super.reach)}] : []),
   ] : []
-  const headings = shot && shotHeadings(0, shot)
-  const pattern = shot && headings ? { headings, sequential: shot.gap > 0, radial: shot.spread === 360,
-    phrase: shot.phrase?.kind, falling: !!shot.gravity,
-    curve: shot.curve ?? 0, curves: shot.mirrorCurve ? headings.map((_, index) => shotCurve(shot, index)) : undefined,
-    splash: !!shot.splash, ricochet: !!shot.ricochet,wallAnswer:shot.wallAnswer, aimed: false } : undefined
-  const labels = (loadout.affixes?.[slot] ?? []).map(id => affixById(id)!.label)
   return { id: definition.id, slot, name: definition.name, family: definition.family, detail: definition.notes,
-    color: definition.color, attacks, fullChargeTime, attributes, pattern, affixes: labels }
+    color: definition.color, attacks, fullChargeTime, attributes }
 }
 
 export function loadoutAttributes(loadout: Readonly<Loadout>) {
@@ -90,10 +76,6 @@ export function itemSummary(offer: Offer) {
     const rank = bellEdition(id)?.rank
     if (rank) traits.push(...bellTraits.slice(0, rank))
     else if (item.notes) traits.push({ name: instrumentById(id)?.traitName ?? item.name, detail: item.notes })
-    for (const id of offer.affixes ?? []) {
-      const affix = affixById(id)
-      if (affix) traits.push({ name: affix.badge, detail: affix.label })
-    }
     const isolated = loadoutAttributes(applyOffer(STARTER_LOADOUT, offer))
     isolated.groups.forEach((group, i) => group.forEach((row, j) => {
       const base = neutralGroups[i][j]
@@ -108,7 +90,7 @@ export function itemSummary(offer: Offer) {
 }
 
 /** Another copy of a weapon may have a different, seed-stable roll. */
-export function buildOffers(run: Run, room: Room, bonus: number, previous: readonly Offer[] = []): Offer[] {
+export function buildOffers(run: Run, room: Room, previous: readonly Offer[] = []): Offer[] {
   const rng = randomSource(run.seed ^ Math.imul(run.depth + 1, 0x9e3779b1) ^ (previous.length ? 0x4a97c82e : 0))
   if (run.campaign !== SHOWCASE_CAMPAIGN) {
     const alternatives = room.rewardIds.filter(id => id !== run.loadout.weapon)
@@ -116,18 +98,9 @@ export function buildOffers(run: Run, room: Room, bonus: number, previous: reado
     return items.length ? [{ slot: 'weapon', id: items[Math.floor(rng() * items.length)] }] : []
   }
   const catalog = { weapon: tapAttacks, accessory: accessories }
-  const common = gearSlots.flatMap(slot => catalog[slot].filter(item => !item.chestOnly)
-    .map(item => ({slot,id:item.id})))
-  const distinct = (items: typeof common) => items.filter(item => !previous.some(old => old.slot === item.slot && old.id === item.id))
-  const pick = (items: typeof common) => pickGear(items,rng)
-  const firstPool = distinct(common)
-  const first = pick(firstPool.length ? firstPool : common)
-  if (!first) return []
-  const withRolls = (offer: typeof first): Offer => {
-    return offer.slot === 'weapon' ? { ...offer, weaponRoll: Math.floor(rng() * 20) } : offer
-  }
-  if (room.kind !== 'boss' && !bonus && previous.length < 2) return [withRolls(first)]
-  const otherSlot = (offer: Offer) => offer.slot !== first.slot
-  const second = pick(firstPool.filter(otherSlot))
-  return (second ? [first, second] : [first]).map(withRolls)
+  const common = gearSlots.flatMap(slot => catalog[slot].map(item => ({slot,id:item.id})))
+  const available = common.filter(item => !previous.some(old => old.slot === item.slot && old.id === item.id))
+  const item = pickGear(available.length ? available : common, rng)
+  if (!item) return []
+  return [item.slot === 'weapon' ? { ...item, weaponRoll: Math.floor(rng() * 20) } : item]
 }

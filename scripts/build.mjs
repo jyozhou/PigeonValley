@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { validateContent } from '../src/content.ts'
 import { validateCampaigns } from '../src/campaign.ts'
 import { writeSounds } from './sounds.mjs'
-import { effectCues, nativeMotifs, shotTimbres, shotVariants } from '../src/sound-cues.ts'
+import { effectCues, nativeMotifs, shotVoices, shotVariants } from '../src/sound-cues.ts'
 
 const target = process.argv[2] ?? 'all'
 const serve = process.argv.includes('--serve')
@@ -39,7 +39,7 @@ async function removeRetiredAssets(out) {
   for (const file of await entries(out + '/gallery'))
     if (file.isFile() && /\.(?:png|jpg)$/.test(file.name) && !gallery.has(file.name))
       await rm(out + '/gallery/' + file.name)
-  const cues = new Set([...effectCues, ...shotTimbres.flatMap(voice => shotVariants.map(level => `shot-${voice}-${level}`))])
+  const cues = new Set([...effectCues, ...shotVoices.flatMap(voice => shotVariants.map(level => `shot-${voice}-${level}`))])
   for (const file of await entries(out + '/sound'))
     if (file.isFile() && /\.(?:wav|mp3)$/.test(file.name) && !cues.has(file.name.slice(0, -4)))
       await rm(out + '/sound/' + file.name)
@@ -112,7 +112,7 @@ function previewSounds(out) {
     name: 'preview-sounds',
     setup(builder) {
       builder.onLoad({ filter: /[\\/]platform[\\/]audio\.ts$/ }, async ({ path }) => {
-        const watchFiles = [generator, resolve('scripts/instrument-tones.mjs'), cueFile]
+        const watchFiles = [generator, cueFile]
         try {
           const hash = createHash('sha256')
           for (const input of watchFiles) hash.update(await readFile(input))

@@ -1,13 +1,12 @@
-import { isFinal, roomBenefits, routeOptions, SHOWCASE_CAMPAIGN } from '../src/campaign.ts'
+import { isFinal, routeOptions, SHOWCASE_CAMPAIGN } from '../src/campaign.ts'
 import { accessories, roomById, STARTER_LOADOUT, tapAttacks, type GearSlot } from '../src/content.ts'
 import { MAX_HP } from '../src/config.ts'
 import { buildOffers } from '../src/loot.ts'
 import { merchantWares } from '../src/merchant.ts'
 import { FieldActivity, ROOM_LAYOUT, seededRoom } from '../src/room-world.ts'
 import type { Offer, Run } from '../src/save.ts'
-import { TIDE_COURT_ID } from '../src/tide-court.ts'
 
-export type FindMethod = 'guardian' | 'study' | 'nest' | 'fixedChest' | 'shop' | 'enemy' | 'chest'
+export type FindMethod = 'shop' | 'enemy'
 export interface FieldFind { seed:number; trail:string[]; method:FindMethod; offer:Offer }
 
 export function foragingRun(seed:number,trail:string[]):Run {
@@ -24,13 +23,9 @@ export function chartForage(seed:number,keep:(find:FieldFind)=>void) {
       const run = foragingRun(seed,trail)
       if (isFinal(run)) continue
       const room = seededRoom(roomById(id)!,seed,run.depth,ROOM_LAYOUT)
-      const offers = buildOffers(run,room,roomBenefits(run).bonusRewards)
+      const offers = buildOffers(run,room)
       const world = new FieldActivity(room,seed,run.depth,false,offers)
       const found = (method:FindMethod,offer?:Offer) => { if (offer) keep({seed,trail,method,offer}) }
-      found('guardian',room.guardianGift)
-      found('study',world.score?.study.prize)
-      found('nest',world.nest?.species.prize)
-      found(room.chestGear ? 'fixedChest' : 'chest',world.state.chestLoot)
       found('enemy',offers[0])
       if (world.props.some(p=>p.kind==='shop')) {
         for (const ware of merchantWares(room,seed,run.depth,ROOM_LAYOUT)) found('shop',ware)
@@ -55,8 +50,9 @@ export function readForagingRun(code:string) {
   return isFinal(run) ? undefined : run
 }
 
-const priority:Record<FindMethod,number> = {guardian:0,study:0,nest:0,fixedChest:1,enemy:2,chest:2,shop:3}
-const keyCount=tapAttacks.length+accessories.length
+const priority: Record<FindMethod, number> = {enemy: 0, shop: 1}
+const keyCount = tapAttacks.filter(item => item.id !== STARTER_LOADOUT.weapon).length +
+  accessories.filter(item => item.id !== STARTER_LOADOUT.accessory).length
 
 /** Give the foreground back between seeds. Reuse this shelf for every subsequent selection. */
 export async function findRoutes() {

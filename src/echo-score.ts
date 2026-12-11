@@ -1,25 +1,21 @@
 import type { Room } from './content.ts'
 import { distance, inside, pad, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
-import type { Offer } from './save.ts'
 
-type Figure = 'solo' | 'chord' | 'answer'
+type Figure = 'solo' | 'chord'
 interface Study {
   title:string
   line:string
   color:string
   figure:Figure
   tilt:number
-  prize?:Offer
 }
 export const echoStudies: Readonly<Partial<Record<string,Study>>> = {
   'side-bells': {title:'山雀的第一声',line:'风把一枚小铜铃系在通向山外的路上。',color:'#f6d69a',figure:'solo',tilt:-.3},
   'cool-flue': {title:'拉风箱的人',line:'两只铜口要吃进同一股风，旧炉才肯回答。',color:'#ffa77e',figure:'chord',tilt:-.12},
 }
-export const echoParcel = 'echo-parcel'
 export const figureInstructions:Record<Figure,string> = {
   solo:'让回声穿过一只铃。',
   chord:'用同一道回声穿过两只铃。',
-  answer:'先穿过一羽铃，再从另一方向穿过二羽铃。',
 }
 interface Lane { from:Point; to:Point; angle:number; length:number }
 export interface EchoScore {
@@ -58,12 +54,6 @@ export function createEchoScore(room:Room, anchor:Point,walls:readonly Rect[]):E
   const best=lanes.find(l=>l.length>=117)??lanes.reduce((a,b)=>a.length>=b.length?a:b)
   const along=(l:Lane,ratio:number)=>({x:l.from.x+(l.to.x-l.from.x)*ratio,y:l.from.y+(l.to.y-l.from.y)*ratio})
   const bells=study.figure==='chord'?[along(best,.35),along(best,.72)]:[along(best,.54)]
-  if(study.figure==='answer'){
-    const others=lanes.filter(l=>distance(along(l,.67),bells[0])>=42)
-    const next=others.find(l=>Math.cos(l.angle-best.angle)<.5 && l.length>=90)??others[0]
-    if(!next)return
-    bells.push(along(next,.67))
-  }
   return {study,bells,progress:0}
 }
 
@@ -73,16 +63,13 @@ export function echoEnd(from:Point,here:Point,walls:readonly Rect[]):Point {
 }
 
 /** Respond to a played note at the musician's current position; walls cut off both sound and drawing. */
-export function answerEcho(score:EchoScore, here:Point, tick:number, walls:readonly Rect[]):'miss'|'answered'|'complete'|undefined {
+export function answerEcho(score:EchoScore, here:Point, tick:number, walls:readonly Rect[]):'miss'|'complete'|undefined {
   const from=score.mark
   if(!from || distance(from,here)<24 || score.progress>=score.bells.length)return
   const to=echoEnd(from,here,walls)
-  const crossings=score.bells.map(p=>segmentCircle(from,to,p,13))
-  const before=score.progress
-  if(score.study.figure==='chord'){
-    if(crossings.every(Number.isFinite))score.progress=score.bells.length
-  } else if(Number.isFinite(crossings[score.progress]))score.progress++
-  score.stroke={from,to,tick,hit:score.progress>before}
+  const hit=score.bells.every(bell=>Number.isFinite(segmentCircle(from,to,bell,13)))
+  if(hit)score.progress=score.bells.length
+  score.stroke={from,to,tick,hit}
   // Keep the original note until the next stationary charge, allowing a missed answer to be tried again.
-  return score.progress===score.bells.length?'complete':score.progress>before?'answered':'miss'
+  return hit?'complete':'miss'
 }

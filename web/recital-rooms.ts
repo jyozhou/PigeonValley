@@ -42,4 +42,3 @@ export const recitalRooms:readonly Room[]=[
 export const recitalById=(id:string)=>recitalRooms.find(r=>r.id===id)
 
 export interface Recital { name:string;room:string;seed:number;loadout:Loadout;verse?:number }
-export const writtenParts:readonly Recital[]= []

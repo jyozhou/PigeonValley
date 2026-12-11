@@ -5,7 +5,6 @@ import { guardianPortrait, guardianPortraits } from './guardian-portraits.ts'
 import { flightSheets, hasFlight, paintFlight, type FlightId } from './foe-sprites.ts'
 import {nestSheets,paintNest,type NestArtId} from './nest-art.ts'
 import {crossingArt,hasLandmark} from './crossing-art.ts'
-import {paintScoreSign,paintSoundPool} from './margin-art.ts'
 import { paintManeuver } from './encounter-art.ts'
 import { echoEnd, type EchoScore } from './echo-score.ts'
 import { moveColors,moveHints,rehearsalHint } from './encounter-motion.ts'
@@ -30,7 +29,6 @@ import { paintFloatingTerrain } from './floating-terrain.ts'
 import { drawGearGlyph } from './gear-art.ts'
 import {cardPaper,paintPostcard} from './postcard-art.ts'
 import type {Postcard} from './flight-postcard.ts'
-import { affixById, elementArt, elements, type Element } from './gear-effects.ts'
 import { gearCards, lootStrip, type Button, type CombatViewport, type Game } from './game.ts'
 import { slotLabels, type itemSummary } from './loot.ts'
 import { clamp, distance, inside, pad, randomSource, type Point, type Rect } from './math.ts'
@@ -41,7 +39,6 @@ import { travel, type Drop, type Prop } from './room-world.ts'
 import { equipment, type Offer } from './save.ts'
 import { paintJoinedTerrain, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
 import { paintRoomDepth } from './scene-depth.ts'
-import { TIDE_COURT_ID } from './tide-court.ts'
 
 export interface Viewport {
   width: number
@@ -454,8 +451,7 @@ function echoBells(ctx:Context,score:EchoScore,battle:Battle,reduced:boolean) {
   score.bells.forEach((p,i)=>{
     const sounded=i<score.progress
     const y=p.y+(reduced?0:Math.sin((battle.tick+i*25)/29)*1.25), x=p.x
-    const chosen=score.study.figure!=='answer'||i<=score.progress
-    const metal=sounded?'#d5c9a2':chosen?color:'#83929f'
+    const metal=sounded?'#d5c9a2':color
     line(ctx,x,y-16,x,y-7,metal,1)
     diamond(ctx,x,y-16,2.5,3.6,metal)
     path(ctx,[x-7,y+4,x-5,y+1,x-4,y-5,x-1,y-8,x+3,y-8,x+5,y-3,x+5,y+1,x+8,y+5], '#394456',metal)
@@ -593,7 +589,6 @@ function roomLayers(ctx: Context, battle: Battle, visible: Rect, hollow: boolean
     ctx.restore()
   }
   ctx.restore()
-  for(const pool of battle.pools)paintSoundPool(ctx,pool,battle.tick,reduced)
   if (art.shell) {
     const { layer, area } = art.shell
     ctx.drawImage(layer as unknown as CanvasImageSource, area.x, area.y, area.w, area.h)
@@ -1079,10 +1074,8 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean, pla
   ctx.translate(x, y)
   const scale = r / (boss ? 15 : 13)
   ctx.scale(scale, scale)
-  const move = target.move
   const exposed = tick < (target.exposedUntil ?? 0)
   if (exposed) { ctx.rotate(.13); ctx.translate(0,2) }
-  const lead = move ? clamp((tick-move.start) / (move.release-move.start), 0, 1) : 0
   const flight = hasFlight(data.id) ? data.id : undefined
   const sheet = flight && getFlight(flight)
   if (flight && sheet) paintFlight(ctx,sheet.image,flight,target,tick,playerX,reduced)
@@ -1113,7 +1106,7 @@ function enemy(ctx: Context, target: Target, tick: number, reduced: boolean, pla
   }
 }
 
-function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean, tick: number) {
+function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean) {
   const x = Math.round(bullet.x)
   const y = Math.round(bullet.y)
   const r = bullet.radius
@@ -1183,33 +1176,6 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean, tick: 
     ctx.restore()
     return
   }
-  if (bullet.trace || bullet.needle) {
-    ctx.save()
-    ctx.translate(x,y)
-    ctx.rotate(Math.atan2(bullet.vy,bullet.vx))
-    if (bullet.trace) {
-      path(ctx,[-10,-1.5,-4,-5,2,-4,5,0,0,2,-6,2],bullet.color+'ce')
-      line(ctx,-7,1,4,-1,'#f8e7ed',1.3)
-    } else {
-      line(ctx,-7,0,5,0,bullet.color,2.4)
-      diamond(ctx,4,0,2.8,1.7,'#fff1d4')
-      line(ctx,-8,-2,-5,0,bullet.color,1.3)
-    }
-    ctx.restore()
-    return
-  }
-  if (bullet.nestReady !== undefined) {
-    const ready = tick >= bullet.nestReady
-    path(ctx, [x-8,y, x-5,y+5, x+4,y+5, x+9,y-1, x+2,y+2, x-2,y+2], '#74634d',color)
-    diamond(ctx, x, y-1, ready ? 4 : 2.4, ready ? 6 : 4, color)
-    if (ready && (reducedMotion || tick%40 < 20)) rect(ctx, x, y-5, 2, 2, '#fff4db')
-    return
-  }
-  if (bullet.orbit) {
-    ring(ctx, x, y, 6.5, color + '96', 1.6)
-    sparkle(ctx, x, y, 5, '#fff7df')
-    return
-  }
   const luminous = bullet.charged || bullet.payload?.critical
   const form = bullet.payload?.form
   const length = Math.min(reducedMotion ? 8 : luminous ? 35 : 21, Math.hypot(bullet.vx, bullet.vy) * (luminous ? .042 : .029))
@@ -1230,74 +1196,6 @@ function projectile(ctx: Context, bullet: Bullet, reducedMotion: boolean, tick: 
     line(ctx, -4, 0, 3, 0, '#fff7e4', 1.2)
   }
   ctx.restore()
-}
-
-function elementGlyph(ctx: Context, element: Element, x: number, y: number, size: number) {
-  const { color } = elementArt[element]
-  if (element === 'fire') {
-    path(ctx, [x, y - size * 1.2, x + size * .72, y - size * .26, x + size * .89, y + size * .48,
-      x, y + size, x - size * .85, y + size * .53, x - size * .45, y - size * .23], color, '#503142')
-    diamond(ctx, x, y + size * .33, size * .32, size * .52, '#ffe1a5')
-  } else if (element === 'ice') {
-    for (let axis = 0; axis < 3; axis++) {
-      const dx = Math.cos(axis * Math.PI / 3) * size
-      const dy = Math.sin(axis * Math.PI / 3) * size
-      line(ctx, x - dx, y - dy, x + dx, y + dy, color, 1.7)
-    }
-    diamond(ctx, x, y, size * .32, size * .42, '#f5ffff')
-  } else if (element === 'thunder') {
-    path(ctx, [x + size * .4, y - size, x - size * .8, y + size * .18, x - size * .05, y + size * .18,
-      x - size * .31, y + size, x + size * .93, y - size * .19, x + size * .20, y - size * .19], color, '#564667')
-  } else {
-    circle(ctx, x - size * .21, y + size * .20, size * .66, '#4d6457')
-    ring(ctx, x - size * .21, y + size * .20, size * .66, color, 1.3)
-    circle(ctx, x + size * .58, y - size * .47, size * .30, color)
-  }
-}
-
-function elementImpact(ctx: Context, effect: Effect, t: number, reduced: boolean) {
-  const { x, y, end, radius, element, color = gold } = effect
-  if (end) {
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    const dx = end.x - x, dy = end.y - y
-    if (!reduced) for (let i = 1; i < 6; i++) {
-      const along = i / 6
-      const bend = (i % 2 ? -.07 : .07) * Math.sin(along * Math.PI)
-      ctx.lineTo(x + dx * along - dy * bend, y + dy * along + dx * bend)
-    }
-    ctx.lineTo(end.x, end.y)
-    ctx.strokeStyle = '#37304f'
-    ctx.lineWidth = 5
-    ctx.stroke()
-    ctx.strokeStyle = color
-    ctx.lineWidth = 2.6
-    ctx.stroke()
-    ctx.strokeStyle = '#ffe9fd'
-    ctx.lineWidth = 1
-    ctx.stroke()
-    sparkle(ctx, end.x, end.y, 7 - t * 3, color)
-    return
-  }
-  const wave = 1 - (1 - t) ** 2
-  const extent = radius ? 10 + (radius - 10) * wave : 7 + t * 17
-  if (radius) ring(ctx, x, y, extent, color, 1.75)
-  if (!element) {
-    if (!reduced) for (let i = 0; i < 6; i++) {
-      const angle = i * Math.PI / 3 + .2
-      line(ctx, x + Math.cos(angle) * extent * .73, y + Math.sin(angle) * extent * .73,
-        x + Math.cos(angle) * extent, y + Math.sin(angle) * extent, color)
-    }
-    return
-  }
-  if (!radius) elementGlyph(ctx, element, x, y - 7, 5.8 * (1 - .4 * t))
-  if (reduced) return
-  const count = radius ? 6 : 4
-  for (let i = 0; i < count; i++) {
-    const angle = effect.tick * .14 + i * Math.PI * 2 / count + t * .26
-    const stretch = element === 'fire' || element === 'poison' ? t * 10 : 0
-    elementGlyph(ctx, element, x + Math.cos(angle) * extent, y + Math.sin(angle) * extent - stretch, 4.1 - t * 1.6)
-  }
 }
 
 function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boolean) {
@@ -1376,8 +1274,6 @@ function hitEffects(ctx: Context, effects: Effect[], now: number, reduced: boole
         const a = direction+offset, spread = 6+(reduced?4:19)*t
         feather(ctx,x+Math.cos(a)*spread,y+Math.sin(a)*spread,5-2*t,color)
       }
-    } else if (kind === 'element') {
-      elementImpact(ctx, effect, t, reduced)
     } else {
       const r = effect.radius ? 10 + t * (effect.radius - 10) :
         kind === 'clear' || kind === 'phase' ? 11 + t * 34 : 6 + t * 18
@@ -1707,14 +1603,6 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       path(ctx,[x-4,y+4,x-2,y-2,x+5,y-6,x+3,y,x,y+2], '#c5f4de','#447c80')
       line(ctx,x-3,y+4,x+3,y-3,'#fff7c5',1)
     }
-    if (target.elements) {
-      let index = 0
-      for (const element of elements) {
-        if ((target.elements[element] ?? 0) > battle.tick) {
-          elementGlyph(ctx, element, target.x - 11 + index++ * 7.4, target.y - target.data.radius - 8, 2.9)
-        }
-      }
-    }
   }
   const dash = battle.bellDestination
   if (battle.bellEye) {
@@ -1740,46 +1628,6 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     ctx.stroke()
   }
   if (battle.bellSweep) paintBellSweep(ctx,battle.bellSweep,battle.walls,bounds,reduced)
-  for(const mark of battle.marks)if(inside(mark.bird,nearView))paintScoreSign(ctx,mark,battle.tick,reduced)
-  for(const bell of battle.bells){
-    if(!inside(bell,nearView))continue
-    const {x,y,color}=bell,voice=bell.spec.voice
-    ctx.save()
-    ctx.globalAlpha=Math.min(1,(bell.expires-battle.tick)/18)
-    line(ctx,x,y-7,x+1,y-12,'#ddc8a6',1.2)
-    line(ctx,x+1,y-12,x+4,y-13,'#ddc8a6',1.2)
-    if(voice==='crossing'){
-      ctx.fillStyle='#638589';ctx.fillRect(x-4,y-4,8,9)
-      ctx.fillStyle=color;ctx.fillRect(x-3,y-3,6,6);ctx.fillRect(x-2,y-7,4,3)
-      line(ctx,x-1,y-1,x+1,y-2,'#fff1da',1.3)
-    }else{
-      ctx.fillStyle='#705554';ctx.fillRect(x-5,y,10,4)
-      ctx.fillStyle=color;ctx.fillRect(x-4,y-2,8,5);ctx.fillRect(x-2,y-5,4,5);ctx.fillRect(x-6,y+3,12,2)
-      if(voice==='peal'){ctx.fillStyle='#ff9b70';ctx.fillRect(x-3,y,6,2)}
-      else line(ctx,x+2,y-1,x+1,y-3,'#fff0c9')
-    }
-    diamond(ctx,x,y+7,1.8,2.3,color)
-    ctx.restore()
-  }
-  for (const slot of ['tap','charge'] as const) {
-    const thread = battle.strings[slot]
-    if (thread) {
-      const ink = battle.stats[slot].color
-      if (thread.start) {
-        line(ctx,thread.start.x,thread.start.y,thread.end.x,thread.end.y,ink+'a5',1.65)
-        diamond(ctx,thread.start.x,thread.start.y,2.7,3.8,ink)
-      }
-      diamond(ctx,thread.end.x,thread.end.y,3.6,5,ink)
-      line(ctx,thread.end.x-1,thread.end.y,thread.end.x+1,thread.end.y-2,'#fff1d6',1)
-    }
-    const echo = battle.echoes[slot]
-    if (!echo || !inside(echo,nearView)) continue
-    const color = battle.stats[slot].color
-    diamond(ctx,echo.x,echo.y,6,8,color + '70')
-    line(ctx,echo.x+1,echo.y+1,echo.x+1,echo.y-7,color,1.6)
-    line(ctx,echo.x+1,echo.y-7,echo.x+5,echo.y-5,color,1.6)
-    circle(ctx,echo.x-1.5,echo.y+1.5,2.4,color)
-  }
   for (const v of battle.vortices) {
     if (!inside(v,nearView)) continue
     const r=v.spec.radius
@@ -1799,7 +1647,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     diamond(ctx,0,0,2.2,3.8,'#efffee')
     ctx.restore()
   }
-  for (const bullet of battle.bullets) if (!bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced, battle.tick)
+  for (const bullet of battle.bullets) if (!bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced)
   hitEffects(ctx, effects, now, reduced)
   const manualAim = battle.aimAngle
   const automatic = battle.isAiming && manualAim === undefined ? battle.automaticAim : undefined
@@ -1823,24 +1671,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       const drag = Math.max(0, battle.aimDragDistance - aimDial.extendAfterDrag)
       tip = Math.min(base + 1.8 * drag / COMBAT_ZOOM, edge - 6)
     }
-    const prediction = battle.ricochetAim
-    const reply=battle.wallAnswerAim
-    if(reply){
-      const {turn,tips}=reply
-      tip=Math.min(tip,distance(origin,turn))
-      for(const point of tips)line(ctx,turn.x,turn.y,point.x,point.y,aimColor+'a6',1.5)
-    }
-    if (prediction) tip = Math.min(tip, distance(prediction[0], prediction[1]))
     const tail = rim + .24 * Math.max(0, tip - base)
-    if (prediction) {
-      const [start, turn, end] = prediction
-      const firstLeg = distance(start, turn)
-      ctx.save()
-      ctx.setLineDash?.([8, 6])
-      if (firstLeg > tail) line(ctx, origin.x + tail * unitX, origin.y + tail * unitY, turn.x, turn.y, '#b5dcff95', 1.45)
-      line(ctx, turn.x, turn.y, end.x, end.y, '#9cd3ffb8', 1.65)
-      ctx.restore()
-    }
     if (manualAim !== undefined || dash) {
       ctx.save()
       const behind = rim + 13
@@ -1850,7 +1681,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       path(ctx, [2, -5, 8, 0, 2, 5, 5, 5, 11, 0, 5, -5], '#d0efe1')
       ctx.restore()
     }
-    if (battle.stats.charge.id && battle.stats.charge.mode !== 'guard') {
+    if (battle.stats.charge.id) {
       const color = automatic?.target && !automatic.visible ? '#a7b3c59c' : aimColor
       if (tip > tail) {
         line(ctx, origin.x + tail * unitX, origin.y + tail * unitY, origin.x + tip * unitX, origin.y + tip * unitY, color, 1.5)
@@ -1874,25 +1705,10 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
     if (player.invulnerable && !battle.stompProtected && !reduced && battle.tick % 11 < 4) ctx.globalAlpha = .67
     playerPainter(ctx, player.x, player.y, combatSpriteScale, battle.playerPose, reduced)
     ctx.globalAlpha = 1
-    const slot = battle.isAiming ? 'charge' : 'tap'
-    const accent = battle.stats[slot].accent
-    const beat=battle.beatLight
-    if(beat?.visible){
-      const x=bodyCenter.x+(Math.cos(battle.playerPose.facing)<0?-16:16),y=bodyCenter.y+9
-      const tip=x-3+6*beat.position
-      line(ctx,x-4,y,x+4,y,'#c5c5ba91')
-      line(ctx,tip,y,tip,y-4,beat.open?'#fff2be':beat.color)
-      diamond(ctx,tip-1,y+1,beat.answered?3.1:1.9,beat.open?2.7:1.5,beat.open?'#ffedb2':beat.color)
-    }
-    if (accent && battle.accentCount[slot] === accent.every - 1) {
-      sparkle(ctx, bodyCenter.x + (Math.cos(battle.playerPose.facing) < 0 ? -13 : 13), bodyCenter.y + 2, 3.5, battle.stats[slot].color)
-    }
     if (battle.isAiming) chargeDial(ctx, battle, bodyCenter)
     if (battle.stompProtected) ring(ctx, bodyCenter.x, bodyCenter.y, 21, '#ffe39d9e')
-    if (battle.shieldActive) ring(ctx, bodyCenter.x, bodyCenter.y, 29, '#99e8ee', 2.5)
-    if (battle.parryActive) ring(ctx, bodyCenter.x, bodyCenter.y, 30, '#d5a4ff', 2.5)
   }
-  for (const bullet of battle.bullets) if (bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced, battle.tick)
+  for (const bullet of battle.bullets) if (bullet.hostile && inside(bullet, nearView)) projectile(ctx, bullet, reduced)
   if (game.debug) debugBodies(ctx, battle)
   ctx.restore()
   if (!game.inBattle) return
@@ -2036,20 +1852,12 @@ function roomLootStrip(ctx: Context, game: Game) {
       plate(ctx, left + 73, top + 2, 11, 13, gold, undefined, 2)
       text(ctx, '!', left + 78.5, top + 8, 10, '#253248', 'center', true, 8)
     }
-    const badges = offer.affixes ?? []
     const edition = bellEdition(offer.id)
     if (offer.slot==='weapon') {
       const { damage, hastePercent } = bellPanel(offer.weaponRoll,edition?.rank)
       const values = `攻 ${Math.round(100 * damage / bellPanel().damage)}% · 蓄 ${100 + hastePercent}%`
       text(ctx, values, left+5, top+40, 10, ink, 'left', false, tile.bounds.w-10)
-    } else if (!badges.length) text(ctx, '无词条', left + 7, top + 40, 10, muted)
-    badges.forEach((id, index) => {
-      const affix = affixById(id)!
-      const badgeX = left + 5 + index * 39
-      const tint = affix.element ? elementArt[affix.element.element].color : mint
-      rect(ctx, badgeX, top + 33, 37, 14, tint + '24')
-      text(ctx, affix.badge, badgeX + 18.5, top + 40, 10, tint, 'center', true, 33)
-    })
+    }
   }
   ctx.restore()
   if (!game.lootCount) text(ctx, '本房已无掉落', x + w / 2, y + h / 2, 12, muted, 'center')
@@ -2988,7 +2796,7 @@ export class Renderer {
           previous.amount = undefined
         }
       }
-      const duration = event.amount ? 560 : event.end ? 145 : event.kind === 'element' ? 315 :
+      const duration = event.amount ? 560 : event.end ? 145 :
         event.kind === 'fire' || event.kind === 'ricochet' ? 160 : event.kind === 'clear' || event.kind === 'phase' ? 420 : 210
       this.effects.push({ ...event, began: now, duration })
     }

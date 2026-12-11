@@ -1,4 +1,3 @@
-import { clamp, type Point } from './math.ts'
 import {basinRadius,roadActive,type RoadStop} from './road-instruments.ts'
 
 type Context = CanvasRenderingContext2D

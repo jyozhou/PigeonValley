@@ -6,8 +6,7 @@ import { createEchoScore, echoStudies, type EchoScore } from './echo-score.ts'
 import { earlyFlocks } from './rookery-calls.ts'
 import { ANTIPHON_LAYOUT,CROSSING_LAYOUT,ENSEMBLE_LAYOUT,MARGIN_LAYOUT,NEST_LAYOUT,RELIC_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
 import {crossingById,crossingPlan} from './coastal-crossings.ts'
-import {guardianGifts} from './guardian-relics.ts'
-import {flyWithNest,nestFlights,nestGift,placeNest,type NestFlight,type NestState} from './nest-flight.ts'
+import {flyWithNest,nestFlights,placeNest,type NestFlight,type NestState} from './nest-flight.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
 import {roadInstrumentFor} from './road-instruments.ts'
 import { expeditionStories } from './expedition-rooms.ts'
@@ -90,7 +89,7 @@ const cardSizes = {
   flat: { w: [870, 1140], h: [415, 510] },
 } as const satisfies Record<RoomForm, { w: readonly [number, number]; h: readonly [number, number] }>
 
-function sizedRoom(template: Room, seed: number, depth: number, layout: RoomLayout, card?: RoomCard): Room {
+function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard): Room {
   if (template.kind === 'training') return template
   let roomSalt = 0
   for (const letter of template.id) roomSalt = Math.imul(roomSalt, 31) + letter.charCodeAt(0) | 0
@@ -181,7 +180,7 @@ function sizedRoom(template: Room, seed: number, depth: number, layout: RoomLayo
 
 function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout, card?: RoomCard): Room {
   if (layout === 1) return legacyRoom(template, seed, depth)
-  const room = sizedRoom(template, seed, depth, layout, card)
+  const room = sizedRoom(template, seed, depth, card)
   if (layout === 2 || room.kind !== 'combat' || !room.bounds) return room
   const bounds = room.bounds
 
@@ -427,8 +426,6 @@ export function seededRoom(template: Room, seed: number, depth: number, layout: 
   const shaped:Room = layout >= 6 ? { ...room, bounds, contour, ...joinWallPlatforms(bounds, contour, room.platforms) } :
     { ...room, bounds, contour }
   const populated = card ? populateCardRoom(shaped, seed, depth, layout) : shaped
-  const gift=guardianGifts[room.id]
-  if(layout>=RELIC_LAYOUT && gift)populated.guardianGift=gift
   const instrument=layout>=ROAD_LAYOUT ? roadInstrumentFor(room.id) : undefined
   if(instrument)populated.roadInstrument=instrument
   if(layout>=NEST_LAYOUT && nestFlights[room.id])populated.nestFlight=true
@@ -548,9 +545,8 @@ export class FieldActivity {
   constructor(readonly room: Room, seed: number, depth: number, final: boolean, readonly offers: readonly Offer[], restored?: FieldState) {
     this.props = propsIn(room, seed, depth, final)
     this.solids = solidTerrain(room)
-    const chestLoot = room.chestGear ?? offers[1]
     this.state = restored ? { ...restored, drops: [...restored.drops] } :
-      { chestOpen: false, purchases: 0, drops: [], ...(chestLoot ? { chestLoot } : {}) }
+      { chestOpen: false, purchases: 0, drops: [] }
     const gate=room.nestFlight && this.props.find(p=>p.kind==='portal')
     if(gate)this.nest=placeNest(room,this.solids,this.props,gate)
     if(room.echoStudy) {
@@ -573,8 +569,6 @@ export class FieldActivity {
       const offer = this.offers[0]
       if (offer) this.drop({ id: 'enemy-gear', kind: 'gear', offer, x: target.x, y: target.y - 8 })
     }
-    if(this.room.guardianGift && this.defeated.size===total)
-      this.drop({id:'guardian-relic',kind:'gear',offer:this.room.guardianGift,x:target.x+24,y:target.y})
   }
 
   advanceNest(body:Point,calling:boolean) {
@@ -582,7 +576,6 @@ export class FieldActivity {
     const next=flyWithNest(this.nest,this.state.nest,body,calling,this.solids)
     if(!next || next===this.state.nest)return
     this.state.nest=next
-    if(next==='home' && this.nest.species.prize)this.drop({...this.nest.gate,id:nestGift,kind:'gear',offer:this.nest.species.prize})
     return next
   }
 

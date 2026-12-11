@@ -3,7 +3,7 @@ import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { flightPages, type FlightPage } from './flight-journal.ts'
 import {flightPostcard,type Postcard} from './flight-postcard.ts'
-import { hasEquipment, gearById, resolveLoadout, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
+import { gearById, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, distance, inside, randomSource, segmentRect, type Point, type Rect } from './math.ts'
@@ -16,11 +16,11 @@ import { CheckpointConflict, equipment, expeditionRoom, gearSlots, MAX_LIFE_BONU
 import type { EffectSound } from './sound-cues.ts'
 import { audioLevels } from './audio-levels.ts'
 import { chapterTrips, openChapterJournal, type ChapterTrip } from './chapter-rehearsal.ts'
-import { TIDE_COURT_DEPTH, TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
+import { TIDE_COURT_ID, tideCourtCoda, tideCourtHint, tideEchoReach } from './tide-court.ts'
 import {birdName,readBlow} from './field-notes.ts'
 import {ObservationBook,fieldPoses,observationRoom,type FieldPose} from './observation-book.ts'
 import { marketName, merchantWares } from './merchant.ts'
-import { answerEcho, echoParcel, figureInstructions } from './echo-score.ts'
+import { answerEcho, figureInstructions } from './echo-score.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'collection' | 'story' | 'equipment' | 'route' | 'paused' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook'
 export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; act: () => void
@@ -101,7 +101,6 @@ export class Game {
   world?: FieldActivity
   private fieldCoins = 0
   private fieldEnergy = 0
-  private roomCoinRemainder = 50
   private gainedResources?: { tick: number; coins: number; energy: number }
   private notification?: { text: string; until: number }
   debug = false
@@ -226,13 +225,13 @@ export class Game {
   get purse() { return this.world ? this.fieldCoins : this.run?.coins ?? 0 }
   get energy() { return this.world ? this.fieldEnergy : undefined }
   private get shopGear() { return this.shopWares[this.shopShelf-weaponShelf] }
-  get shopGearPrice() { return this.merchantPrice(stock[this.shopShelf].price) }
+  get shopGearPrice() { return stock[this.shopShelf].price }
   get shopName() { return marketName(this.world?.room.region) }
   get merchantPose() {
     return (this.presentationNow ?? 0) - this.saleAt < 2300 ? 1 : 0
   }
   get resourceGain() { return this.gainedResources }
-  get portalCost() { return Math.max(20, travel.cost - (this.battle?.stats.bargain ?? 0) * 5) }
+  get portalCost() { return travel.cost }
   get portalLocked() { return this.battle?.result !== 'clear' && (this.run?.expedition?.sealed || this.battle?.room.kind === 'boss') }
   get nearestProp() {
     return this.battle && this.world?.nearby(this.battle.reachableBodyCenter, this.battle.result === 'clear')
@@ -361,8 +360,7 @@ export class Game {
       const room = roomById(id)!
       const option = possible.find(choice => choice.room.id === id) ?? roomBenefits({ ...run, room: id, depth })
       const risk = option.kind === 'risk' ? 'risky' as const : option.kind === 'recovery' ? 'safe' as const : 'normal' as const
-      const reward = [option.healing ? `清房恢复 ${option.healing}` : '', option.coins ? `羽币 +${option.coins}` : '',
-        option.bonusRewards && hasEquipment ? '多一件掉落可选' : ''].filter(Boolean).join(' · ')
+      const reward = [option.healing ? `清房恢复 ${option.healing}` : '', option.coins ? `羽币 +${option.coins}` : ''].filter(Boolean).join(' · ')
       const generated = field && run.campaign === SHOWCASE_CAMPAIGN ? seededRoom(room, run.seed, depth, layout) : undefined
       if (!generated?.bounds) return { id, name: room.name, detail: room.hint, risk, reward }
       const { bounds, platforms, contour, attachedPlatforms, start, spawns, form, card } = generated
@@ -371,15 +369,11 @@ export class Game {
       const hidden = bossChapters[id]?.hidden
       const landmarkLabel = hidden ? '可选首领' : tideApproach ? '可赴潮镜庭' :
         room.kind === 'boss' ? '章节首领' : generated.secondFlock ? '两队接唱' : generated.echoStudy ? '回声藏谱' : generated.nestFlight ? '送雏归巢' : undefined
-      const chest = generated.chestGear && gearById(generated.chestGear.slot, generated.chestGear.id)?.name
-      const chestBenefit = chest ? `宝箱含 ${chest}` : ''
-      const trophy=generated.guardianGift && gearById(generated.guardianGift.slot,generated.guardianGift.id)
       const cast = new Map<string,number>()
       for(const seat of spawns)cast.set(seat.enemy,(cast.get(seat.enemy) ?? 0)+1)
       return { id, name: room.name, detail: hidden ? '可选首领 · 听潮鸮' :
           `${card ? room.name + ' · ' : ''}${shape} · ${spawns.length} 敌`,
-        risk, reward: hidden ? [chestBenefit, option.healing && `清房回 ${option.healing} 生命`].filter(Boolean).join(' · ') :
-          card ? [cardBenefit(card), chestBenefit].filter(Boolean).join(' · ') : [reward,trophy&&'遗音 '+trophy.name].filter(Boolean).join(' · '), card, landmarkLabel,
+        risk, reward: hidden && option.healing ? `清房回 ${option.healing} 生命` : card ? cardBenefit(card) : reward, card, landmarkLabel,
         ...(tideApproach ? { tideApproach: true as const } : {}),
         flock:Array.from(cast,([foe,count])=>({foe,count})),
         map: { bounds, platforms, contour: contour && attachedPlatforms ? [...contour, ...attachedPlatforms] : contour,
@@ -475,12 +469,12 @@ export class Game {
           return pick
         })
         if (this.world) actions.push(button('返回房间', 575, () => this.returnToRoom()))
-        else if (run.phase === 'route' && this.canRest(run)) actions.push(button('歇脚回血 · ' + this.shopPrice + ' 羽币', 575, () => this.rest()))
+        else if (run.phase === 'route' && this.canRest(run)) actions.push(button('歇脚回血 · ' + serviceCost + ' 羽币', 575, () => this.rest()))
         return actions
       }
       case 'shop':
         return [...stock.slice(0,weaponShelf + this.shopWares.length).map(({ name, price }, index) => {
-          const cost = this.merchantPrice(price)
+          const cost = price
           const sold = !!((this.world?.state.purchases ?? 0) & 1 << index)
           if (index >= weaponShelf) {
             const offer = this.shopWares[index-weaponShelf]
@@ -806,11 +800,8 @@ export class Game {
         this.playEffect('warn-reply')
       } else if(command.kind==='tap'){
         const result=answerEcho(score,battle.reachableBodyCenter,battle.tick,battle.walls)
-        if(result==='answered')this.playEffect('charge-step-3')
         if(result==='complete'){
-          const stand=world.props.find(p=>p.kind==='echo')!
           world.state.echoComplete=true
-          if(score.study.prize)world.drop({...stand,id:echoParcel,kind:'gear',offer:score.study.prize})
           this.rememberField(()=>{
             this.notice='回声谱已合奏'
             this.playEffect('tide-echo')
@@ -992,13 +983,12 @@ export class Game {
     this.notice = undefined
     this.battle = undefined
     this.world = undefined
-    this.roomCoinRemainder = 50
     this.gainedResources = undefined
     const snapshot = 'field' in run ? run.field : undefined
     if (run.phase !== 'route') {
       const room = expeditionRoom(run)
       this.world = new FieldActivity(room, run.seed, run.depth, isFinal(run),
-        buildOffers(run, room, roomBenefits(run).bonusRewards), snapshot)
+        buildOffers(run, room), snapshot)
       this.fieldCoins = run.coins
       this.fieldEnergy = run.expedition?.energy ?? travel.maxEnergy
       this.battle = new Battle(room, run.loadout, run.hp, run.maxHp, run.seed ^ run.depth)
@@ -1112,7 +1102,7 @@ export class Game {
     if (!this.world) return
     this.world.openChest()
     this.collectResources(true)
-    // Keep a full fare even if the player swaps out a discount after clearing.
+    // Leave enough energy for one departure after clearing the room.
     const energyShortfall = (run.layout ?? 1) >= TIDE_LAYOUT ? Math.max(0, travel.cost - this.fieldEnergy) : 0
     this.grantResources(benefits.coins, energyShortfall)
     battle.player.hp = Math.min(run.maxHp, battle.player.hp + benefits.healing)
@@ -1131,10 +1121,7 @@ export class Game {
   private grantResources(coins: number, energy: number) {
     if (!this.battle || !coins && !energy) return false
     const previousCoins = this.fieldCoins, previousEnergy = this.fieldEnergy
-    // Keep fractional coin credit through the room. The initial half coin rounds the combined total.
-    const credit = this.roomCoinRemainder + coins * (100 + Math.round(this.battle.stats.coinsBonus * 100))
-    this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + Math.floor(credit / 100))
-    this.roomCoinRemainder = credit % 100
+    this.fieldCoins = Math.min(PURSE_LIMIT, this.fieldCoins + coins)
     this.fieldEnergy = Math.min(travel.maxEnergy, this.fieldEnergy + energy)
     const earnedCoins = this.fieldCoins - previousCoins, earnedEnergy = this.fieldEnergy - previousEnergy
     if (!earnedCoins && !earnedEnergy) return false
@@ -1190,7 +1177,6 @@ export class Game {
     if (this.world) this.open(this.battle?.result === 'clear' ? 'field' : 'battle')
   }
 
-  private merchantPrice(price: number) { return Math.max(1, price - (this.battle?.stats.bargain ?? 0)) }
 
   private openShop() {
     const { battle, world, run } = this
@@ -1200,7 +1186,7 @@ export class Game {
     if ((run.layout ?? 0) >= MARKET_LAYOUT) {
       this.shopWares = merchantWares(battle.room,run.seed,run.depth,run.layout)
     } else {
-      const offers = buildOffers({ ...run, seed: (run.seed ^ 0x23ab9ef1) >>> 0 }, battle.room, 1, world.offers)
+      const offers = buildOffers({ ...run, seed: (run.seed ^ 0x23ab9ef1) >>> 0 }, battle.room, world.offers)
       this.shopWares = offers.length ? [offers[run.seed % offers.length]] : []
     }
     this.notice = undefined
@@ -1222,7 +1208,7 @@ export class Game {
     if (this.saving || this.error || (isGear ? this.collectionKind !== 'shop' || index !== this.shopShelf : this.scene !== 'shop') ||
       !world || battle?.result !== 'clear' || !run || isGear && !offer) return
     const flag = 1 << index
-    const price = this.merchantPrice(stock[index].price)
+    const price = stock[index].price
     if (world.state.purchases & flag) return
     if (this.fieldCoins < price) { this.notice = '羽币不足'; return }
     const { player } = battle
@@ -1260,19 +1246,15 @@ export class Game {
     this.save({ ...this.journal.data, run: { ...this.fieldBase(run), phase: 'field', field, hp, coins, expedition, loadout } }, purchase)
   }
 
-  private get shopPrice() {
-    return Math.max(1, serviceCost - (this.run ? resolveLoadout(this.run.loadout).bargain : 0))
-  }
-
   private canRest(run: Extract<Run, { phase: 'route' }>) {
     return run.campaign === SHOWCASE_CAMPAIGN && (run.room === 'bell' || run.room === 'kiln') &&
-      !run.rested && run.hp < run.maxHp && run.coins >= this.shopPrice
+      !run.rested && run.hp < run.maxHp && run.coins >= serviceCost
   }
 
   private rest() {
     const run = this.run
     if (run?.phase !== 'route' || !this.canRest(run)) return
-    this.save({ ...this.journal.data, run: { ...run, coins: run.coins - this.shopPrice,
+    this.save({ ...this.journal.data, run: { ...run, coins: run.coins - serviceCost,
       hp: Math.min(run.maxHp, run.hp + 2), rested: true } })
   }
 

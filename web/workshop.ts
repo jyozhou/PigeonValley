@@ -1,7 +1,6 @@
 import { accessories, bellEdition, bellEditions, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
 import { drawGearGlyph } from '../src/gear-art.ts'
 import { guardianPortrait, guardianPortraits } from '../src/guardian-portraits.ts'
-import {relicSource} from '../src/guardian-relics.ts'
 import {roadHints,roadInstrumentFor} from '../src/road-instruments.ts'
 import { fieldSpeciesFor } from '../src/field-calls.ts'
 import { earlyFlocks } from '../src/rookery-calls.ts'
@@ -37,7 +36,7 @@ try {
 } catch { /* The shelf also works with session-only picks. */ }
 
 const node = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const beatPreview=bindBeatPreview(node<HTMLButtonElement>('hear-beat'),node('beat-lights'))
+const beatPreview=bindBeatPreview(node<HTMLButtonElement>('hear-beat'))
 const forage=bindForaging(node<HTMLDetailsElement>('forage'),node('forage-trails'))
 const arena = node<HTMLSelectElement>('arena')
 const verse=node<HTMLSelectElement>('verse')
@@ -123,9 +122,7 @@ function paintShelf() {
 function paintDetail() {
   const card = equipmentCard(loadout, slot)
   icon(node('portrait'), slot, card.id, 120)
-  const keeper=rooms.find(room=>room.id===relicSource.get(card.id))
-  node('family').textContent = [slotLabels[slot],card.family!=='饰品' && card.family,
-    keeper && keeper.name+'的遗音'].filter(Boolean).join(' · ')
+  node('family').textContent = [slotLabels[slot],card.family!=='饰品' && card.family].filter(Boolean).join(' · ')
   node('gear-name').textContent = card.name
   node('description').textContent = card.detail
   node('forage').hidden=!card.id

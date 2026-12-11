@@ -19,7 +19,6 @@ export const feel = {
   aimRecenterDistance: 4,
   holdPreviewMs: 110,
   flightSpeed: 345,
-  turnWindowTicks: 18,
   tapHopSpeed: 114 * jumpTempo,
   aimDriftSpeed: 46,
   gravity: 415,

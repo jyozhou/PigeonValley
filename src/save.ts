@@ -1,7 +1,6 @@
 import { FIELD, MAX_HP } from './config.ts'
 import { hasRoomAt, isCampaign, isFinal, routeOptions, SHOWCASE_CAMPAIGN, type Campaign } from './campaign.ts'
 import { gearById, STARTER_LOADOUT, roomById, type GearSlot, type Loadout } from './content.ts'
-import { validAffixes } from './gear-effects.ts'
 import { inside, type Rect } from './math.ts'
 import { MARKET_LAYOUT,MIGRATION_LAYOUT,NEST_LAYOUT } from './room-cards.ts'
 import {nestFlights,nestGift} from './nest-flight.ts'
@@ -50,7 +49,9 @@ export interface Profile {
 export const MAX_LIFE_BONUS = 2
 export const PURSE_LIMIT = 99
 export const gearSlots = ['weapon', 'accessory'] as const
-export interface Offer { slot: GearSlot; id: string; weaponRoll?: number; affixes?: readonly string[] }
+function emptyLegacyAffixes(value: unknown) { return value === undefined || Array.isArray(value) && value.length === 0 }
+
+export interface Offer { slot: GearSlot; id: string; weaponRoll?: number }
 
 export interface RunBase {
   seed: number
@@ -90,7 +91,7 @@ function validOffer(offer: unknown): offer is Offer {
   if (!object(offer) || typeof offer.id !== 'string') return false
   if (offer.weaponRoll !== undefined && (offer.slot !== 'weapon' || !count(offer.weaponRoll) || offer.weaponRoll >= 20)) return false
   const slot = gearSlots.find(slot => slot === offer.slot)
-  return slot !== undefined && !!gearById(slot, offer.id) && validAffixes(slot, offer.affixes)
+  return slot !== undefined && !!gearById(slot, offer.id) && emptyLegacyAffixes(offer.affixes)
 }
 
 function validField(value: unknown, bounds: Rect, contour: readonly Rect[] | undefined, room:string, layout?: RoomLayout) {
@@ -130,7 +131,7 @@ function validRun(value: unknown): value is Run | null {
   const affixes = loadout.affixes
   if (affixes !== undefined && (!object(affixes) || Array.isArray(affixes) ||
       Object.keys(affixes).some(key => !gearSlots.some(slot => key === slot)) ||
-      !gearSlots.every(slot => validAffixes(slot, affixes[slot]) && (loadout[slot] || affixes[slot] === undefined)))) return false
+      !gearSlots.every(slot => emptyLegacyAffixes(affixes[slot]) && (loadout[slot] || affixes[slot] === undefined)))) return false
   const layout = value.layout
   if (layout !== undefined && (!isRoomLayout(layout) || campaign !== SHOWCASE_CAMPAIGN)) return false
   const position = { seed, campaign, depth, room, layout }

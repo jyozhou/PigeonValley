@@ -1,17 +1,9 @@
-import {guardianGifts} from './guardian-relics.ts'
-import type {Impression} from './score-margins.ts'
-import type {BellSpec,Conduct} from './answering-bells.ts'
-import type {TimedPhrase} from './playing-beat.ts'
 import { rookeryEnemies, type EncounterMotion } from './migration-chapters.ts'
-import type { Element } from './gear-effects.ts'
-import type { StringNeedle } from './flight-strings.ts'
 import type { RoadInstrument } from './road-instruments.ts'
 import { CHARGE_STAGES, FIELD, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
-import { affixes, defense, resolveModifiers, validAffixes, type GearStats } from './gear-effects.ts'
 import { expeditionRooms } from './expedition-rooms.ts'
 import { inside, pad, type Point, type Rect } from './math.ts'
 import type { RoomCard, RoomForm } from './room-cards.ts'
-import type { Offer } from './save.ts'
 import type { ShotVoice } from './sound-cues.ts'
 import { tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
 import {crossingRooms} from './coastal-crossings.ts'
@@ -37,13 +29,6 @@ export interface Shot {
   life?: number
   curve?: number
   mirrorCurve?: true
-  ricochet?: true
-  wallAnswer?:'rim'|'icicle'
-  gravity?: number
-  phrase?: { after: number; kind: 'return' | 'fork' | 'bloom' | 'seek' | 'nest' }
-  passes?: number
-  tie?: StringNeedle
-  splash?: { radius: number; scale: number }
 }
 
 export function shotHeadings(angle: number, { count, spread }: Shot) {
@@ -137,21 +122,11 @@ export const instruments: CatalogInstrument[] = [...bellEditions.map(({id, rank,
 }]
 export const instrumentById = (id: string) => instruments.find(instrument => instrument.id === id)
 
-export type Loadout = Record<GearSlot, string> & { weaponRoll?: number; affixes?: Partial<Record<GearSlot, readonly string[]>> }
-type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'> & { modifiers?: GearStats; chestOnly?: true; infusion?: Element }
-interface PlayedGear extends Gear {
-  impression?:Impression
-  bell?:BellSpec
-  rhythm?:TimedPhrase
-  echoOrigin?: true
-  retrace?: { samples: number; scale: number }
-  accent?: { every: number; count: number; spread: number; damageScale: number }
-}
-export interface TapAttack extends PlayedGear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
-export interface ChargeAttack extends PlayedGear {
-  conduct?:Conduct
-  shot: Shot; cooldown: number; voice: ShotVoice; mode?: 'ring' | 'orbit' | 'guard'; notesPerTier?: number
-  hush?: { radius: number; angle: number; count: number; reflect?: true }
+export type Loadout = Record<GearSlot, string> & { weaponRoll?: number }
+type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'>
+export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
+export interface ChargeAttack extends Gear {
+  shot: Shot; cooldown: number; voice: ShotVoice; notesPerTier?: number
 }
 
 export function shotOutput(shot: Shot, level: number, notesPerTier = 0) {
@@ -164,26 +139,19 @@ export interface Accessory extends Gear {
   reloadScale: number
   flightScale: number
   protectionScale: number
-  trait?: 'near-note' | 'turn-chime'
-  refrain?: 'stomp-ammo' | 'guard-ammo' | 'kill-ammo' | 'full-charge-ammo' | 'first-hit' | 'finisher' | 'landing-reload' |
-    'duet-ammo' | 'stomp-heal' | 'high-note' | 'new-target' | 'long-rest' | 'empty-reply' | 'frost-coat' | 'guard-counter' | 'bank-note' |
-    'warning-note' | 'long-carry' | 'brush-note' | 'line-reload' | 'beat-ammo' | 'beat-pierce' | 'empty-bell' | 'conduct-notes' | 'caught-ammo' |
-    'ink-tap'|'pool-charge'|'sign-refill'|'pool-length'|'pool-reload'|'signed-field'|'ember-breath'|'wax-step'
-  duet?: { coat: 'tap' | 'charge'; element: Element; response: 'bonus' | 'rupture' }
-  critical?: 'low-life' | 'jump' | 'stomp' | 'low-ammo' | 'full-ammo'
-  extraPierce?: number
+  critChance?: number
+  critDamage?: number
 }
 
 // Empty slots have neutral simulation stats and are never catalog items or rewards.
 const emptyGear = { id:'', name:'未装备', notes:'', family:'空栏', color:'#abb7bf' }
 const silentShot = shot(0,0,0,0,0)
-const emptyTap:TapAttack = { ...emptyGear, voice:'harp', shot:silentShot, cooldown:0, ammoCost:0 }
-const emptyCharge:ChargeAttack = { ...emptyGear, voice:'harp', shot:silentShot, cooldown:0 }
+const emptyTap:TapAttack = { ...emptyGear, voice:'chime', shot:silentShot, cooldown:0, ammoCost:0 }
+const emptyCharge:ChargeAttack = { ...emptyGear, voice:'chime', shot:silentShot, cooldown:0 }
 const emptyCharm:Accessory = { ...emptyGear, ammo:0, reloadScale:1, flightScale:1, protectionScale:1 }
 export const tapAttacks: readonly TapAttack[] = instruments.map(item => ({ ...item, shot: item.tap, ammoCost: 1 }))
 export const chargeAttacks: readonly ChargeAttack[] = instruments.map(item => ({ ...item, shot: item.charge }))
 export const accessories: readonly Accessory[] = []
-export const hasEquipment = !!(tapAttacks.length || chargeAttacks.length || accessories.length)
 
 export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
 export const chargeById = (id: string) => chargeAttacks.find(item => item.id === id)
@@ -198,42 +166,23 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
   const charge = loadout.weapon ? chargeById(loadout.weapon) : emptyCharge
   const accessory = loadout.accessory ? accessoryById(loadout.accessory) : emptyCharm
   if (!tap || !charge || !accessory) throw new Error('Unknown loadout part')
-  const quick = resolveModifiers('tap', tap.modifiers, loadout.affixes?.weapon)
-  const held = resolveModifiers('charge', charge.modifiers, undefined)
-  const charm = resolveModifiers('accessory', accessory.modifiers, loadout.affixes?.accessory)
-  if (tap.infusion) quick.effects.push({ element: tap.infusion, kind: 'inflict', value: 1 })
-  if (charge.infusion) held.effects.push({ element: charge.infusion, kind: 'inflict', value: 1 })
-  if (accessory.duet) {
-    const { coat, element, response } = accessory.duet
-    const [first, reply] = coat === 'tap' ? [quick, held] : [held, quick]
-    first.effects.push({ element, kind: 'inflict', value: 1 })
-    reply.effects.push({ element, kind: response, value: response === 'bonus' ? .35 : 1, requiresStatus: true })
-  }
-  const sum = (field: keyof GearStats) => (quick.stats[field] ?? 0) + (held.stats[field] ?? 0) + (charm.stats[field] ?? 0)
   const bell = bellEdition(loadout.weapon)
   const { damage: baseDamage, hastePercent } = bellPanel(loadout.weaponRoll,bell?.rank)
-  const scaleShot = (base: Shot, stats: GearStats): Shot => {
-    const speed = 1 + (stats.speed ?? 0)
-    const life = stats.range || stats.speed ? Math.round((base.life ?? 165) * (1 + (stats.range ?? 0)) / speed) : base.life
-    const powerScale = (base.shape ? baseDamage / bellPanel().damage : 1) * (1 + (stats.attack ?? 0))
-    return { ...base, speed: base.speed * speed, life, damage: base.damage * powerScale, powerScale,
-      pierce: base.pierce + (accessory.extraPierce ?? 0) }
+  const scaleShot = (base: Shot): Shot => {
+    const powerScale = base.shape ? baseDamage / bellPanel().damage : 1
+    return { ...base, damage: base.damage * powerScale, powerScale }
   }
-  const maxCharge = Math.min(10, CHARGE_STAGES.length + (held.stats.chargeLevels ?? 0))
-  const chargeSpeed = 1 + Math.min(1.2, sum('haste') + (tap.id ? hastePercent / 100 : 0))
+  const maxCharge = CHARGE_STAGES.length
+  const chargeSpeed = 1 + (tap.id ? hastePercent / 100 : 0)
   const chargeTimes = bell ? returnBell.thresholds.map(ms => Math.round(Math.ceil(ms * 60 / (1000 * chargeSpeed)) * TICK_MS * 1000) / 1000) : Array.from({ length: maxCharge }, (_, index) =>
     Math.ceil((CHARGE_STAGES[0].ms + index * (CHARGE_STAGES[1].ms - CHARGE_STAGES[0].ms)) / chargeSpeed))
-  const protection = accessory.protectionScale * (1 + sum('protection'))
   return {
-    tap: { ...tap, shot: { ...scaleShot(bell ? {...tap.shot, damage: baseDamage * .4} : tap.shot, quick.stats), ...(accessory.refrain === 'bank-note' ? { ricochet: true } as const : {}) } },
-    charge: { ...charge, shot: scaleShot(bell ? {...charge.shot, damage:baseDamage} : charge.shot, held.stats) }, accessory,
-    maxAmmo: tap.id ? 6 + accessory.ammo + sum('ammo') : 0, ammoRegenTicks: Math.round(28 * accessory.reloadScale / (1 + sum('reload'))),
-    flightScale: accessory.flightScale, invulnerableTicks: Math.round(feel.invulnerableTicks * protection),
-    stompProtectionTicks: Math.round(feel.stompProtectionTicks * protection), defenseTicks: Math.round(defense.protection * protection),
-    bellRank: bell?.rank ?? 0, chargeTimes, chargeSpeed, critChance: Math.min(.75, sum('crit')), critPower: 1.65 + sum('critDamage'),
-    shield: Math.min(defense.maxShield, sum('shield')), parry: sum('parry') > 0,
-    jumpShot: sum('jumpShot'), revenge: sum('revenge'), stompBurst: sum('stompBurst'),
-    coinsBonus: sum('coins'), bargain: sum('bargain'), tapElements: quick.effects, chargeElements: held.effects,
+    tap: { ...tap, shot: scaleShot(bell ? {...tap.shot, damage: baseDamage * .4} : tap.shot) },
+    charge: { ...charge, shot: scaleShot(bell ? {...charge.shot, damage: baseDamage} : charge.shot) }, accessory,
+    maxAmmo: tap.id ? 6 + accessory.ammo : 0, ammoRegenTicks: Math.round(28 * accessory.reloadScale),
+    flightScale: accessory.flightScale, invulnerableTicks: Math.round(feel.invulnerableTicks * accessory.protectionScale),
+    stompProtectionTicks: Math.round(feel.stompProtectionTicks * accessory.protectionScale),
+    bellRank: bell?.rank ?? 0, chargeTimes, chargeSpeed, critChance: accessory.critChance ?? 0, critPower: 1.65 + (accessory.critDamage ?? 0),
   }
 }
 
@@ -330,8 +279,6 @@ export interface Room {
   platforms: Rect[]
   spawns: (Point & { enemy: string })[]
   rewardIds: string[]
-  chestGear?: Offer & { slot: GearSlot }
-  guardianGift?: Offer & { slot: GearSlot }
 }
 
 export function solidTerrain(room: Room): readonly Rect[] {
@@ -442,45 +389,22 @@ function validateShot(pattern: Shot, id: string) {
       !Number.isFinite(pattern.speed) || pattern.speed <= 0 || !Number.isFinite(pattern.damage) || pattern.damage <= 0 ||
       (pattern.curve !== undefined && (!Number.isFinite(pattern.curve) || Math.abs(pattern.curve) > 2)) ||
       (pattern.mirrorCurve && (!(pattern.curve && pattern.curve > 0) || pattern.count !== 2 || pattern.spread <= 0 || pattern.spread >= 180)) ||
-      (pattern.splash !== undefined && (!Number.isFinite(pattern.splash.radius) || pattern.splash.radius <= 0 ||
-        !Number.isFinite(pattern.splash.scale) || pattern.splash.scale <= 0 || pattern.splash.scale > 1)) ||
-      (pattern.phrase && (!Number.isInteger(pattern.phrase.after) || pattern.phrase.after < 1 || pattern.phrase.after >= (pattern.life ?? 165))) ||
-      (pattern.passes !== undefined && (!Number.isInteger(pattern.passes) || pattern.passes < 1 || pattern.passes > 4)) ||
-      (pattern.tie && (!Number.isInteger(pattern.tie.after) || pattern.tie.after < 1 || pattern.tie.after >= (pattern.life ?? 165) ||
-        !Number.isFinite(pattern.tie.span) || pattern.tie.span < 18 || !Number.isInteger(pattern.tie.duration) || pattern.tie.duration < 1)) ||
-      (pattern.gravity !== undefined && !Number.isFinite(pattern.gravity)) ||
       (pattern.life !== undefined && (!Number.isInteger(pattern.life) || pattern.life < 1 || pattern.life > 240))) {
     throw new Error('Invalid shot pattern in ' + id)
   }
 }
 
 export function validateContent() {
-  for (const list of [instruments, tapAttacks, chargeAttacks, accessories, affixes, enemies, [training, ...rooms]]) {
+  for (const list of [instruments, tapAttacks, chargeAttacks, accessories, enemies, [training, ...rooms]]) {
     const ids = new Set<string>()
     for (const { id } of list) {
       if (ids.has(id)) throw new Error('Duplicate content ID ' + id)
       ids.add(id)
     }
   }
-  for (const { id, shot, cooldown, accent, retrace,rhythm,bell,impression } of [...tapAttacks, ...chargeAttacks]) {
+  for (const { id, shot, cooldown } of [...tapAttacks, ...chargeAttacks]) {
     validateShot(shot, id)
-    if(impression && (!Number.isInteger(impression.duration) || impression.duration<15 ||
-      (impression.kind==='mark' ? !(impression.gain>0 && impression.gain<=5) : !(impression.radius>=16 && impression.radius<=160))))
-      throw new Error('Invalid score impression in '+id)
-    if(bell && !(bell.reach>=16 && bell.reach<=320 && bell.power>0 && bell.duration>=15 && Number.isInteger(bell.duration)))throw new Error('Invalid hanging bell in '+id)
-    if(rhythm){
-      if(!rhythm.gaps.length || rhythm.gaps.some(g=>!Number.isInteger(g)||g<cooldown) ||
-        !Number.isInteger(rhythm.leeway)||rhythm.leeway<1||rhythm.leeway>=Math.min(...rhythm.gaps) ||
-        !Number.isFinite(rhythm.gain)||rhythm.gain<=0)throw new Error('Invalid playing beat in '+id)
-      validateShot({...shot,...rhythm.reply},id)
-    }
-    if (retrace && (!Number.isInteger(retrace.samples) || retrace.samples < 2 || retrace.samples > 32 ||
-        !Number.isFinite(retrace.scale) || retrace.scale <= 0)) throw new Error('Invalid flight trace in ' + id)
     if (!Number.isInteger(cooldown) || cooldown < 1) throw new Error('Invalid cooldown in ' + id)
-    if (accent && (!Number.isInteger(accent.every) || accent.every < 2 || !Number.isInteger(accent.count) ||
-        accent.count < 1 || accent.count > 24 || accent.spread < 0 || accent.spread > 360 || accent.damageScale <= 0)) {
-      throw new Error('Invalid accent in ' + id)
-    }
   }
   for (const tap of tapAttacks) {
     const paired = chargeById(tap.id)
@@ -523,10 +447,6 @@ export function validateContent() {
       }
     })
   }
-  for(const [room,gift] of Object.entries(guardianGifts)){
-    if(roomById(room)?.kind!=='boss' || !gift || !gearById(gift.slot,gift.id)?.chestOnly)
-      throw new Error('Invalid guardian reward in '+room)
-  }
   for (const room of [training, ...rooms]) {
     for (const rect of room.platforms) {
       if (rect.w <= 0 || rect.h <= 0 ||
@@ -542,7 +462,5 @@ export function validateContent() {
       if (!enemy || !canSpawn(spawn, enemy.radius)) throw new Error('Invalid spawn in ' + room.id)
     }
     if (room.rewardIds.some(id => !instrumentById(id))) throw new Error('Unknown reward in ' + room.id)
-    const gear = room.chestGear
-    if (gear && (!gearById(gear.slot, gear.id) || !validAffixes(gear.slot, gear.affixes))) throw new Error('Invalid chest gear in ' + room.id)
   }
 }

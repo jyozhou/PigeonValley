@@ -13,7 +13,7 @@ export const antiphonSites:readonly Crossing[]=[
     hint:'低炉道先响交班鼓。上方撑架亮起两列羽影时，借隔热墙挡住第二班的追音。',
     memory:'夜班把毛巾挂在低处。晨班人来，先敲一下凉透的炉盖，表示自己到了。',
     cast:['drummer','lantern','needle','ember-redstart','drummer'],seats:[[.33,.62],[.64,.65],[.23,.23],[.53,.26],[.83,.28]],
-    answer:{after:2,cue:'flock-shift'},card:{title:'灯火相递',kind:'risk',foes:[5,5],extraGear:true},
+    answer:{after:2,cue:'flock-shift'},card:{title:'灯火相递',kind:'risk',foes:[5,5]},
     fixed:[[.39,.53,.46,.72],[.52,.48,.76,.53],[0,.42,.22,.47],[.76,.73,1,.80]],
     forks:[[[.23,.75,.36,.80],[.60,.34,.74,.38]],[[.25,.45,.37,.50],[.50,.74,.64,.78]]]},
 ]

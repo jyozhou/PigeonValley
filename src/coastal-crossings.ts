@@ -17,8 +17,7 @@ export interface Crossing {
   cast:readonly string[]
   seats?:readonly (readonly [number,number])[]
   answer?:Room['secondFlock']
-  card:Pick<RoomCard,'kind'|'title'|'foes'|'energyRate'|'coinRate'|'chestCoins'|'chestEnergy'|'shop'|'extraGear'|'healing'|'chestHeal'>
-  chest?:Room['chestGear']
+  card:Pick<RoomCard,'kind'|'title'|'foes'|'energyRate'|'coinRate'|'chestCoins'|'chestEnergy'|'shop'|'healing'|'chestHeal'>
   fixed:readonly Deck[]
   forks:readonly [readonly Deck[],readonly Deck[]]
 }
@@ -57,7 +56,7 @@ export const crossings:readonly Crossing[]=[
   {id:'lostwax-pit',name:'失蜡钟坑',region:'hollow',form:'wide',device:'bellows',
     hint:'钟模底部和两肩都可落脚，中央铸口上方有交叉火线。贴着钟肩从外侧抄过去。',
     memory:'一口钟敲碎泥模后只能铸一次。工匠把模子烧裂时的细响也记进了谱里。',
-    cast:['weaver','needle','ember-redstart'],card:{title:'蜡尽金鸣',kind:'risk',foes:[5,7],extraGear:true},
+    cast:['weaver','needle','ember-redstart'],card:{title:'蜡尽金鸣',kind:'risk',foes:[5,7]},
     fixed:[[.36,.63,.65,.68],[.21,.46,.36,.52],[.65,.45,.80,.51],[.03,.71,.16,.75]],
     forks:[[[.32,.51,.38,.62],[.62,.51,.68,.62],[.46,.27,.55,.31]],
       [[.23,.50,.30,.61],[.73,.50,.79,.61],[.45,.38,.57,.42]]]},
@@ -91,6 +90,6 @@ export const crossingRooms:Room[]=allSites.map(site=>{
   if(seats.length<site.cast.length)throw new Error('Missing starting perch in '+site.id)
   const spawns=site.cast.map((enemy,i)=>({...seats[i],enemy}))
   return {id:site.id,name:site.name,kind:'combat',region:site.region,form:site.form,hint:site.hint,
-    start:{x:138,y:643},platforms,spawns,rewardIds:[],chestGear:site.chest,
+    start:{x:138,y:643},platforms,spawns,rewardIds:[],
     ...(site.answer?{secondFlock:site.answer}:{})}
 })

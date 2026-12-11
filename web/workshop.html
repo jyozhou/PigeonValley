@@ -93,8 +93,6 @@
     #ensemble-status:empty { display:none }
     #ensemble-status { display:block;color:var(--gold);margin-top:7px }
     #hear-beat {padding:3px 9px;margin:5px 8px 7px 0;font-size:13px}
-    #beat-lights i {display:inline-block;width:7px;height:7px;border:1px solid #b7be9b;transform:rotate(45deg)}
-    #beat-lights i[data-sounding] {background:#f4d398;border-color:#ffe8ac}
     @media(max-width:730px) {
       main { width:min(96%,520px); padding:14px 0 28px }
       header { padding:0 6px 12px } header h1 { margin-top:15px }
@@ -124,7 +122,7 @@
           <button type="button" id="favorite">留选</button></div>
           <dl id="attacks" aria-label="攻击方式"></dl><dl id="attributes" aria-label="武器参数"></dl>
           <p id="description"></p><details id="grade-effects" hidden><summary>已继承的品质效果</summary><ul></ul></details>
-          <button type="button" id="hear-beat" hidden>听一遍节拍</button><span id="beat-lights" hidden aria-hidden="true"></span></div>
+          <button type="button" id="hear-beat" hidden>试听点射音色</button></div>
         <div class="route"><div class="fields">
           <label>场地<select id="arena"></select></label>
           <label>地图种子<input id="seed" inputmode="numeric" type="text" maxlength="10" value="350"></label>
@@ -138,8 +136,8 @@
         <details class="book"><summary>带这套装备连走一章</summary>
           <div class="book-row"><select id="chapter" aria-label="选择排演章节"></select>
             <a class="start" id="chapter-play">启程四房</a></div></details>
-        <details class="book"><summary>推荐打法与我的配装</summary>
-          <div class="book-row"><select id="ensemble-list" aria-label="选择试奏曲谱或已存配装"></select>
+        <details class="book"><summary>我的配装</summary>
+          <div class="book-row"><select id="ensemble-list" aria-label="选择已存配装"></select>
             <button type="button" id="ensemble-play">装上</button>
             <button type="button" id="ensemble-remove" hidden>移除</button></div>
           <div class="book-row"><input id="ensemble-name" maxlength="32" aria-label="配装名称" placeholder="给当前配装命名">

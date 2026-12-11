@@ -129,28 +129,27 @@ interface RoomBenefits {
   kind: 'regular' | 'recovery' | 'risk' | 'boss'
   healing: number
   coins: number
-  bonusRewards: number
 }
 export interface RouteChoice extends RoomBenefits { room: Room }
 
-const regular: RoomBenefits = { kind: 'regular', healing: 0, coins: 1, bonusRewards: 0 }
+const regular: RoomBenefits = { kind: 'regular', healing: 0, coins: 1 }
 const recovery: RoomBenefits = { ...regular, kind: 'recovery', healing: 1 }
 const deepRecovery: RoomBenefits = { ...recovery, healing: 2 }
-const risk: RoomBenefits = { kind: 'risk', healing: 0, coins: 3, bonusRewards: 1 }
+const risk: RoomBenefits = { kind: 'risk', healing: 0, coins: 3 }
 const benefits: Readonly<Partial<Record<string, RoomBenefits>>> = {
   slope: recovery,
   reeds: recovery,
   bridge: risk,
   arch: risk,
   perch: risk,
-  bell: { kind: 'boss', healing: 2, coins: 2, bonusRewards: 0 },
+  bell: { kind: 'boss', healing: 2, coins: 2 },
   drums: deepRecovery,
   glass: deepRecovery,
   loom: risk,
   lanterns: risk,
   furnace: risk,
-  [TIDE_COURT_ID]: { kind: 'risk', healing: 1, coins: 2, bonusRewards: 1 },
-  heart: { kind: 'boss', healing: 0, coins: 0, bonusRewards: 0 },
+  [TIDE_COURT_ID]: { kind: 'risk', healing: 1, coins: 2 },
+  heart: { kind: 'boss', healing: 0, coins: 0 },
 }
 
 export function isCampaign(value: unknown): value is Campaign {
@@ -166,21 +165,16 @@ export function roomBenefits({ campaign, depth, room, seed, layout }: RoutePosit
   if (campaign === SHOWCASE_CAMPAIGN) {
     const template = room && roomById(room)
     const card = layout !== undefined && layout >= CARD_LAYOUT && template && roomCard(template, seed, depth, layout)
-    if (card) return { kind: card.kind, healing: card.healing ?? 0, coins: card.id === 'murmuration' ? 3 : 1,
-      bonusRewards: Number(card.extraGear === true) }
+    if (card) return { kind: card.kind, healing: card.healing ?? 0, coins: card.id === 'murmuration' ? 3 : 1 }
     if (layout !== undefined && layout >= FLYWAY_LAYOUT && template && template.kind === 'boss' && !benefits[template.id]) {
-      return bossChapters[template.id]?.hidden ? { kind:'risk',healing:1,coins:3,bonusRewards:1 } :
-        { kind:'boss',healing:1,coins:2,bonusRewards:0 }
+      return bossChapters[template.id]?.hidden ? { kind:'risk',healing:1,coins:3 } :
+        { kind:'boss',healing:1,coins:2 }
     }
     return (room && benefits[room]) || regular
   }
   const stage: Stage | undefined = campaigns[campaign][depth]
   const healing = stage && 'room' in stage ? stage.heal ?? 0 : 0
-  return { kind: room && roomById(room)?.kind === 'boss' ? 'boss' : 'regular', healing, coins: 0, bonusRewards: 0 }
-}
-
-export function clearHealing(position: RoutePosition) {
-  return roomBenefits(position).healing
+  return { kind: room && roomById(room)?.kind === 'boss' ? 'boss' : 'regular', healing, coins: 0 }
 }
 
 function stagePool(stage: Stage | undefined, campaign: keyof typeof campaigns) {

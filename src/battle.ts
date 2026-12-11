@@ -3,29 +3,20 @@ import { FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
 import { bellEdition, enemyById, instrumentById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, STARTER_LOADOUT, returnBell,
   type AttackKind, type Instrument, type Loadout, type NoteShape, type Room, type Shot } from './content.ts'
 import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
-import { defense, elementArt, elementRules, type Element } from './gear-effects.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, pointAt, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
-import { chargeCue, instrumentTimbre, maneuverWarnings, shotCue, tapReplyTicks, type EffectSound, type LandscapeCue, type ShotTimbre } from './sound-cues.ts'
+import { chargeCue, maneuverWarnings, shotCue, tapReplyTicks, type EffectSound, type LandscapeCue, type ShotVoice } from './sound-cues.ts'
 import { combatSpriteScale, diveSole, hurtDiscs, selectCel, type BirdPose } from './aling-pose.ts'
 import { PlayerAnimation } from './player-animation.ts'
 import { chordWaves, deckSounds, echoBeat, fitFurnaceValves, makeMove, moveColors, tideReturnOpen, valveOpen, type EncounterMove } from './encounter-motion.ts'
-import {wallReplyAngles} from './guardian-relics.ts'
 import {mountRoadStop,roadContact,type RoadStop,isRoadStop,roadActive,roadLane,soundRoadStop,tideDrag} from './road-instruments.ts'
-import {beatWindow,evenSteps,playBeat,type BeatNotice} from './playing-beat.ts'
 import { beginCall, breakableCall, callPosition, fieldSpeciesFor, type FieldCall } from './field-calls.ts'
 import { coalsUnderfoot } from './rookery-calls.ts'
-import {bellAnswers,caughtByBell,emptyClasp,hangBell,ribbonConduct,turnInFlight,type BellSpec,type Conduct,type HangingBell} from './answering-bells.ts'
-import { aimLob } from './arcing-notes.ts'
-import {poolPace,replyHeadings,starterMark,starterPool,type InkedNote,type PerchMark,type SoundPool,type StaffSlot} from './score-margins.ts'
 import type {Danger,LastBlow} from './field-notes.ts'
-import { rememberFlight, retraceStep, touchesString, traceHeading, type FlightTrace, type PinnedString, type StringNeedle } from './flight-strings.ts'
 
 const DT = TICK_MS / 1000
 const skyWind = { headroom: 24, height: 67 }
-const reflectionClearance = .05
 type Definition = NonNullable<ReturnType<typeof enemyById>>
-type Elements = ReturnType<typeof resolveLoadout>['tapElements']
 type BellForm = typeof returnBell.ordinary | typeof returnBell.super
 type BellPath = { origin: Point; angle: number; form: BellForm; length: number }
 const bodyCenterAt = (boots: Point): Point => ({x:boots.x,y:boots.y-13})
@@ -33,9 +24,9 @@ function bellPosition(path: BellPath, age: number): Point {
   const travelled = Math.min(age * path.form.reach / path.form.ticks, path.length)
   return { x: path.origin.x + Math.cos(path.angle)*travelled, y: path.origin.y + Math.sin(path.angle)*travelled }
 }
-type Payload = { elements: Elements; critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
+type Payload = { critical: boolean; form: 'pluck' | 'pipe' | 'chime' }
 export type BattleVisual = Point & {
-  kind: 'launch' | 'fire' | 'ricochet' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'element' | 'markBurst' | 'beam' | 'windFan' | 'emberBurst'
+  kind: 'launch' | 'fire' | 'ricochet' | 'chargeLevel' | 'land' | 'hit' | 'hurt' | 'death' | 'clear' | 'windup' | 'phase' | 'dry' | 'gear' | 'stomp' | 'guard' | 'markBurst' | 'beam' | 'windFan' | 'emberBurst'
   rim?: Point[]
   tick: number
   direction?: number
@@ -48,7 +39,6 @@ export type BattleVisual = Point & {
   critical?: boolean
   form?: Payload['form'] | 'spin'
   radius?: number
-  element?: Element
   end?: Point
 }
 
@@ -76,8 +66,6 @@ interface Target extends Point {
   lastShotAt?: number
   telegraph?: Telegraph
   firePlan?: { telegraph: Telegraph; notes: readonly ScheduledEnemyNote[]; next: number }
-  elements?: Partial<Record<Element, number>>
-  poisonAt?: number
   waypoint?: Point
   replanAt?: number
   maneuverAt?: number
@@ -103,25 +91,11 @@ interface Bullet extends Point {
   style?: AttackKind
   owner?:string
   curve?: number
-  ricochet?: true
-  wallAnswer?:Shot['wallAnswer']
-  splash?: Shot['splash']
-  gravity?: number
-  phrase?: { at: number; kind: NonNullable<Shot['phrase']>['kind'] }
   payload?: Payload
-  orbit?: { angle: number; speed: number; life: number }
   lifted?: true
-  passes?: number
-  nestReady?: number
-  needle?: { at: number; spec: StringNeedle }
-  trace?: FlightTrace
-  firedFrom?: Point
-  brushed?: true
-  conducted?:true
-  impression?:InkedNote
 }
 
-type ImpactNote = Pick<Bullet,'damage'|'charged'|'color'|'payload'|'phantom'|'firedFrom'|'splash'|'hitIds'>
+type ImpactNote = Pick<Bullet,'damage'|'charged'|'color'|'payload'|'phantom'|'hitIds'>
 type Vortex = Point & {
   spec: Extract<NoteShape,{kind:'vortex'}>; angle: number; previous: Point
   expires: number; durability: number; note: ImpactNote; contact?: {target: Target; at: number}
@@ -245,49 +219,17 @@ export class Battle {
   private activeAim?: AimInput
   private braced = false
   private stompUntil = 0
-  private airborneHeading?: number
-  private traitUntil = 0
-  private criticalNotes = 0
-  private parryUntil = 0
-  private parryReadyAt = 0
   private readonly roll: () => number
-  shield: number
-  private shieldSpent = 0
   tutorial: 'move' | 'tap' | 'charge' | 'stomp' | 'done' = 'move'
   result: 'clear' | 'dead' | undefined
   lastBlow?:LastBlow
-  private turnWindow = 0
   private readyAt = 0
-  private tapLead?: { voice: ShotTimbre; tick: number }
+  private tapLead?: { voice: ShotVoice; tick: number }
   private chargeReadyAt = 0
   private chargeCooldownTicks = 1
   private volley: { tick: number; angle: number; shot: Shot; charged: boolean; color: string; payload: Payload }[] = []
   private ammoProgress = 0
-  readonly echoes: Partial<Record<'tap' | 'charge', Point>> = {}
-  readonly accentCount = { tap: 0, charge: 0 }
-  private readonly beats:Partial<Record<'tap'|'charge',BeatNotice>>={}
-  private codaPrimed=false
-  private beatPhrase(slot:'tap'|'charge'){
-    const charm=this.stats.accessory.refrain
-    return this.stats[slot].rhythm ?? (slot==='tap' && (charm==='beat-ammo'||charm==='beat-pierce')?evenSteps:undefined)
-  }
-  get beatLight(){
-    const slot=this.isAiming && this.beats.charge?'charge':this.lastAttack
-    if(!slot)return
-    const phrase=this.beatPhrase(slot), mark=this.beats[slot]
-    if(phrase && mark)return {...beatWindow(phrase,mark,this.tick),color:this.stats[slot].color}
-  }
-  readonly strings: Partial<Record<'tap'|'charge',PinnedString>> = {}
-  bells:(HangingBell & {payload:Payload})[]=[]
   vortices: Vortex[] = []
-  marks:PerchMark<Target>[]=[]
-  pools:SoundPool[]=[]
-  readonly flightTrail: Point[] = []
-  private brushReadyAt = 0
-  private lastAttack?: 'tap' | 'charge'
-  private lastAttackTick = 0
-  private previousMark?: number
-  private healedStomp = false
   private bulletWalls: Record<number, Rect[]>
   private readonly flightSpaces = new Map<number, FlightSpace>()
   private previousPlayer: Point = { x: 0, y: 0 }
@@ -310,7 +252,6 @@ export class Battle {
     } : stats
     this.instrument = legacy ? gear : { ...stats.tap, tap: stats.tap.shot, charge: stats.charge.shot }
     this.ammo = this.maxAmmo
-    this.shield = this.stats.shield
     this.roll = randomSource(seed)
     Object.assign(this.player, room.start, { hp: clamp(hp ?? maxHp, 1, maxHp) })
     this.bulletWalls = { 3: this.walls.map(wall => pad(wall, 3)), 4: this.walls.map(wall => pad(wall, 4)) }
@@ -344,18 +285,7 @@ export class Battle {
     let visible = false
     for (const target of this.targets) {
       if (target.hp <= 0) continue
-      let lob: number | undefined
-      if (shot.gravity) {
-        const frames = shot.life ?? 165
-        lob = aimLob(origin, target, shot.speed, shot.gravity, frames, this.bounds, walls)
-        if (lob === undefined) {
-          const range = Math.max(1,distance(origin,target))
-          const f = Math.max(0, 1 - (target.data.radius + bulletRadius) * .72 / range)
-          const near = {x:origin.x + f * (target.x-origin.x),y:origin.y + f * (target.y-origin.y)}
-          lob = aimLob(origin, near, shot.speed, shot.gravity, frames, this.bounds, walls)
-        }
-      }
-      const obstructed = shot.gravity ? lob === undefined : walls.some(wall => segmentRect(origin, target, wall) < 1)
+      const obstructed = walls.some(wall => segmentRect(origin, target, wall) < 1)
       if (shot.shape) {
         if (obstructed) continue
         const reach = shot.shape.kind==='fan' || shot.shape.kind==='beam' ? shot.shape.reach :
@@ -371,13 +301,13 @@ export class Battle {
       const score = distance(origin, target) + (obstructed ? this.bounds.w + this.bounds.h : 0)
       if (score < bestScore) {
         best = target
-        bestAngle = lob ?? angleTo(origin,target)
+        bestAngle = angleTo(origin,target)
         bestScore = score
         visible = !obstructed
       }
     }
     return { angle: bestAngle, target: best, visible,
-      hasTarget: best !== undefined, near: visible && bestScore <= 90 }
+      hasTarget: best !== undefined }
   }
 
   get isAiming() { return this.activeAim !== undefined }
@@ -397,7 +327,7 @@ export class Battle {
     const center = bodyCenterAt(boots)
     // The sprite may overlap a low ceiling. Keep shots and interactions on the player's side.
     const at = this.noteLimit(boots, center)
-    if (at < 1) center.y = boots.y + (center.y - boots.y) * at + reflectionClearance
+    if (at < 1) center.y = boots.y + (center.y - boots.y) * at + .05
     return center
   }
   get automaticAim() {
@@ -421,56 +351,8 @@ export class Battle {
   get maxCharge() { return this.stats.chargeTimes.length }
   get firstChargeMs() { return this.stats.chargeTimes[0] }
   get chargeRecovery() { return Math.max(0, this.chargeReadyAt - this.tick) / this.chargeCooldownTicks }
-  private aimedWall() {
-    const { shot } = this.stats.charge
-    const angle = this.aimAngle
-    if (angle === undefined || !this.chargeLevel || this.chargeRecovery > 0) return
-    const origin = this.reachableBodyCenter
-    const heading = direction(angle)
-    const step = shot.speed * DT
-    const frames = shot.life ?? 165
-    const reach = step * frames
-    const edge = { x: origin.x + heading.x * reach, y: origin.y + heading.y * reach }
-    const normal = { x: 0, y: 0 }
-    const at = this.noteLimit(origin, edge, normal)
-    if (!normal.x && !normal.y) return
-    const turn = { x: origin.x + heading.x * reach * at, y: origin.y + heading.y * reach * at }
-    return {origin,heading,normal,turn,at,step,frames}
-  }
-  get ricochetAim() {
-    if(!this.stats.charge.shot.ricochet)return
-    const hit=this.aimedWall()
-    if(!hit)return
-    const {origin,turn,heading,normal,at,step,frames}=hit
-    const remaining = step * (frames - Math.max(1, Math.ceil(frames * at - 1e-8)))
-    if (remaining <= 0) return
-    const from = { x: turn.x + normal.x * reflectionClearance, y: turn.y + normal.y * reflectionClearance }
-    const dx = heading.x * remaining * (normal.x ? -1 : 1)
-    const dy = heading.y * remaining * (normal.y ? -1 : 1)
-    const end = this.noteLimit(from, { x: from.x + dx, y: from.y + dy })
-    return [origin, turn, { x: from.x + dx * end, y: from.y + dy * end }] as const
-  }
-  get wallAnswerAim(){
-    const shot=this.stats.charge.shot,voice=shot.wallAnswer
-    if(!voice)return
-    const hit=this.aimedWall()
-    if(!hit)return
-    const {turn,normal,origin}=hit
-    if(this.targets.filter(t=>t.hp>0 && segmentCircle(origin,turn,t,t.data.radius+4)<1).length>shot.pierce)return
-    const from={x:turn.x+normal.x*.4,y:turn.y+normal.y*.4}
-    const tips=wallReplyAngles(voice,normal).map(angle=>{
-      const tip={x:from.x+Math.cos(angle)*28,y:from.y+Math.sin(angle)*28}
-      return pointAt(from,tip,Math.min(this.noteEdge(from,tip),this.bulletObstruction(from,tip,3)))
-    })
-    if(tips.length)return {turn,tips}
-  }
-  get shieldActive() { return this.shield > 0 && this.chargeLevel > 0 }
-  get parryActive() { return this.tick < this.parryUntil }
-  get parryReady() { return this.stats.parry && this.tick >= this.parryReadyAt }
-  get readyCritical() { return this.criticalReady(this.ammo) }
   get maxAmmo() { return this.stats.maxAmmo }
   get ammoRecharge() { return this.ammoProgress / this.stats.ammoRegenTicks }
-  get gearReady() { return this.tick < this.traitUntil }
   get skyPressure() {
     if (!this.room.contour || this.room.region && this.room.region !== 'wind') return 0
     const altitude = this.player.y - this.bounds.y - this.player.radius - skyWind.headroom
@@ -491,38 +373,16 @@ export class Battle {
     this.queuedSlash = undefined
     this.followGesture = false
     this.braced = false
-    this.airborneHeading = undefined
   }
 
   equip(loadout: Loadout) {
     const stats = resolveLoadout(loadout)
     if (this.loadout.weapon !== loadout.weapon || this.loadout.weaponRoll !== loadout.weaponRoll) this.clearBell()
-    for (const slot of ['tap','charge'] as const) if (this.loadout.weapon !== loadout.weapon) {
-      this.accentCount[slot] = 0
-      delete this.beats[slot]
-      delete this.echoes[slot]
-      delete this.strings[slot]
-      this.bells=this.bells.filter(b=>b.slot!==slot)
-      this.clearImpressions(slot)
-      if (stats[slot].retrace || this.stats[slot].retrace) this.flightTrail.length = 0
-    }
-    if (this.loadout.accessory !== loadout.accessory) {
-      this.bells=this.bells.filter(b=>!b.clasp)
-      this.clearImpressions('accessory')
-      this.codaPrimed=false
-      delete this.beats.tap
-      this.criticalNotes = 0
-      this.traitUntil = 0
-      this.previousMark = undefined
-      this.lastAttack = undefined
-      this.lastAttackTick = this.tick
-    }
     this.loadout = loadout
     this.stats = stats
     this.instrument = { ...stats.tap, tap: stats.tap.shot, charge: stats.charge.shot }
     this.ammo = Math.min(this.ammo, stats.maxAmmo)
     this.ammoProgress = Math.min(this.ammoProgress, stats.ammoRegenTicks - 1)
-    this.shield = Math.max(0, stats.shield - this.shieldSpent)
   }
 
   step(commands: readonly Command[] = [], freeRoam = false, finishTrialCombo = false) {
@@ -531,12 +391,8 @@ export class Battle {
     if (this.bellEye && this.tick >= this.bellEye.expires) this.bellEye = undefined
     this.bellSweep = undefined
     this.sounds.length = 0
-    if(this.pools.length)this.pools=this.pools.filter(p=>p.expires>this.tick)
-    if(this.marks.length)this.marks=this.marks.filter(m=>m.expires>this.tick)
-    if(this.ammo<this.maxAmmo && this.stats.accessory.refrain==='pool-reload' && this.inSoundPool(this.reachableBodyCenter))this.ammoProgress++
     while (this.visuals.length && this.visuals[0].tick <= this.tick - 6) this.visuals.shift()
     if (this.ammo < this.maxAmmo && ++this.ammoProgress >= this.stats.ammoRegenTicks) {
-      if (!this.ammo && this.stats.accessory.refrain === 'empty-reply') this.criticalNotes = 1
       this.ammo++
       this.ammoProgress = 0
     }
@@ -545,7 +401,6 @@ export class Battle {
     this.previousPlayer.y = this.player.y
     const diving = this.move()
     if (this.stats.bellRank && this.chargeLevel === this.maxCharge && !this.eyePlacedForHold) this.placeEye(this.aim)
-    if (this.stats.tap.retrace || this.stats.charge.retrace) rememberFlight(this.flightTrail,this.reachableBodyCenter)
     this.updateEnemies()
     if (diving) this.stomp()
     while (this.volley.length && this.volley[0].tick <= this.tick) {
@@ -557,7 +412,6 @@ export class Battle {
       this.updateBellows()
     }
     this.updateBullets()
-    if (this.strings.tap || this.strings.charge) this.updateStrings()
     while (this.effects.length && this.effects[0].expires <= this.tick) this.effects.shift()
     if (this.result) return
     if (this.player.hp <= 0) {
@@ -597,12 +451,6 @@ export class Battle {
     this.bullets.length = 0
     this.volley.length = 0
     this.targets.length = 0
-    delete this.strings.tap
-    delete this.strings.charge
-    this.bells.length=0
-    this.marks.length=0
-    this.pools.length=0
-    this.flightTrail.length = 0
   }
 
   private apply(command: Command) {
@@ -614,8 +462,6 @@ export class Battle {
       return
     }
     if (!this.grounded && !this.braced && !this.isAiming && command.kind !== 'cancel') {
-      // Turn-chime needs the incoming heading, even though the new gesture stops the flight.
-      this.airborneHeading = this.flightHeading()
       this.stopFlight()
     }
     switch (command.kind) {
@@ -642,19 +488,15 @@ export class Battle {
         if (!onFloor && target.hasTarget) player.vy = -feel.tapHopSpeed
         if(!this.stats.tap.id)break
         this.readyAt = this.tick + this.stats.tap.cooldown
-        const ember=this.stats.accessory.refrain==='ember-breath' && this.lastAttack==='charge' && this.tick-this.lastAttackTick<=90
-        const cost=ember?0:this.stats.tap.ammoCost
+        const cost = this.stats.tap.ammoCost
         if (this.ammo < cost) {
           if (onFloor || target.hasTarget) this.jumpBlade()
           this.show('dry', this.bodyCenter)
           this.sounds.push('dry')
         } else {
-          const ammoBefore = this.ammo
           this.ammo -= cost
-          if(ember)this.show('gear',this.reachableBodyCenter,{color:this.stats.accessory.color,level:1})
-          const boosted = target.near && this.stats.accessory.trait === 'near-note'
           const facing = Math.cos(player.face) < 0 ? Math.PI : 0
-          this.fire(target.hasTarget ? target.angle : facing, 0, boosted, ammoBefore)
+          this.fire(target.hasTarget ? target.angle : facing, 0)
         }
         break
       }
@@ -678,7 +520,6 @@ export class Battle {
       case 'release': {
         const level = this.chargeLevelAt(command.heldMs)
         const angle = command.angle
-        const priorHeading = this.airborneHeading
         const follow = this.bellFollowReady
         const manualFollow = follow && angle !== undefined && (this.stats.bellRank < 4 || !level)
         if (this.stats.bellRank && level === this.maxCharge &&
@@ -701,19 +542,13 @@ export class Battle {
           player.face = level > 0 ? angle : angle + Math.PI
           this.launchAway(angle, level > 0)
           if (!level) this.jumpBlade()
-          if (!level && this.stats.accessory.trait === 'turn-chime' && priorHeading !== undefined &&
-              Math.cos(angle + Math.PI - priorHeading) < 0.500001) {
-            this.traitUntil = this.tick + 100
-            this.show('gear', this.bodyCenter, { level: 1, color: this.stats.accessory.color })
-          }
           if (this.room.kind === 'training' && this.tutorial === 'move') {
             this.tutorial = this.stats.tap.id ? 'tap' : this.stats.charge.id ? 'charge' : 'stomp'
             this.addTarget(this.tutorial==='stomp'?2:this.tutorial==='charge'?1:0)
           }
         }
         if (this.stats.charge.id && level && this.tick >= this.chargeReadyAt) {
-          if (this.parryReady) this.parryUntil = this.tick + defense.parryWindow
-          this.fire(angle ?? this.automaticAim.angle, level, this.gearReady,this.ammo,angle!==undefined)
+          this.fire(angle ?? this.automaticAim.angle, level)
         }
         break
       }
@@ -817,10 +652,8 @@ export class Battle {
     const damage = this.stats.charge.shot.damage * returnBell.damageSteps[index] * (critical ? this.stats.critPower : 1)
     this.bellSlash = {...path, age:0, hits:new Set(), damage, critical, crossed:false,
       throughEye:this.willTouchEye(path,this.tick)}
-    this.lastAttack = 'charge'
-    this.lastAttackTick = this.tick
     this.show('fire',this.bodyCenter,{direction:aim,level:charge,charged:true,color:this.stats.charge.color,form:'spin'})
-    this.sounds.push(shotCue(instrumentTimbre(this.stats.charge),charge,false))
+    this.sounds.push(shotCue(this.stats.charge.voice,charge,false))
   }
 
   private moveBellSlash() {
@@ -894,30 +727,15 @@ export class Battle {
   private stopFlight() {
     this.player.vx = 0
     this.player.vy = 0
-    this.turnWindow = 0
   }
 
   private launchAway(angle: number, charged: boolean) {
     const speed = feel.flightSpeed * this.stats.flightScale
-    if (this.grounded) {
-      if (this.stats.accessory.critical === 'jump') this.criticalNotes = 1
-      const target = this.stats.jumpShot ? this.findTarget(3) : undefined
-      if (target?.hasTarget) {
-        this.spawnBullet(this.reachableBodyCenter, target.angle, { ...this.stats.tap.shot, count: 1, damage: this.stats.jumpShot, splash: undefined }, false, false,
-          this.stats.accessory.color)
-      }
-    }
     this.player.vx = -Math.cos(angle) * speed
     this.player.vy = -Math.sin(angle) * speed
-    this.turnWindow = feel.turnWindowTicks
     const launchAt = this.grounded ? { x: this.player.x, y: this.player.y + this.player.radius } : this.bodyCenter
     this.grounded = false
     this.show('launch', launchAt, { direction: angle + Math.PI, charged, color: this.stats.charge.color })
-  }
-
-  private flightHeading() {
-    const { vx, vy } = this.player
-    return !this.grounded && this.turnWindow > 0 && Math.hypot(vx, vy) >= 90 ? Math.atan2(vy, vx) : undefined
   }
 
   private move() {
@@ -939,7 +757,6 @@ export class Battle {
       }
       return false
     }
-    if (this.turnWindow > 0) this.turnWindow--
     if (this.grounded) player.vx -= clamp(player.vx, -feel.groundFriction * DT, feel.groundFriction * DT)
     player.vy += feel.gravity * DT
     if (moveAxis(player, 'x', player.vx * DT, player.radius, walls, this.bounds)) player.vx = 0
@@ -952,7 +769,6 @@ export class Battle {
     this.grounded = falling && hitY
     if (landed) {
       this.show('land', { x: player.x, y: player.y + player.radius })
-      if (this.stats.accessory.refrain === 'landing-reload') this.restoreAmmo(1)
     }
     return diving && player.y > this.previousPlayer.y
   }
@@ -973,27 +789,11 @@ export class Battle {
     player.y = impact.y
     player.vx *= .55
     player.vy = -feel.stompBounceSpeed
-    this.turnWindow = 0
     this.grounded = false
     this.stompUntil = this.tick + this.stats.stompProtectionTicks
     player.invulnerable = Math.max(player.invulnerable, this.stats.stompProtectionTicks)
-    if (this.stats.accessory.critical === 'stomp') this.criticalNotes = 3
-    if (this.stats.accessory.refrain === 'stomp-ammo') this.restoreAmmo(2)
-    if (this.stats.accessory.refrain === 'stomp-heal' && !this.healedStomp && player.hp < this.maxHp) {
-      this.healedStomp = true
-      player.hp++
-      this.show('gear', this.bodyCenter, { color: '#bde7ac', level: 2 })
-    }
     this.damageTarget(first, first.data.behavior === 'boss' ? feel.stompBossDamage : first.hp, '#ffe39d', false)
     const sole = { x: impact.x + (Math.cos(player.face)<0?-diveSole.x:diveSole.x), y: impact.y + diveSole.y }
-    if(this.stats.accessory.refrain==='wax-step' && this.room.kind!=='training'){
-      const echo={count:1,spread:0,gap:0,speed:412,damage:2,pierce:1,life:38}
-      for(const heading of [0,Math.PI]){
-        const feather=this.spawnBullet(sole,heading,echo,false,false,this.stats.accessory.color)
-        feather.hitIds.push(first.id)
-      }
-    }
-    if (this.stats.stompBurst) this.burst(sole, 61, this.stats.stompBurst, '#ffe39d', first)
     this.show('stomp', sole, { color: '#ffe39d' })
     this.sounds.push('stomp')
   }
@@ -1021,84 +821,35 @@ export class Battle {
     this.show('hit', target, { color, charged, critical, hostile: true, subject: target.id, amount: Math.round((previousHp - target.hp) * 100) / 100 })
     if (target.hp !== 0) return
     this.show('death', target, { color, hostile: true })
-    if (previousHp > 0 && this.stats.accessory.refrain === 'kill-ammo') this.restoreAmmo(1)
     target.telegraph = undefined
     target.firePlan = undefined
     target.move = undefined
     target.call = undefined
   }
 
-  private criticalReady(ammo: number) {
-    const rule = this.stats.accessory.critical
-    return this.criticalNotes > 0 || (rule === 'low-life' && this.player.hp === 1) ||
-      (rule === 'low-ammo' && ammo <= 2) || (rule === 'full-ammo' && ammo === this.maxAmmo)
-  }
-
-  private restoreAmmo(count: number) {
-    if (this.ammo >= this.maxAmmo) return
-    this.ammo = Math.min(this.maxAmmo, this.ammo + count)
-    if (this.ammo === this.maxAmmo) this.ammoProgress = 0
-    this.show('gear', this.bodyCenter, { color: this.stats.accessory.color, level: 1 })
-  }
-
-  private fire(angle: number, level: number, boosted = false, ammoBefore = this.ammo,manual=false) {
+  private fire(angle: number, level: number) {
     const charged = level > 0
     const slot = charged ? 'charge' : 'tap'
     const weapon = this.stats[slot]
     const { shot: base, cooldown, family, color } = weapon
-    const voice=instrumentTimbre(weapon)
-    const rested = this.stats.accessory.refrain === 'long-rest' && this.tick - this.lastAttackTick >= 78
-    if (this.stats.accessory.refrain === 'duet-ammo' && this.lastAttack && this.lastAttack !== slot) this.restoreAmmo(1)
-    this.lastAttack = slot
-    this.lastAttackTick = this.tick
+    const voice=weapon.voice
     this.readyAt = this.tick + cooldown
     if (charged) {
       this.chargeReadyAt = this.readyAt
       this.chargeCooldownTicks = cooldown
       this.tapLead = undefined
-      if (level === this.maxCharge && this.stats.accessory.refrain === 'full-charge-ammo') this.restoreAmmo(this.maxAmmo)
     }
     this.player.face = angle
-    if(this.marks.length)this.answerSign(slot,angle)
-    const mode = charged ? this.stats.charge.mode : undefined
-    const conduct=this.stats.charge.conduct ?? (this.stats.accessory.refrain==='conduct-notes'?ribbonConduct:undefined)
-    if(manual && conduct)this.directTapNotes(this.reachableBodyCenter,angle,conduct)
-    if (mode === 'guard') {
-      this.show('guard', this.bodyCenter, { color })
-      this.sounds.push('guard')
-      return
-    }
-    const critical = this.criticalReady(ammoBefore) || (this.stats.critChance > 0 && this.roll() < this.stats.critChance)
-    if (this.criticalNotes > 0) this.criticalNotes--
-    const accent = weapon.accent
-    if (accent) this.accentCount[slot] = (this.accentCount[slot] + 1) % accent.every
-    const strong = accent && this.accentCount[slot] === 0
-    const phrase=this.beatPhrase(slot)
-    const beat=phrase?playBeat(phrase,this.beats[slot],this.tick):undefined
-    if(beat)this.beats[slot]=beat
-    const answered=!!beat?.answered
-    if(answered && !charged){
-      if(this.stats.accessory.refrain==='beat-ammo')this.restoreAmmo(2)
-      if(this.stats.accessory.refrain==='beat-pierce')this.codaPrimed=true
-    }
-    const pattern = answered && phrase ? {...base,...phrase.reply} :
-      strong ? { ...base, count: accent.count, spread: accent.spread } : base
-    const { count, damage } = shotOutput(pattern, level, this.stats.charge.notesPerTier)
-    const shot = { ...pattern, count, damage: (damage + Number(rested)) * (strong ? accent.damageScale : 1) *
-      (answered && phrase ? phrase.gain : 1) * (critical ? this.stats.critPower : 1),
-      pierce:pattern.pierce+(charged && this.codaPrimed?2:0) }
-    if(charged)this.codaPrimed=false
+    const critical = this.stats.critChance > 0 && this.roll() < this.stats.critChance
+    const { count, damage } = shotOutput(base, level, this.stats.charge.notesPerTier)
+    const shot = { ...base, count, damage: damage * (critical ? this.stats.critPower : 1) }
     const wind = family === '管乐'
     const form = wind ? 'pipe' : family === '击乐' ? 'chime' : 'pluck'
-    const payload = { elements: charged ? this.stats.chargeElements : this.stats.tapElements, critical, form } as const
+    const payload = { critical, form } as const
     const reply = !charged && this.tapLead?.voice === voice && this.tick - this.tapLead.tick <= tapReplyTicks
     if (!charged) this.tapLead = reply ? undefined : { voice, tick: this.tick }
-    this.sounds.push(shotCue(voice, strong || answered ? Math.max(1,level) : level, reply))
-    if(answered)this.show('gear',this.bodyCenter,{color,level:2})
+    this.sounds.push(shotCue(voice, level, reply))
     const origin = this.reachableBodyCenter
-    if(weapon.bell)this.placeBell(origin,angle,slot,weapon.bell,shot.damage,color,payload,false)
-    if(!charged && ammoBefore===this.stats.tap.ammoCost && this.stats.accessory.refrain==='empty-bell')
-      this.placeBell(origin,angle,slot,emptyClasp,shot.damage,this.stats.accessory.color,payload,true)
     this.show('fire', origin, { direction: angle, charged, color, form })
     if (shot.shape?.kind === 'fan') {
       this.castFan(origin, angle, shot.shape, {damage:shot.damage, charged, color, payload, hitIds:[]})
@@ -1115,180 +866,18 @@ export class Battle {
       return
     }
     if (shot.shape?.kind === 'blast') shot.shape = {...shot.shape, radius:shot.shape.radius + Math.max(0,level-1)*shot.shape.growth}
-    if (strong) this.show('gear', origin, { color, level: 2, direction: angle })
-    if (weapon.retrace && this.flightTrail.length > 1) {
-      const path = this.flightTrail.slice(-weapon.retrace.samples).reverse()
-      this.flightTrail.length = 0
-      const returning = {count:1,spread:0,gap:0,speed:515,damage:Math.max(1,shot.damage*weapon.retrace.scale),pierce:2,life:130}
-      const ghost = this.spawnBullet(origin,traceHeading(path,origin,angle),returning,false,charged,color)
-      ghost.trace = {points:path,index:0,speed:returning.speed}
-      ghost.payload = payload
-    }
-    if (charged && this.stats.charge.hush) this.hushIncoming(origin, angle, color)
-    if (weapon.echoOrigin) {
-      const prior = this.echoes[slot]
-      if (prior && distance(prior, origin) >= 23) {
-        const reply = { count: 1, spread: 0, gap: 0, speed: 530, damage: Math.max(1, shot.damage * .7), pierce: 1, life: 69 }
-        const heading = angleTo(prior, origin)
-        this.spawnBullet(prior, heading, reply, false, charged, color).payload = payload
-        this.show('fire', prior, { direction: heading, charged, color, form })
-      }
-      this.echoes[slot] = origin
-    }
-    const appliedBoost = mode === 'orbit' ? this.castOrbit(angle, shot, color, payload, boosted) : boosted
-    if (appliedBoost) {
-      if (charged) this.traitUntil = 0
-      this.show('gear', this.bodyCenter, { direction: angle, charged, level: 2, color: this.stats.accessory.color })
-    }
-    if (mode === 'orbit') return
-    if (mode === 'ring') {
-      this.spawnBullet(origin, angle, { ...shot, speed: shot.speed * 1.25, life: (shot.life ?? 50) * 2,
-        damage: shot.damage + 1, pierce: shot.pierce + Number(boosted) }, false, true, color).payload = payload
-    }
     shotHeadings(angle, shot).forEach((heading, index) => {
       const delay = index * shot.gap
-      const directed = shot.mirrorCurve ? { ...shot, curve: shotCurve(shot, index) } : shot
-      const note = boosted && mode !== 'ring' && index === Math.floor(shot.count / 2)
-        ? { ...directed, pierce: shot.pierce + Number(charged), damage: shot.damage + Number(!charged) }
-        : directed
+      const note = shot.mirrorCurve ? { ...shot, curve: shotCurve(shot, index) } : shot
       if (delay === 0) {
         const bullet=this.spawnBullet(origin, heading, note, false, charged, color)
         if (!charged && this.stats.bellRank) bullet.phantom = 'tap'
         bullet.payload=payload
-        if(index===0 && !this.result && this.room.kind!=='training'){
-          const special=weapon.impression ?? (charged && this.stats.accessory.refrain==='pool-charge'?starterPool:
-            !charged && this.stats.accessory.refrain==='ink-tap'?starterMark:undefined)
-          if(special)bullet.impression={slot,spec:special,fromCharm:!weapon.impression}
-        }
       } else {
         this.volley.push({ tick: this.tick + delay, angle: heading, shot: note, charged, color, payload })
       }
     })
     this.volley.sort((a, b) => a.tick - b.tick)
-  }
-
-  private placeBell(from:Point,heading:number,slot:'tap'|'charge',spec:BellSpec,power:number,color:string,payload:Payload,clasp:boolean){
-    const end={x:from.x+Math.cos(heading)*spec.reach,y:from.y+Math.sin(heading)*spec.reach}
-    const point=hangBell(from,heading,spec,this.noteLimit(from,end))
-    if(!point)return
-    this.bells=this.bells.filter(b=>b.slot!==slot||b.clasp!==clasp)
-    this.bells.push({...point,spec,slot,heading,color,payload,damage:Math.max(1,power*spec.power),
-      expires:this.tick+spec.duration,armed:this.tick+5,clasp})
-  }
-
-  private clearImpressions(slot:StaffSlot|'accessory'){
-    const owned=(i:{slot:StaffSlot;fromCharm:boolean})=>slot==='accessory'?i.fromCharm:i.slot===slot
-    this.marks=this.marks.filter(m=>!owned(m))
-    this.pools=this.pools.filter(p=>!owned(p))
-    for(const b of this.bullets)if(b.impression && owned(b.impression))b.impression.spent=true
-  }
-
-  private inSoundPool(p:Point){
-    return this.pools.some(field=>distance(field,p)<=field.spec.radius && this.clearPath(field,p))
-  }
-
-  private impress(bullet:Bullet,at:Point,bird?:Target){
-    const ink=bullet.impression
-    if(!ink || ink.spent)return
-    const {spec,slot,fromCharm}=ink
-    if(spec.kind==='mark'){
-      if(!bird)return
-      this.marks=this.marks.filter(m=>m.slot!==slot)
-      this.marks.push({bird,spec,slot,fromCharm,color:bullet.color,heading:Math.atan2(bullet.vy,bullet.vx),
-        damage:Math.max(1,bullet.damage*spec.gain),expires:this.tick+spec.duration})
-      this.sounds.push('ink-dry')
-    }else{
-      this.pools=this.pools.filter(p=>p.slot!==slot)
-      const duration=this.stats.accessory.refrain==='pool-length'?Math.round(spec.duration*1.6):spec.duration
-      this.pools.push({...at,spec,slot,fromCharm,color:bullet.color,expires:this.tick+duration})
-    }
-    ink.spent=true
-  }
-
-  private answerSign(played:StaffSlot,angle:number){
-    const i=this.marks.findIndex(m=>m.slot!==played)
-    if(i<0)return
-    const [mark]=this.marks.splice(i,1)
-    const bird=mark.bird,charged=mark.slot==='charge'
-    if(bird.hp>0){
-      const gilded=this.stats.accessory.refrain==='signed-field' && this.inSoundPool(bird)
-      this.damageTarget(bird,Math.max(1,mark.damage*.42)+(gilded?3:0),mark.color,charged)
-    }
-    const headings=replyHeadings(mark,this.reachableBodyCenter,angle,this.targets,(a,b)=>this.clearPath(a,b))
-    const reply={count:1,spread:0,gap:0,speed:510,damage:mark.damage,pierce:1,life:53}
-    for(const heading of headings){
-      const note=this.spawnBullet(bird,heading,reply,false,charged,mark.color)
-      note.hitIds.push(bird.id)
-    }
-    this.show('ricochet',bird,{direction:headings[0],color:mark.color,form:'chime'})
-    this.sounds.push('ink-answer')
-    if(this.stats.accessory.refrain==='sign-refill')this.restoreAmmo(2)
-  }
-
-  private directTapNotes(origin:Point,angle:number,spec:Conduct){
-    const live=this.bullets.filter(b=>!b.hostile&&!b.charged&&!b.conducted&&!b.orbit&&!b.trace&&!b.needle&&b.nestReady===undefined&&
-      b.expires>this.tick&&distance(b,origin)<=spec.range&&this.clearPath(b,origin))
-    live.sort((a,b)=>distance(a,origin)-distance(b,origin))
-    for(const b of live.slice(0,spec.count)){
-      turnInFlight(b,origin,angle,spec.way)
-      b.conducted=true
-      this.show('ricochet',b,{direction:Math.atan2(b.vy,b.vx),color:b.color,form:'pluck'})
-    }
-  }
-
-  private hushIncoming(origin: Point, angle: number, color: string) {
-    const hush = this.stats.charge.hush!
-    const cone = Math.cos(hush.angle * Math.PI / 360)
-    const incoming = this.bullets.filter(bullet => bullet.hostile && bullet.expires > this.tick && distance(origin, bullet) <= hush.radius &&
-      Math.cos(angleTo(origin, bullet) - angle) >= cone && this.clearPath(origin, bullet))
-    incoming.sort((a,b) => distance(origin,a) - distance(origin,b))
-    for (const bullet of incoming.slice(0,hush.count)) {
-      bullet.expires = this.tick
-      this.show('ricochet', bullet, { color, form:'chime', direction: angleTo(origin,bullet) })
-      if (hush.reflect) {
-        const speed = clamp(Math.hypot(bullet.vx,bullet.vy)*1.3,340,595)
-        const damage = Math.max(2,this.stats.charge.shot.damage)
-        const reply = this.spawnBullet(bullet,angle,{count:1,spread:0,gap:0,speed,damage,pierce:0,life:55},false,true,color)
-        reply.payload = {elements:this.stats.chargeElements,critical:false,form:'chime'}
-      }
-    }
-    if (incoming.length) {
-      this.sounds.push('guard')
-      if(this.stats.accessory.refrain==='caught-ammo')this.restoreAmmo(2)
-    }
-  }
-
-  private castOrbit(angle: number, shot: Shot, color: string, payload: Payload, boosted: boolean) {
-    for (const bullet of this.bullets) {
-      if (!bullet.orbit) continue
-      const offset = Math.sin(bullet.orbit.angle - angle) * .16
-      bullet.vx = Math.cos(angle + offset) * bullet.orbit.speed
-      bullet.vy = Math.sin(angle + offset) * bullet.orbit.speed
-      bullet.expires = this.tick + bullet.orbit.life
-      bullet.orbit = undefined
-    }
-    const orbit = { ...shot, speed: 0, life: 720 }
-    let boostedNote: Bullet | undefined
-    let bestAlignment = -Infinity
-    const center = this.bodyCenter
-    const source = this.reachableBodyCenter
-    for (const a of shotHeadings(angle, shot)) {
-      const origin = orbitPosition(center, a)
-      if (!inside(origin, this.bounds) || this.bulletObstruction(source, origin, 4) !== Infinity) continue
-      const bullet = this.spawnBullet(origin, a, orbit, false, true, color)
-      bullet.payload = payload
-      bullet.orbit = { angle: a, speed: shot.speed, life: shot.life ?? 60 }
-      if (boosted) {
-        const alignment = Math.cos(a - angle)
-        if (alignment > bestAlignment) {
-          boostedNote = bullet
-          bestAlignment = alignment
-        }
-      }
-    }
-    if (!boostedNote) return false
-    boostedNote.pierce++
-    return true
   }
 
   private show(kind: BattleVisual['kind'], point: Point, attrs: Omit<BattleVisual, 'kind' | 'tick' | 'x' | 'y'> = {}) {
@@ -1303,13 +892,7 @@ export class Battle {
       x: origin.x, y: origin.y, vx: aim.x * shot.speed, vy: aim.y * shot.speed,
       color, hostile, charged, radius: hostile ? 4 : charged ? 4 : 3, damage: shot.damage,
       shape:shot.shape,
-      pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve, splash: shot.splash,
-      ricochet: hostile ? undefined : shot.ricochet,
-      wallAnswer:hostile ? undefined : shot.wallAnswer,
-      gravity: shot.gravity, phrase: shot.phrase && { kind: shot.phrase.kind, at: this.tick + shot.phrase.after },
-      passes: shot.passes,
-      needle: !hostile && shot.tie ? {at:this.tick+shot.tie.after,spec:shot.tie} : undefined,
-      firedFrom: !hostile && this.stats.accessory.refrain === 'long-carry' ? {x:origin.x,y:origin.y} : undefined,
+      pierce: shot.pierce, hitIds: [], expires: this.tick + (shot.life ?? 165), style, curve: shot.curve,
     }
     this.bullets.push(bullet)
     return bullet
@@ -1393,10 +976,6 @@ export class Battle {
     for (const target of this.targets) {
       target.previous.x = target.x
       target.previous.y = target.y
-      if (target.hp > 0 && this.affected(target, 'poison') && this.tick >= (target.poisonAt ?? Infinity)) {
-        target.poisonAt = this.tick + elementRules.poisonInterval
-        this.damageTarget(target, 1, elementArt.poison.color, false)
-      }
       const { data } = target
       if (target.hp <= 0 || !data.phases.length || this.tick <= target.id * 19) continue
       const resting=this.tick<(target.exposedUntil??0)
@@ -1414,7 +993,7 @@ export class Battle {
       }
       if(resting)continue
       if (this.updateFieldCall(target) || this.updateManeuver(target) || this.updateEnemyAttack(target)) continue
-      const speed = data.speed * (this.affected(target, 'ice') ? elementRules.iceSlow : 1)
+      const speed = data.speed
       if (data.behavior === 'skimmer') {
         const center = this.reachableBodyCenter
         const destination = this.skimmerDestination(target, center)
@@ -1623,7 +1202,7 @@ export class Battle {
     }
     target.telegraph = undefined
     target.attackIndex = (target.attackIndex + 1) % attacks.length
-    target.attackAt = this.tick + attacks[target.attackIndex].cycle + (this.affected(target, 'ice') ? elementRules.iceDelay : 0)
+    target.attackAt = this.tick + attacks[target.attackIndex].cycle
     target.firePlan = undefined
     return false
   }
@@ -1644,12 +1223,8 @@ export class Battle {
     return Math.min(1, exitX, exitY)
   }
 
-  private noteLimit(from: Point, to: Point, normal?: Point) {
-    const edge = this.noteEdge(from, to)
-    const wall = this.bulletObstruction(from, to, 4, normal)
-    if (wall <= edge) return wall
-    if (normal) normal.x = normal.y = 0
-    return edge
+  private noteLimit(from: Point, to: Point) {
+    return Math.min(this.noteEdge(from, to), this.bulletObstruction(from, to, 4))
   }
 
   private previewNote(origin: Point, angle: number, shot: Shot, maxFrames: number): Point[] {
@@ -1673,134 +1248,29 @@ export class Battle {
     return trails
   }
 
-  private bulletObstruction(from: Point, to: Point, radius: number, normal?: Point): number {
+  private bulletObstruction(from: Point, to: Point, radius: number): number {
     let closest = Infinity
-    const dx = to.x - from.x, dy = to.y - from.y
     for (const wall of this.bulletWalls[radius]) {
       if (Math.max(from.x, to.x) < wall.x || Math.min(from.x, to.x) > wall.x + wall.w ||
           Math.max(from.y, to.y) < wall.y || Math.min(from.y, to.y) > wall.y + wall.h) continue
       const at = segmentRect(from, to, wall)
-      if (normal && Number.isFinite(at) && at <= closest + 1e-8) {
-        if (at < closest - 1e-8) normal.x = normal.y = 0
-        const entryX = dx > 0 ? wall.x : wall.x + wall.w
-        const entryY = dy > 0 ? wall.y : wall.y + wall.h
-        if (dx && Math.abs(from.x + dx * at - entryX) < 1e-6) normal.x = -Math.sign(dx)
-        if (dy && Math.abs(from.y + dy * at - entryY) < 1e-6) normal.y = -Math.sign(dy)
-      }
       closest = Math.min(closest, at)
     }
     return closest
   }
 
-  private changePhrase(bullet: Bullet, fragments: Bullet[]) {
-    const kind = bullet.phrase!.kind
-    bullet.phrase = undefined
-    if (kind === 'nest') {
-      this.plantNest(bullet)
-      return false
-    }
-    const heading = Math.atan2(bullet.vy, bullet.vx)
-    const speed = Math.hypot(bullet.vx, bullet.vy)
-    if (kind === 'fork' || kind === 'bloom') {
-      const branches = kind === 'fork' ? [-.38, .38] : [0, 1, 2, 3, 4, 5].map(i => i * Math.PI / 3)
-      for (const offset of branches) {
-        const aim = direction(heading + offset)
-        fragments.push({ ...bullet, vx: aim.x * speed, vy: aim.y * speed, curve: undefined, hitIds: [...bullet.hitIds] })
-      }
-    } else {
-      let target: Point | undefined
-      if (kind === 'return') {
-        target = this.bodyCenter
-        bullet.hitIds = []
-      } else {
-        let nearest = 380
-        for (const enemy of this.targets) {
-          const range = distance(bullet, enemy)
-          if (enemy.hp > 0 && range < nearest && this.clearPath(bullet, enemy)) {
-            target = enemy
-            nearest = range
-          }
-        }
-      }
-      const aim = direction(target ? angleTo(bullet, target) : heading)
-      const nextSpeed = kind === 'seek' ? Math.max(395, speed) : speed
-      bullet.vx = aim.x * nextSpeed
-      bullet.vy = aim.y * nextSpeed
-    }
-    this.show('gear', bullet, { color: bullet.color, direction: heading })
-    return kind === 'fork' || kind === 'bloom'
-  }
-
-  private plantNest(bullet: Bullet) {
-    bullet.phrase = undefined
-    bullet.gravity = bullet.curve = undefined
-    bullet.vx = bullet.vy = 0
-    bullet.nestReady = this.tick + 12
-    this.show('gear', bullet, { color:bullet.color, level:1 })
-  }
-
-  private soundNest(bullet: Bullet) {
-    if (this.tick < bullet.nestReady! || this.room.kind === 'training') return false
-    const canReach = (target: Target, radius: number) => target.hp > 0 && distance(bullet,target) <= radius + target.data.radius &&
-      this.clearPath(bullet,target)
-    if (!this.targets.some(target => canReach(target,37))) return false
-    this.show('element', bullet, { color:bullet.color, radius:63 })
-    this.sounds.push('shot-drum-1')
-    for (const target of this.targets) if (canReach(target,63)) this.hitWithNote(target,bullet)
-    return true
-  }
-
-  private passNote(bullet: Bullet, impact: Point) {
-    if (!bullet.passes) return false
-    let next: Target | undefined, best = 157
-    for (const target of this.targets) {
-      const range = distance(impact,target)
-      if (target.hp > 0 && range < best && !bullet.hitIds.includes(target.id) && this.clearPath(impact,target)) {
-        best = range
-        next = target
-      }
-    }
-    if (!next) return false
-    const aim = direction(angleTo(impact,next)), speed = Math.max(325, Math.hypot(bullet.vx,bullet.vy))
-    bullet.x = impact.x
-    bullet.y = impact.y
-    bullet.vx = aim.x * speed
-    bullet.vy = aim.y * speed
-    bullet.passes--
-    this.show('gear', impact, { color:bullet.color, level:1 })
-    return true
-  }
-
   private updateBullets() {
     const player = this.player
-    if(this.bells.length)this.bells=this.bells.filter(bell=>bell.expires>this.tick)
     const pose = this.playerPose
     let remaining = 0
-    const fragments: Bullet[] = []
     if (this.vortices.length) this.moveVortices()
     for (const bullet of this.bullets) {
       if (bullet.expires <= this.tick) continue
-      if (bullet.needle && this.tick >= bullet.needle.at) {
-        this.pinString(bullet,bullet)
-        continue
-      }
-      if (bullet.phrase && bullet.phrase.at <= this.tick && this.changePhrase(bullet, fragments)) continue
-      if (bullet.nestReady !== undefined) {
-        if (!this.soundNest(bullet)) this.bullets[remaining++] = bullet
-        continue
-      }
       let pace=1
-      if(this.pools.length && !bullet.orbit && !bullet.trace){
-        for(const pool of this.pools){
-          const factor=poolPace(pool,bullet,bullet.hostile)
-          if(factor!==1 && this.clearPath(pool,bullet))pace=bullet.hostile?Math.min(pace,factor):Math.max(pace,factor)
-        }
-      }
       if(bullet.hostile && this.device?.kind==='basin'){
         const drag=tideDrag(this.device,bullet,this.tick)
         if(drag<1 && this.clearPath(this.device,bullet))pace=Math.min(pace,drag)
       }
-      if (bullet.gravity) bullet.vy += bullet.gravity * DT * pace
       if (bullet.shape?.kind==='homing') this.steerNote(bullet,bullet.shape)
       turnNote(bullet, bullet.curve===undefined?undefined:bullet.curve*pace)
       let next = { x: bullet.x + bullet.vx * DT*pace, y: bullet.y + bullet.vy * DT*pace }
@@ -1810,19 +1280,7 @@ export class Battle {
         const heading = Math.atan2(bullet.vy,bullet.vx)
         next = {x:bullet.x+Math.cos(heading)*reach,y:bullet.y+Math.sin(heading)*reach}
       }
-      if (bullet.trace) {
-        const waypoint = retraceStep(bullet.trace,bullet,DT)
-        if (!waypoint) continue
-        bullet.vx = (waypoint.x-bullet.x)/DT
-        bullet.vy = (waypoint.y-bullet.y)/DT
-        next = waypoint
-      }
-      if (bullet.orbit) {
-        const angle = bullet.orbit.angle += .077
-        next = orbitPosition(this.bodyCenter, angle)
-      }
-      let normal = (bullet.ricochet || bullet.wallAnswer) && !bullet.orbit ? { x: 0, y: 0 } : undefined
-      const wallAt = this.bulletObstruction(bullet, next, bullet.radius, normal)
+      const wallAt = this.bulletObstruction(bullet, next, bullet.radius)
       const contact = this.device && roadContact(this.device, bullet, next, this.tick)
       const edgeAt = (beam || bullet.shape?.kind==='blast') && !inside(next,this.bounds) ? this.noteEdge(bullet,next) : Infinity
       let blockedAt = Math.min(wallAt, contact?.at ?? Infinity, edgeAt)
@@ -1830,34 +1288,12 @@ export class Battle {
       if (bullet.hostile) {
         const hit = this.bodyHit(bullet, next, pose)
         if (this.vortices.length && this.interceptWithVortex(bullet,next,Math.min(hit,blockedAt))) continue
-        const caught=this.bells.length?caughtByBell(this.bells,bullet,next,bullet.radius,this.tick,Math.min(blockedAt,hit)):undefined
-        if(caught && this.clearPath(pointAt(bullet,next,caught.at),caught.bell)){
-          const b=caught.bell
-          this.bells.splice(this.bells.indexOf(b),1)
-          const peal=b.spec.voice==='peal'
-          for(const heading of bellAnswers(b,this.reachableBodyCenter)){
-            const speed=peal?315:520
-            fragments.push({x:b.x,y:b.y,vx:Math.cos(heading)*speed,vy:Math.sin(heading)*speed,radius:3,hostile:false,charged:b.slot==='charge',
-              hitIds:[],expires:this.tick+(peal?24:57),damage:b.damage,pierce:peal?0:2,payload:b.payload,color:b.color,conducted:true})
-          }
-          this.show('ricochet',b,{color:b.color,form:'chime',direction:b.heading})
-          this.sounds.push('shot-chime-2')
-          if(this.stats.accessory.refrain==='caught-ammo')this.restoreAmmo(2)
-          continue
-        }
         if (hit < blockedAt) {
           if (!player.invulnerable && player.hp > 0) {
             this.receiveHit(bullet,bullet.style,bullet.owner)
             this.playerPose = this.animation.sample(this)
           }
           continue
-        }
-        if (this.stats.accessory.refrain === 'brush-note' && !bullet.brushed && !player.invulnerable &&
-            this.tick >= this.brushReadyAt && this.ammo < this.maxAmmo &&
-            this.bodyHit({...bullet,radius:bullet.radius+9},next,pose) < blockedAt) {
-          bullet.brushed = true
-          this.brushReadyAt = this.tick + 62
-          this.restoreAmmo(1)
         }
       } else {
         const hits: { target: Target; at: number }[] = []
@@ -1885,26 +1321,15 @@ export class Battle {
           if (at < blockedAt) hits.push({ target, at })
         }
         hits.sort((a, b) => a.at - b.at)
-        let passed = false
         for (const { target, at } of hits) {
           if (target.hp <= 0) continue
-          if(bullet.impression)this.impress(bullet,pointAt(bullet,next,at),target)
           this.hitWithNote(target, bullet)
           if (bullet.shape?.kind==='blast') this.detonate(bullet,pointAt(bullet,next,at),target)
           bullet.hitIds.push(target.id)
-          if (bullet.passes && this.passNote(bullet, pointAt(bullet,next,at))) {
-            passed = true
-            break
-          }
           if (!beam && (bullet.shape?.kind==='blast' || bullet.pierce-- <= 0)) {
             blockedAt = at
-            normal = undefined
             break
           }
-        }
-        if (passed) {
-          this.bullets[remaining++] = bullet
-          continue
         }
       }
       if (beam) this.show('beam',bullet,{end:pointAt(bullet,next,Math.min(1,blockedAt)),color:bullet.color,charged:bullet.charged})
@@ -1945,45 +1370,7 @@ export class Battle {
       if (blockedAt !== Infinity) {
         if (bullet.shape?.kind==='blast' && bullet.shape.terrain && (blockedAt===wallAt || blockedAt===edgeAt))
           this.detonate(bullet,pointAt(bullet,next,blockedAt))
-        if(bullet.impression && blockedAt===wallAt)this.impress(bullet,pointAt(bullet,next,Math.max(0,blockedAt-.002)))
-        if (bullet.needle) {
-          this.pinString(bullet,pointAt(bullet,next,Math.max(0,blockedAt-.002)))
-          continue
-        }
-        if (blockedAt === wallAt && bullet.phrase?.kind === 'nest') {
-          const edge = pointAt(bullet,next,Math.max(0,blockedAt-.002))
-          bullet.x = edge.x
-          bullet.y = edge.y
-          this.plantNest(bullet)
-          this.bullets[remaining++] = bullet
-          continue
-        }
-        if (!normal || !normal.x && !normal.y) continue
-        if (blockedAt > this.noteEdge(bullet, next)) continue
-        const impact = { x: bullet.x + (next.x - bullet.x) * blockedAt, y: bullet.y + (next.y - bullet.y) * blockedAt }
-        if(bullet.wallAnswer){
-          const ice=bullet.wallAnswer==='icicle'
-          const replies=wallReplyAngles(bullet.wallAnswer,normal)
-          if(replies.length){
-            for(const angle of replies){
-              const speed=ice?242:481
-              fragments.push({x:impact.x+normal.x*.4,y:impact.y+normal.y*.4,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,
-                radius:3,hostile:false,charged:bullet.charged,color:bullet.color,damage:Math.max(1,bullet.damage*(ice ? .61 : .76)),
-                gravity:ice?359:undefined,pierce:ice?0:1,expires:this.tick+(ice?69:45),hitIds:[...bullet.hitIds],payload:bullet.payload})
-            }
-            this.show('ricochet',impact,{direction:Math.atan2(normal.y,normal.x),form:ice?'pipe':'chime',color:bullet.color})
-            this.sounds.push(ice?'ice-hairline':'shot-chime-1')
-          }
-          continue
-        }
-        bullet.x = impact.x + normal.x * reflectionClearance
-        bullet.y = impact.y + normal.y * reflectionClearance
-        if (normal.x) bullet.vx = -bullet.vx
-        if (normal.y) bullet.vy = -bullet.vy
-        bullet.ricochet = undefined
-        if (this.stats.accessory.refrain === 'bank-note') bullet.damage += 2
-        this.show('ricochet', impact, { direction: Math.atan2(bullet.vy, bullet.vx), form: 'chime', color: bullet.color })
-        this.sounds.push('ricochet')
+        continue
       } else {
         if (!inside(next, this.bounds)) continue
         bullet.x = next.x
@@ -1992,7 +1379,6 @@ export class Battle {
       this.bullets[remaining++] = bullet
     }
     this.bullets.length = remaining
-    for (const child of fragments) this.bullets.push(child)
     if (this.vortices.length) {
       for (const v of this.vortices) {
         if (!v.durability || !v.contact || v.contact.target.hp<=0) continue
@@ -2000,38 +1386,6 @@ export class Battle {
         v.durability=0
       }
       this.vortices=this.vortices.filter(v=>v.durability>0)
-    }
-  }
-
-  private pinString(bullet: Bullet, point: Point) {
-    const slot = bullet.charged ? 'charge' : 'tap'
-    const spec = bullet.needle!.spec
-    if (spec !== this.stats[slot].shot.tie) return
-    const last = this.strings[slot]
-    const span = last ? distance(last.end,point) : 0
-    const start = last && last.expires > this.tick && span >= 18 && span <= spec.span && this.clearPath(last.end,point)
-      ? last.end : undefined
-    this.strings[slot] = {start,end:{x:point.x,y:point.y},expires:this.tick+spec.duration,
-      damage:Math.max(1,bullet.damage*.85),touched:new Set(bullet.hitIds)}
-    this.show('gear',point,{color:bullet.color,level:1})
-  }
-
-  private updateStrings() {
-    for (const slot of ['tap','charge'] as const) {
-      const wire = this.strings[slot]
-      if (!wire) continue
-      if (this.tick >= wire.expires) { delete this.strings[slot]; continue }
-      if (!wire.start || this.room.kind === 'training') continue
-      for (const target of this.targets) {
-        if (target.hp <= 0 || wire.touched.has(target.id) ||
-            !touchesString(wire.start,wire.end,target.previous,target,target.data.radius+1.5)) continue
-        this.damageTarget(target,wire.damage,this.stats[slot].color,slot==='charge')
-        if (!wire.rewarded && this.stats.accessory.refrain === 'line-reload') {
-          this.restoreAmmo(2)
-          wire.rewarded = true
-        }
-        wire.touched.add(target.id)
-      }
     }
   }
 
@@ -2072,26 +1426,6 @@ export class Battle {
 
   private receiveHit(bullet: Pick<Bullet, 'vx' | 'vy' | 'color' | 'damage'>,kind?:Danger,foe?:string) {
     const { player } = this
-    if (this.parryActive || this.shieldActive) {
-      const parry = this.parryActive
-      if (parry) {
-        this.parryUntil = 0
-        this.parryReadyAt = this.tick + defense.parryCooldown
-      } else {
-        this.shield--
-        this.shieldSpent++
-      }
-      player.invulnerable = this.stats.defenseTicks
-      this.show('guard', this.bodyCenter, { color: parry ? '#d5a4ff' : '#a9e6e8' })
-      this.sounds.push('guard')
-      if (this.stats.accessory.refrain === 'guard-ammo') this.restoreAmmo(3)
-      if (this.stats.accessory.refrain === 'guard-counter') {
-        const angle = Math.atan2(-bullet.vy,-bullet.vx), origin = this.reachableBodyCenter
-        const volley: Shot = { count:3,spread:23,gap:0,speed:490,damage:3,pierce:0,life:43 }
-        for (const aim of shotHeadings(angle,volley)) this.spawnBullet(origin,aim,volley,false,false,this.stats.accessory.color)
-      }
-      return
-    }
     if (this.bellSlash || (this.bellEye && this.isAiming && this.chargeLevel === this.maxCharge)) {
       this.cancelInput()
       if (this.bellSlash) this.finishBellSlash()
@@ -2103,97 +1437,24 @@ export class Battle {
     const center = this.bodyCenter
     this.effects.push({ ...center, color: bullet.color, expires: this.tick + 15 })
     this.show('hurt', center, { direction: Math.atan2(bullet.vy, bullet.vx), color: bullet.color })
-    if (this.stats.revenge) this.burst(this.reachableBodyCenter, 81, this.stats.revenge, '#faad97')
-    if (this.stats.accessory.refrain === 'frost-coat') {
-      const origin = this.reachableBodyCenter
-      this.show('element', origin, { color:elementArt.ice.color,element:'ice',radius:105 })
-      for (const target of this.targets) if (target.hp > 0 && distance(origin,target) <= 105 && this.clearPath(origin,target)) {
-        this.applyElement(target,'ice')
-      }
-    }
-  }
-
-  private affected(target: Target, element: Element) {
-    return (target.elements?.[element] ?? 0) > this.tick
-  }
-
-  private applyElement(target: Target, element: Element) {
-    const active = this.affected(target, element)
-    const duration = elementRules[`${element}Duration`]
-    target.elements ??= {}
-    target.elements[element] = this.tick + duration
-    if (active) return
-    const { color } = elementArt[element]
-    if (element === 'poison') target.poisonAt = this.tick + elementRules.poisonInterval
-    if (element === 'fire') this.damageTarget(target, 1, color, false)
-    if (element === 'ice' && !target.firePlan) target.attackAt += elementRules.iceDelay
-    this.show('element', target, { color, hostile: true, element })
   }
 
   private hitWithNote(target: Target, bullet: ImpactNote) {
-    const interrupts = this.stats.accessory.refrain === 'warning-note' && (target.telegraph ||
-      target.move && this.tick < target.move.release || target.call && this.tick < target.call.release)
     if(bullet.charged && target.call?.kind==='cinders'){
       this.finishFieldCall(target)
       this.expose(target,36)
       this.show('ricochet',target,{color:'#f1bd8d',form:'chime'})
     }
-    const modifiers = bullet.payload?.elements ?? []
     let damage = bullet.damage
-    if (this.stats.accessory.refrain === 'long-carry' && bullet.firedFrom && distance(bullet.firedFrom,target) >= 145) damage += 2
-    if (interrupts) damage += 2
     if(this.tick<(target.exposedUntil??0))damage*=1.4
-    if (this.stats.accessory.refrain === 'first-hit' && target.hp === target.data.hp) damage += 2
-    if (this.stats.accessory.refrain === 'finisher' && target.hp <= target.data.hp * .3) damage *= 1.5
-    if (this.stats.accessory.refrain === 'high-note' && target.y - this.bodyCenter.y >= 88) damage += 2
-    if (this.stats.accessory.refrain === 'new-target') {
-      if (this.previousMark !== undefined && this.previousMark !== target.id) damage += 2
-      this.previousMark = target.id
-    }
-    for (const effect of modifiers) {
-      if (effect.kind === 'bonus' && this.affected(target, effect.element)) damage *= 1 + effect.value
-    }
     if (bullet.phantom) target.phantomUntil = this.tick + returnBell.markTicks
-    const electrified = this.affected(target, 'thunder')
     this.damageTarget(target, damage, bullet.payload?.critical ? '#ffe39e' : bullet.color, bullet.charged, bullet.payload?.critical)
-    if (bullet.splash && !bullet.hitIds.length) {
-      this.burst(target, bullet.splash.radius, bullet.damage * bullet.splash.scale, bullet.color, target)
-    }
-    if (target.hp > 0) {
-      for (const effect of modifiers) {
-        if (target.hp > 0 && effect.kind === 'inflict' && this.roll() < effect.value) this.applyElement(target, effect.element)
-      }
-    }
-    if (electrified || this.affected(target, 'thunder')) {
-      const other = this.targets.find(other => other !== target && other.hp > 0 &&
-        distance(target, other) <= elementRules.thunderRadius && this.clearPath(target, other))
-      if (other) {
-        const color = elementArt.thunder.color
-        this.damageTarget(other, Math.max(1, damage * .30), color, false)
-        this.show('element', target, { color, hostile: true, element: 'thunder', end: { x: other.x, y: other.y } })
-      }
-    }
-    if (target.hp <= 0) {
-      for (const effect of modifiers) {
-        if (effect.kind === 'rupture' && (!effect.requiresStatus || this.affected(target,effect.element)) && this.roll() < effect.value)
-          this.burst(target, elementRules.ruptureRadius, Math.max(1, damage * .4), elementArt[effect.element].color, target, effect.element)
-      }
-    }
   }
 
   private clearPath(from: Point, to: Point) {
     return this.walls.every(wall => segmentRect(from, to, wall) >= 1)
   }
 
-  private burst(origin: Point, radius: number, damage: number, color: string, except?: Target, element?: Element) {
-    this.show('element', origin, { color, hostile: true, radius, element })
-    for (const target of this.targets) {
-      if (target === except || target.hp <= 0 || distance(origin, target) > radius || !this.clearPath(origin, target)) continue
-      if (this.room.kind === 'training') continue
-      this.damageTarget(target, damage, color, false)
-      if (element && target.hp > 0) this.applyElement(target, element)
-    }
-  }
 }
 
 function orbitPosition(center: Point, angle: number, radius = 28): Point {

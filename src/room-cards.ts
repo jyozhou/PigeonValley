@@ -1,6 +1,6 @@
 import { randomSource } from './math.ts'
 import {crossingById,crossingCard} from './coastal-crossings.ts'
-import { hasEquipment, type Room } from './content.ts'
+import type { Room } from './content.ts'
 
 export const CARD_LAYOUT = 7
 export const EXPEDITION_LAYOUT = 8
@@ -35,7 +35,6 @@ export interface RoomCard {
   foes: readonly [min: number, max: number]
   kind: 'regular' | 'recovery' | 'risk'
   healing?: number
-  extraGear?: true
   coinRate?: number
   energyRate?: number
   shop?: true
@@ -47,7 +46,7 @@ export interface RoomCard {
 const deck = {
   'first-bell': { id: 'first-bell', title: '初鸣之羽', form: 'compact', color: '#e3cea0', foes: [1, 1], kind: 'regular' },
   murmuration: { id: 'murmuration', title: '万羽来潮', form: 'wide', color: '#efafb1', foes: [5, 7], kind: 'risk' },
-  choir: { id: 'choir', title: '群铃合鸣', form: 'compact', color: '#ebbd93', foes: [4, 5], kind: 'risk', extraGear: true },
+  choir: { id: 'choir', title: '群铃合鸣', form: 'compact', color: '#ebbd93', foes: [4, 5], kind: 'risk' },
   'star-tower': { id: 'star-tower', title: '攀星之塔', form: 'shaft', color: '#cbb6eb', foes: [3, 4], kind: 'regular', energyRate: 2 },
   'moon-road': { id: 'moon-road', title: '渡月平川', form: 'flat', color: '#add6dc', foes: [2, 3], kind: 'recovery', healing: 1 },
   'gold-kite': { id: 'gold-kite', title: '驮金之鸢', form: 'wide', color: '#f7d68f', foes: [3, 4], kind: 'risk', coinRate: 2 },
@@ -56,7 +55,7 @@ const deck = {
   'perched-reed': { id: 'perched-reed', title: '候风之枝', form: 'compact', color: '#b7dcc2', foes: [2, 3], kind: 'recovery', chestHeal: 2 },
   'silver-gust': { id: 'silver-gust', title: '银翅之幕', form: 'wide', color: '#cdd8f3', foes: [4, 5], kind: 'risk', chestCoins: 5 },
   'embers-rest': { id: 'embers-rest', title: '余烬之眠', form: 'flat', color: '#e3b8a0', foes: [2, 3], kind: 'recovery', chestEnergy: 22 },
-  'star-cradle': { id: 'star-cradle', title: '坠星摇篮', form: 'shaft', color: '#dec4fa', foes: [4, 5], kind: 'risk', extraGear: true },
+  'star-cradle': { id: 'star-cradle', title: '坠星摇篮', form: 'shaft', color: '#dec4fa', foes: [4, 5], kind: 'risk' },
   'moon-reflection': { id: 'moon-reflection', title: '倒影之弦', form: 'wide', color: '#a6dfdc', foes: [3, 4], kind: 'risk', chestCoins: 5 },
   'feather-key': { id: 'feather-key', title: '沉羽之钥', form: 'shaft', color: '#becff5', foes: [3, 4], kind: 'risk', energyRate: 2 },
 } satisfies Record<Exclude<RoomCardId, `song-${RoomForm}`>, RoomCard>
@@ -88,7 +87,7 @@ export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, se
 export const formLabels: Record<RoomForm, string> = { compact: '小室', wide: '宽厅', shaft: '竖井', flat: '平廊' }
 
 export function cardBenefit(card: RoomCard) {
-  const details = [card.shop && '必有商店', card.extraGear && hasEquipment && '额外一件装备', card.coinRate && `羽币掉落 ×${card.coinRate}`,
+  const details = [card.shop && '必有商店', card.coinRate && `羽币掉落 ×${card.coinRate}`,
     card.energyRate && `门能掉落 ×${card.energyRate}`, card.chestHeal && `宝箱药剂回复 ${card.chestHeal} 生命`,
     card.chestCoins && `宝箱含 ${card.chestCoins} 羽币`, card.chestEnergy && `宝箱含 ${card.chestEnergy} 门能`,
     card.healing && `清房回复 ${card.healing} 生命`]

@@ -1,6 +1,6 @@
 import { gearById,roomById } from '../src/content.ts'
 import { gearSlots } from '../src/save.ts'
-import { recitalById,writtenParts,type Recital } from './recital-rooms.ts'
+import { recitalById,type Recital } from './recital-rooms.ts'
 import {verseCount} from './rehearsal.ts'
 
 const storageKey='pigeon-valley-ensembles-v1'
@@ -28,30 +28,18 @@ export function bindEnsembles(current:()=>Omit<Recital,'name'>|undefined,apply:(
     if(Array.isArray(raw))saved=raw.filter(readable)
   } catch { /* Keep the current book in memory if storage is unavailable. */ }
   function entry(){
-    const mine=list.selectedOptions[0]?.parentElement?.id==='user-parts'
-    return {mine,part:(mine?saved:writtenParts)[Number(list.value)]}
+    return saved[list.selectedIndex]
   }
   function select() {
-    const {mine,part}=entry()
+    const part=entry()
     use.disabled=!part
-    remove.hidden=!mine
-    name.value=mine && part?part.name:''
+    remove.hidden=!part
+    name.value=part?.name ?? ''
     status.textContent=''
   }
   function refresh(prefer?:string) {
     list.replaceChildren()
-    for(const [label,items] of [['试奏曲谱',writtenParts],['我保存的配装',saved]] as const){
-      if(!items.length)continue
-      const group=document.createElement('optgroup')
-      group.label=label
-      if(items===saved)group.id='user-parts'
-      items.forEach((item,i)=>group.append(new Option(item.name,String(i),false,items===saved && item.name===prefer)))
-      list.append(group)
-    }
-    if(prefer){
-      const options=list.querySelectorAll<HTMLOptionElement>('#user-parts option')
-      for(const option of options)if(option.text===prefer)option.selected=true
-    }
+    saved.forEach((item,i)=>list.add(new Option(item.name,String(i),false,item.name===prefer)))
     select()
   }
   function persist(message:string){
@@ -60,7 +48,7 @@ export function bindEnsembles(current:()=>Omit<Recital,'name'>|undefined,apply:(
   }
   list.onchange=select
   use.onclick=()=>{
-    const {part}=entry()
+    const part=entry()
     if(part){apply(part);status.textContent='已装上「'+part.name+'」'}
   }
   keep.onclick=()=>{
@@ -75,8 +63,8 @@ export function bindEnsembles(current:()=>Omit<Recital,'name'>|undefined,apply:(
     persist('已保存装备、场地和种子。')
   }
   remove.onclick=()=>{
-    const {mine,part}=entry()
-    if(!mine || !part)return
+    const part=entry()
+    if(!part)return
     saved=saved.filter(item=>item!==part)
     refresh()
     persist('已移除「'+part.name+'」。')

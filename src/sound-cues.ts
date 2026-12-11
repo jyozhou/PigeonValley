@@ -1,38 +1,30 @@
 import type { EncounterMotion } from './migration-chapters.ts'
 
-export const shotVoices = ['harp', 'zither', 'reed', 'horn', 'chime', 'drum'] as const
-const banks = ['bow','plectrum','tine','goblet','seeds','claves','bellows','syrinx','bronze','vessel','udu'] as const
-export type InstrumentBank = typeof banks[number]
-export const shotTimbres=[...shotVoices,...banks]
-export type ShotTimbre=typeof shotTimbres[number]
-export function instrumentTimbre(item:{voice:ShotVoice;timbre?:InstrumentBank}):ShotTimbre { return item.timbre??item.voice }
+export const shotVoices = ['zither', 'reed', 'chime', 'drum'] as const
 export const shotVariants = [0, 1, 2, 3, 'reply'] as const
 export const tapReplyTicks=30
-export const chargeSteps = ['charge-step-1', 'charge-step-2', 'charge-step-3', 'charge-step-4', 'charge-step-5',
-  'charge-step-6', 'charge-step-7', 'charge-step-8', 'charge-step-9'] as const
+export const chargeSteps = ['charge-step-1', 'charge-step-2', 'charge-step-3'] as const
 export const maneuverWarnings = {
   chord:'warn-sweep', forge:'warn-forge', tide:'warn-tide',
 } as const satisfies Record<EncounterMotion,string>
-export const landscapeCues=['vane-song','bellows-draw','bellows-fire','basin-song','ice-hairline','post-answer'] as const
+export const landscapeCues=['vane-song','bellows-draw','bellows-fire','basin-song','post-answer'] as const
 export type LandscapeCue=typeof landscapeCues[number]
 export const flockCues=['flock-whistle','flock-shift'] as const
 export type FlockCue=typeof flockCues[number]
 export const effectCues = [...chargeSteps, 'charge-ready', 'guard', 'stomp', 'boss-phase',
-  'hit', 'hurt', 'ricochet', 'clear', 'dry', 'warning', ...Object.values(maneuverWarnings), 'warn-reply','cadence',
+  'hit', 'hurt', 'clear', 'dry', 'warning', ...Object.values(maneuverWarnings), 'warn-reply','cadence',
   'confirm', 'pickup', 'portal', 'tide-echo', 'chick-sparrow','nest-home',
-  'ink-dry','ink-answer',...landscapeCues,...flockCues] as const
+  ...landscapeCues,...flockCues] as const
 export const nativeMotifs = new Set<string>(['tide-echo','nest-home','clear',...flockCues,
   'warn-tide','warn-forge','warn-sweep','basin-song','boss-phase','portal',
-  'ice-hairline',
   'bellows-fire','cadence','post-answer','vane-song',
-  'ink-answer','pickup','charge-ready','bellows-draw','warn-reply',
-  ...shotVoices.flatMap(voice=>[2,3].map(level=>`shot-${voice}-${level}`)),
-  ...banks.flatMap(bank=>shotVariants.map(variant=>`shot-${bank}-${variant}`))])
+  'pickup','charge-ready','bellows-draw','warn-reply',
+  ...shotVoices.flatMap(voice=>[2,3].map(level=>`shot-${voice}-${level}`))])
 
 export type ShotVoice = typeof shotVoices[number]
-export type EffectSound = typeof effectCues[number] | `shot-${ShotTimbre}-${typeof shotVariants[number]}`
+export type EffectSound = typeof effectCues[number] | `shot-${ShotVoice}-${typeof shotVariants[number]}`
 
-export function shotCue(voice: ShotTimbre, level: number, reply = false): EffectSound {
+export function shotCue(voice: ShotVoice, level: number, reply = false): EffectSound {
   const strength = level >= 3 ? 3 : level === 2 ? 2 : level === 1 ? 1 : 0
   return `shot-${voice}-${strength === 0 && reply ? 'reply' : strength}`
 }

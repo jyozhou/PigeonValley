@@ -35,7 +35,7 @@ export function birdFrameAt(pose: BirdPose['pose'], elapsed: number, duration?: 
 }
 
 export function selectCel({pose, frame, grounded, voice}: BirdPose): Cel {
-  if ((voice === 'reed' || voice === 'horn') && (pose === 'shot' || pose === 'charge' || pose === 'ready' || pose === 'release')) {
+  if (voice === 'reed' && (pose === 'shot' || pose === 'charge' || pose === 'ready' || pose === 'release')) {
     if (grounded) return 'pipe'
     return pose === 'release' ? 'pipeRecoil' : 'airPipe'
   }
