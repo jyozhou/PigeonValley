@@ -22,7 +22,6 @@ export const tideApproachRooms: readonly Room[] = [
       { enemy: 'porcelain-ray', x: 354, y: 313 },
       { enemy: 'tide-mirror', x: 466, y: 582 },
     ],
-    rewardIds: [],
   },
   {
     id: 'feather-lock',
@@ -43,7 +42,6 @@ export const tideApproachRooms: readonly Room[] = [
       { enemy: 'porcelain-ray', x: 274, y: 379 },
       { enemy: 'tide-mirror', x: 114, y: 470 },
     ],
-    rewardIds: [],
   },
 ]
 

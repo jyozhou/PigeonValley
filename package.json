@@ -8,7 +8,8 @@
     "dev": "node scripts/build.mjs web --serve",
     "build": "node scripts/build.mjs all",
     "build:wechat": "node scripts/build.mjs wechat",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node --experimental-transform-types --test tests/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

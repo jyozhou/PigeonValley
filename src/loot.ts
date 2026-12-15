@@ -1,10 +1,10 @@
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { TICK_MS } from './config.ts'
-import { accessories, bellEdition, instrumentById, pickGear, resolveLoadout, returnBell, shotOutput, STARTER_LOADOUT, tapAttacks, type GearSlot, type Loadout, type Room, type Shot } from './content.ts'
+import { bellEdition, gearById, gearCatalog, gearSlots, instrumentById, pickGear, resolveLoadout, returnBell, shotOutput, STARTER_LOADOUT, type GearSlot, type Loadout, type Shot } from './content.ts'
 import { randomSource } from './math.ts'
-import { equipment, gearSlots, type Offer, type Run } from './save.ts'
+import type { Offer, Run } from './save.ts'
 
-export const slotLabels = { weapon: '武器', tap: '点射', charge: '蓄射', accessory: '饰品' }
+export const slotLabels = { weapon: '武器', accessory: '饰品' }
 
 export function equippedOffer(loadout: Readonly<Loadout>, slot: GearSlot): Offer {
   return { slot, id: loadout[slot], ...(slot === 'weapon' ? { weaponRoll: loadout.weaponRoll } : {}) }
@@ -19,7 +19,7 @@ const shotRange = (shot: Shot) => Math.round(shot.speed * (shot.life ?? 165) * T
 
 export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   const stats = resolveLoadout(loadout)
-  const definition = equipment(slot, loadout[slot])
+  const definition = gearById(slot, loadout[slot])
   if (!definition) return { id:'', slot, name:'未装备', family:'空栏', detail:'', color:'#abb7bf', attributes:[], attacks:[], fullChargeTime:'' }
   const shot = slot !== 'accessory' ? stats.tap.shot : undefined
   const weapon = shot && instrumentById(definition.id)
@@ -52,7 +52,7 @@ export function loadoutAttributes(loadout: Readonly<Loadout>) {
     [attribute('攻击力', ratio, percent(ratio))],
     [attribute('暴击率', stats.critChance, percent(stats.critChance)), attribute('暴击伤害', stats.critPower, percent(stats.critPower))],
     [attribute('蓄力等级上限', stats.chargeTimes.length, `${stats.chargeTimes.length} 级`), attribute('蓄力速度', stats.chargeSpeed, percent(stats.chargeSpeed))],
-    [attribute('箭矢最大值', stats.maxAmmo), attribute('箭矢补充速度', -stats.ammoRegenTicks, percent(28 / stats.ammoRegenTicks))],
+    [attribute('点射次数上限', stats.maxAmmo), attribute('点射恢复速度', -stats.ammoRegenTicks, percent(28 / stats.ammoRegenTicks))],
   ] as const
   return { groups }
 }
@@ -69,7 +69,7 @@ const neutralGroups = loadoutAttributes(STARTER_LOADOUT).groups
 
 export function itemSummary(offer: Offer) {
   const { slot, id } = offer
-  const item = equipment(slot, id)
+  const item = gearById(slot, id)
   const traits: GearTrait[] = []
   const stats: { label: string; value: string }[] = []
   if (item) {
@@ -90,15 +90,10 @@ export function itemSummary(offer: Offer) {
 }
 
 /** Another copy of a weapon may have a different, seed-stable roll. */
-export function buildOffers(run: Run, room: Room, previous: readonly Offer[] = []): Offer[] {
+export function buildOffers(run: Run, previous: readonly Offer[] = []): Offer[] {
+  if (run.campaign !== SHOWCASE_CAMPAIGN) return []
   const rng = randomSource(run.seed ^ Math.imul(run.depth + 1, 0x9e3779b1) ^ (previous.length ? 0x4a97c82e : 0))
-  if (run.campaign !== SHOWCASE_CAMPAIGN) {
-    const alternatives = room.rewardIds.filter(id => id !== run.loadout.weapon)
-    const items = alternatives.length ? alternatives : room.rewardIds
-    return items.length ? [{ slot: 'weapon', id: items[Math.floor(rng() * items.length)] }] : []
-  }
-  const catalog = { weapon: tapAttacks, accessory: accessories }
-  const common = gearSlots.flatMap(slot => catalog[slot].map(item => ({slot,id:item.id})))
+  const common = gearSlots.flatMap(slot => gearCatalog[slot].map(item => ({slot,id:item.id})))
   const available = common.filter(item => !previous.some(old => old.slot === item.slot && old.id === item.id))
   const item = pickGear(available.length ? available : common, rng)
   if (!item) return []

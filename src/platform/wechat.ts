@@ -73,7 +73,9 @@ const shouldDraw = drawCadence()
 const game = new Game(new SaveJournal({
   get: key => {
     const data = wx.getStorageSync(key)
-    return typeof data === 'string' && data ? data : undefined
+    if (data === '' || data == null) return undefined
+    if (typeof data !== 'string') throw new Error('Unexpected checkpoint format')
+    return data
   },
   set: (key, value) => wx.setStorageSync(key, value),
 }), playSound, seed === undefined ? undefined : () => seed, query?.debug === '1')

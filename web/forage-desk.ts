@@ -18,15 +18,16 @@ export function bindForaging(panel:HTMLDetailsElement,body:HTMLElement) {
     const stamp=++generation
     if(!panel.open || !selected)return
     const {slot,id}=selected
-    if(STARTER_LOADOUT[slot]===id){body.textContent=slot==='accessory'?'阿翎出发时没有佩戴饰品。':'阿翎离开风门时就带着这件乐器。';return}
+    if (STARTER_LOADOUT[slot] === id) {
+      body.textContent = '阿翎出发时就带着这件装备。'
+      return
+    }
     if(!table){body.textContent='正在查找可走通的航线…';table=findRoutes()}
     const entries=(await table).get(findKey(slot,id))
     if(stamp!==generation)return
     body.replaceChildren()
     if(!entries?.length){body.textContent='尚未找到这件装备的采集路线。';return}
-    const first=entries[0]
-    const alternatives=entries.find(e=>e!==first && (first.method==='shop' || e.method==='shop'))
-    for(const find of alternatives?[first,alternatives]:[first]){
+    for (const find of entries) {
       const room=roomById(find.trail[find.trail.length-1])!
       const title=document.createElement('strong')
       title.textContent=room.name+' · '+taskFor(find)

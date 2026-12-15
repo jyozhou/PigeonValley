@@ -90,6 +90,6 @@ export const crossingRooms:Room[]=allSites.map(site=>{
   if(seats.length<site.cast.length)throw new Error('Missing starting perch in '+site.id)
   const spawns=site.cast.map((enemy,i)=>({...seats[i],enemy}))
   return {id:site.id,name:site.name,kind:'combat',region:site.region,form:site.form,hint:site.hint,
-    start:{x:138,y:643},platforms,spawns,rewardIds:[],
+    start:{x:138,y:643},platforms,spawns,
     ...(site.answer?{secondFlock:site.answer}:{})}
 })

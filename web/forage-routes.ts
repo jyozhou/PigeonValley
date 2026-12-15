@@ -1,9 +1,9 @@
 import { isFinal, routeOptions, SHOWCASE_CAMPAIGN } from '../src/campaign.ts'
-import { accessories, roomById, STARTER_LOADOUT, tapAttacks, type GearSlot } from '../src/content.ts'
+import { activeGearSlots, gearCatalog, roomById, STARTER_LOADOUT, type GearSlot } from '../src/content.ts'
 import { MAX_HP } from '../src/config.ts'
 import { buildOffers } from '../src/loot.ts'
 import { merchantWares } from '../src/merchant.ts'
-import { FieldActivity, ROOM_LAYOUT, seededRoom } from '../src/room-world.ts'
+import { propsIn, ROOM_LAYOUT, seededRoom } from '../src/room-world.ts'
 import type { Offer, Run } from '../src/save.ts'
 
 export type FindMethod = 'shop' | 'enemy'
@@ -23,12 +23,10 @@ export function chartForage(seed:number,keep:(find:FieldFind)=>void) {
       const run = foragingRun(seed,trail)
       if (isFinal(run)) continue
       const room = seededRoom(roomById(id)!,seed,run.depth,ROOM_LAYOUT)
-      const offers = buildOffers(run,room)
-      const world = new FieldActivity(room,seed,run.depth,false,offers)
       const found = (method:FindMethod,offer?:Offer) => { if (offer) keep({seed,trail,method,offer}) }
-      found('enemy',offers[0])
-      if (world.props.some(p=>p.kind==='shop')) {
-        for (const ware of merchantWares(room,seed,run.depth,ROOM_LAYOUT)) found('shop',ware)
+      found('enemy', buildOffers(run)[0])
+      if (propsIn(room, seed, run.depth, false).some(prop => prop.kind === 'shop')) {
+        for (const ware of merchantWares(room,seed,run.depth)) found('shop',ware)
       }
       for (const exit of routeOptions(run)) if (!next.has(exit.id)) next.set(exit.id,[...trail,exit.id])
     }
@@ -51,8 +49,8 @@ export function readForagingRun(code:string) {
 }
 
 const priority: Record<FindMethod, number> = {enemy: 0, shop: 1}
-const keyCount = tapAttacks.filter(item => item.id !== STARTER_LOADOUT.weapon).length +
-  accessories.filter(item => item.id !== STARTER_LOADOUT.accessory).length
+const keyCount = activeGearSlots.reduce((count, slot) =>
+  count + gearCatalog[slot].filter(item => item.id !== STARTER_LOADOUT[slot]).length, 0)
 
 /** Give the foreground back between seeds. Reuse this shelf for every subsequent selection. */
 export async function findRoutes() {

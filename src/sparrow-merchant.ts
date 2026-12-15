@@ -4,7 +4,7 @@ type Region = NonNullable<Room['region']>
 type Stall = { cloth:string; stitch:string; greeting:readonly [string,string] }
 
 export const stalls:Record<Region,Stall> = {
-  wind: {cloth:'#748574',stitch:'#d5c88b',greeting:['你听，风在拨棚绳。','来，试试这根弦。']},
+  wind: {cloth:'#748574',stitch:'#d5c88b',greeting:['你听，风在拨棚绳。','挑件乐器，和它合奏吧。']},
   hollow: {cloth:'#875745',stitch:'#efa56f',greeting:['慢点拿，还有些烫。','炉边的铜器最响。']},
   tidal: {cloth:'#537f83',stitch:'#c5d8bd',greeting:['刚退潮，擦干手。','贝壳里还藏着水声。']},
 }

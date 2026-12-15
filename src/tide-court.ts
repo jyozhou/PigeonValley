@@ -1,7 +1,6 @@
 import type { AttackKind, Room, Shot } from './content.ts'
 
 export const TIDE_COURT_ID = 'tide-court'
-export const TIDE_COURT_DEPTH = 6
 export const tideEchoReach = 42
 
 export const tideCourtRoom = {
@@ -17,7 +16,6 @@ export const tideCourtRoom = {
     { x: 242, y: 602, w: 82, h: 14 },
   ],
   spawns: [{ x: 283, y: 348, enemy: 'tide-owl' }],
-  rewardIds: [],
 } satisfies Omit<Room, 'region'> & { region: 'tidal' }
 
 const tideShot = (count: number, spread: number, gap: number, speed: number, life: number, curve?: number): Shot =>

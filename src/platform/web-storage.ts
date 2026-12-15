@@ -1,17 +1,32 @@
-import { CheckpointConflict, checkpointRevision, checkpointSlots, SaveJournal, type StoragePort } from '../save.ts'
+import { CheckpointConflict, checkpointRevision, checkpointSlots, isFutureCheckpoint, SaveJournal, type StoragePort } from '../save.ts'
 
 const databaseName = 'pigeon-valley-checkpoints'
 const storeName = 'slots'
 const startupTimeout = 8500
 type Slots = Map<string, string>
+type Updates = readonly (readonly [string, string])[]
 
-const legacyStorage = {
-  get: (key: string) => localStorage.getItem(key) ?? undefined,
-  set: (key: string, value: string) => localStorage.setItem(key, value),
+function checkRevision(raw: string | undefined, baseRevision: number) {
+  if (isFutureCheckpoint(raw) || (checkpointRevision(raw) ?? -1) > baseRevision) {
+    throw new CheckpointConflict('A newer checkpoint exists in another tab')
+  }
 }
 
-function readLegacy(key: string) {
-  try { return legacyStorage.get(key) } catch { return undefined }
+const readLocal = (key: string) => localStorage.getItem(key) ?? undefined
+const fallbackStorage = {
+  get: readLocal,
+  async write(updates: Updates, baseRevision: number) {
+    // Check both slots before writing. A settlement puts the same new revision in both.
+    for (const key of checkpointSlots) checkRevision(readLocal(key), baseRevision)
+    const [primary, backup] = updates
+    localStorage.setItem(...primary)
+    if (backup) {
+      try {
+        checkRevision(readLocal(backup[0]), baseRevision)
+        localStorage.setItem(...backup)
+      } catch { /* The primary checkpoint was already committed. */ }
+    }
+  },
 }
 
 function readSlots(store: IDBObjectStore, ready: (slots: Slots) => void) {
@@ -20,7 +35,7 @@ function readSlots(store: IDBObjectStore, ready: (slots: Slots) => void) {
   for (const key of checkpointSlots) {
     const request = store.get(key)
     request.onsuccess = () => {
-      if (typeof request.result === 'string') slots.set(key, request.result)
+      if (request.result !== undefined) slots.set(key, typeof request.result === 'string' ? request.result : '')
       if (--remaining === 0) ready(slots)
     }
   }
@@ -30,12 +45,19 @@ function mergeLegacy(indexed: Slots) {
   const slots: Slots = new Map()
   for (const key of checkpointSlots) {
     const stored = indexed.get(key)
-    const legacy = readLegacy(key)
+    let legacy: string | undefined
+    try { legacy = readLocal(key) } catch { /* IndexedDB remains usable without a mirror. */ }
+    // A newer format cannot be ranked by checkpointRevision. Keep it visible to the journal.
+    const future = [stored, legacy].find(isFutureCheckpoint)
+    if (future !== undefined) {
+      slots.set(key, future)
+      continue
+    }
     const storedRevision = checkpointRevision(stored) ?? -1
     const legacyRevision = checkpointRevision(legacy) ?? -1
-    // Keep unreadable text so the journal can tell the player it recovered.
+    // Keep unreadable text so the journal can distinguish damage from an empty slot.
     const chosen = storedRevision === -1 && legacyRevision === -1
-      ? (stored || legacy) ?? stored
+      ? stored ?? legacy
       : legacyRevision > storedRevision ? legacy : stored
     if (chosen !== undefined) slots.set(key, chosen)
   }
@@ -104,8 +126,6 @@ function openDatabase() {
   })
 }
 
-type Updates = readonly (readonly [string, string])[]
-
 /** A workshop visit inherits comfort settings, with its own disposable checkpoint slots. */
 export async function openAuditionJournal() {
   let slots: Slots = new Map()
@@ -119,8 +139,7 @@ export async function openAuditionJournal() {
   const saved = mergeLegacy(slots)
   const { muted, effectsLevel, reducedMotion, leftHanded } =
     new SaveJournal({ get: key => saved.get(key), set() {} }).data.profile
-  const scratch: Slots = new Map()
-  const journal = new SaveJournal({ get: key => scratch.get(key), set: (key,value) => { scratch.set(key,value) } })
+  const journal = SaveJournal.temporary()
   journal.commit({profile:{...journal.data.profile,muted,effectsLevel,reducedMotion,leftHanded},run:null})
   return journal
 }
@@ -136,9 +155,7 @@ function writeSlots(db: IDBDatabase, updates: Updates, baseRevision: number) {
     readSlots(store, indexed => {
       try {
         result = mergeLegacy(indexed)
-        if ([...result.values()].some(raw => (checkpointRevision(raw) ?? -1) > baseRevision)) {
-          throw new CheckpointConflict('A newer checkpoint exists in another tab')
-        }
+        for (const raw of result.values()) checkRevision(raw, baseRevision)
         const changes = new Map(updates)
         for (const [key, value] of result) {
           // Also migrate a valid legacy slot so it remains a usable backup.
@@ -161,12 +178,12 @@ function writeSlots(db: IDBDatabase, updates: Updates, baseRevision: number) {
 export async function openWebStorage(): Promise<StoragePort> {
   let opened: Awaited<ReturnType<typeof openDatabase>>
   try {
-    if (typeof indexedDB === 'undefined') return legacyStorage
+    if (typeof indexedDB === 'undefined') return fallbackStorage
     opened = await openDatabase()
   } catch (error) {
     // The mirror is a compatibility fallback when IndexedDB is unavailable to this page.
     if (error instanceof DOMException && (error.name === 'SecurityError' || error.name === 'NotSupportedError')) {
-      return legacyStorage
+      return fallbackStorage
     }
     throw error
   }
@@ -176,13 +193,7 @@ export async function openWebStorage(): Promise<StoragePort> {
     get: key => cached.get(key),
     async write(updates: Updates, baseRevision: number) {
       cached = await writeSlots(db, updates, baseRevision)
-      for (const [key, value] of updates) {
-        try {
-          if ((checkpointRevision(readLegacy(key)) ?? -1) <= (checkpointRevision(value) ?? -1)) {
-            legacyStorage.set(key, value)
-          }
-        } catch { /* IndexedDB already committed. */ }
-      }
+      try { await fallbackStorage.write(updates, baseRevision) } catch { /* IndexedDB already committed. */ }
     },
   }
 }

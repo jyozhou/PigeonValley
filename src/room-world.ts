@@ -1,10 +1,10 @@
 import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
-import { CARD_LAYOUT, COUNTERPOINT_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, FLOCK_LAYOUT, FLYWAY_LAYOUT, MARKET_LAYOUT, MIGRATION_LAYOUT, ROAD_LAYOUT, SHORE_LAYOUT, SONGBOOK_LAYOUT, TEMPO_LAYOUT, TIDE_APPROACH_LAYOUT, TIDE_LAYOUT, WAYFARER_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+import { CARD_LAYOUT, CROSSING_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, MIGRATION_LAYOUT, NEST_LAYOUT,
+  ROAD_LAYOUT, ROOKERY_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { createEchoScore, echoStudies, type EchoScore } from './echo-score.ts'
 import { earlyFlocks } from './rookery-calls.ts'
-import { ANTIPHON_LAYOUT,CROSSING_LAYOUT,ENSEMBLE_LAYOUT,MARGIN_LAYOUT,NEST_LAYOUT,RELIC_LAYOUT,ROOKERY_LAYOUT } from './room-cards.ts'
 import {crossingById,crossingPlan} from './coastal-crossings.ts'
 import {flyWithNest,nestFlights,placeNest,type NestFlight,type NestState} from './nest-flight.ts'
 import { joinWallPlatforms, roomContour } from './room-contours.ts'
@@ -14,8 +14,9 @@ import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = RELIC_LAYOUT
-const roomLayouts = [2, 3, 4, 5, 6, CARD_LAYOUT, EXPEDITION_LAYOUT, TIDE_LAYOUT, TIDE_APPROACH_LAYOUT, SONGBOOK_LAYOUT, MIGRATION_LAYOUT, COUNTERPOINT_LAYOUT, FLYWAY_LAYOUT, FLOCK_LAYOUT, WAYFARER_LAYOUT, MARKET_LAYOUT, ECHO_LAYOUT, SHORE_LAYOUT, ROAD_LAYOUT, TEMPO_LAYOUT, ROOKERY_LAYOUT, ENSEMBLE_LAYOUT, NEST_LAYOUT, CROSSING_LAYOUT, MARGIN_LAYOUT, ANTIPHON_LAYOUT, ROOM_LAYOUT] as const
+export const ROOM_LAYOUT = 28
+// The earliest saves omit the layout. Preserve all explicit versions, including ones with identical geometry.
+const roomLayouts = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -33,7 +34,7 @@ const variants: Readonly<Record<string, readonly string[]>> = {
   weaver: ['weaver', 'cinder-moth'], drummer: ['drummer', 'wind-knot'],
 }
 
-function legacyRoom(template: Room, seed: number, depth: number): Room {
+function baseRoom(template: Room, seed: number, depth: number): Room {
   if (template.kind !== 'combat') return template
   const rng = randomSource(seed ^ Math.imul(depth + 1, 0x85ebca6b))
   const warmup = depth === 0
@@ -98,7 +99,7 @@ function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard)
   if (depth === 0 && template.id === 'gate') {
     const y = pick([52, FIELD.y])
     const bounds = { x: FIELD.x, y, w: pick([552, 665]), h: FIELD.y + FIELD.h - y }
-    return { ...legacyRoom(template, seed, depth), bounds, ...(card ? { card, form: card.form } : {}) }
+    return { ...baseRoom(template, seed, depth), bounds, ...(card ? { card, form: card.form } : {}) }
   }
 
   const boss = template.kind === 'boss'
@@ -179,7 +180,7 @@ function sizedRoom(template: Room, seed: number, depth: number, card?: RoomCard)
 }
 
 function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | RoomLayout, card?: RoomCard): Room {
-  if (layout === 1) return legacyRoom(template, seed, depth)
+  if (layout === 1) return baseRoom(template, seed, depth)
   const room = sizedRoom(template, seed, depth, card)
   if (layout === 2 || room.kind !== 'combat' || !room.bounds) return room
   const bounds = room.bounds

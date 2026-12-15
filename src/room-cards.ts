@@ -2,28 +2,20 @@ import { randomSource } from './math.ts'
 import {crossingById,crossingCard} from './coastal-crossings.ts'
 import type { Room } from './content.ts'
 
+// Layouts that change room generation, progression or the saved fields.
 export const CARD_LAYOUT = 7
 export const EXPEDITION_LAYOUT = 8
 export const TIDE_LAYOUT = 9
 export const TIDE_APPROACH_LAYOUT = 10
-export const SONGBOOK_LAYOUT = 11
 export const MIGRATION_LAYOUT = 12
-export const COUNTERPOINT_LAYOUT = 13
-export const FLYWAY_LAYOUT = 14
-export const FLOCK_LAYOUT = 15
-export const WAYFARER_LAYOUT = 16
 export const MARKET_LAYOUT = 17
 export const ECHO_LAYOUT = 18
-export const SHORE_LAYOUT = 19
 export const ROAD_LAYOUT = 20
-export const TEMPO_LAYOUT = 21
 export const ROOKERY_LAYOUT = 22
-export const ENSEMBLE_LAYOUT = 23
 export const NEST_LAYOUT = 24
 export const CROSSING_LAYOUT = 25
-export const MARGIN_LAYOUT = 26
 export const ANTIPHON_LAYOUT = 27
-export const RELIC_LAYOUT = 28
+
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
   'perched-reed' | 'silver-gust' | 'embers-rest' | 'star-cradle' | 'moon-reflection' | 'feather-key' | `song-${RoomForm}`
@@ -72,7 +64,7 @@ const expeditionDecks: Readonly<Partial<Record<string, readonly RoomCard[]>>> = 
   'feather-lock': [deck['feather-key']],
 }
 
-export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, seed: number, depth: number, layout = MIGRATION_LAYOUT): RoomCard | undefined {
+export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, seed: number, depth: number, layout: number): RoomCard | undefined {
   if (room.kind !== 'combat') return
   const crossing=layout>=CROSSING_LAYOUT && crossingById.get(room.id)
   if(crossing)return crossingCard(crossing)

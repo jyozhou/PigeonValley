@@ -1,15 +1,14 @@
-import { accessories, bellEdition, bellEditions, gearById, rooms, tapAttacks, type GearSlot, type Room } from '../src/content.ts'
+import {
+  activeGearSlots, bellEdition, bellEditions, gearById, gearCatalog, gearSlots, roomById, rooms, verseCount,
+  type GearSlot, type Room,
+} from '../src/content.ts'
 import { drawGearGlyph } from '../src/gear-art.ts'
 import { guardianPortrait, guardianPortraits } from '../src/guardian-portraits.ts'
-import {roadHints,roadInstrumentFor} from '../src/road-instruments.ts'
-import { fieldSpeciesFor } from '../src/field-calls.ts'
-import { earlyFlocks } from '../src/rookery-calls.ts'
 import { equipmentCard, slotLabels } from '../src/loot.ts'
 import { parseRunSeed } from '../src/math.ts'
 import { bossChapters } from '../src/migration-chapters.ts'
-import { gearSlots } from '../src/save.ts'
 import { trialRoom } from '../src/trial-room.ts'
-import { canVisitMarket,rehearsalSelection,verseCount } from './rehearsal.ts'
+import { rehearsalPreview, rehearsalSelection } from './rehearsal.ts'
 import { echoStudies } from '../src/echo-score.ts'
 import {nestFlights,callNest} from '../src/nest-flight.ts'
 import {recitalById,recitalRooms} from './recital-rooms.ts'
@@ -20,17 +19,17 @@ import {savePickList} from './pick-list.ts'
 import {chapterTrips} from '../src/chapter-rehearsal.ts'
 import {bindForaging} from './forage-desk.ts'
 
-const catalog = { weapon: tapAttacks, accessory: accessories }
 const request=new URLSearchParams(location.search)
 const selection = rehearsalSelection(request)
 let slot = selection.slot
 const { loadout } = selection
 const favoriteKey = 'pigeon-valley-workshop-picks-v1'
 const picks = new Set<string>()
+const gearKey = (type: GearSlot, id: string) => type + '/' + id
 try {
   const stored: unknown = JSON.parse(localStorage.getItem(favoriteKey) ?? '[]')
   if (Array.isArray(stored)) {
-    const current=new Set(gearSlots.flatMap(slot=>catalog[slot].map(item=>slot+'/'+item.id)))
+    const current = new Set(activeGearSlots.flatMap(slot => gearCatalog[slot].map(item => gearKey(slot, item.id))))
     for(const id of stored)if(current.has(id))picks.add(id)
   }
 } catch { /* The shelf also works with session-only picks. */ }
@@ -44,15 +43,14 @@ const seed = node<HTMLInputElement>('seed')
 const search = node<HTMLInputElement>('search')
 const method=node<HTMLSelectElement>('method')
 for(const [value,label] of Object.entries(playingStyles))method.add(new Option(label,value))
-const indexed=new Map(Object.values(catalog).flat().map(item=>[item,stylesOf(item)]))
+const indexed = new Map(Object.values(gearCatalog).flat().map(item => [item, stylesOf(item)]))
 const onlyFavorites = node<HTMLInputElement>('only-favorites')
 const favorite = node<HTMLButtonElement>('favorite')
 const launch = node<HTMLAnchorElement>('launch')
 const shelf = node('library')
 const exportPicks=node<HTMLButtonElement>('export-picks')
-const gearKey = (type: GearSlot, id: string) => type + '/' + id
-exportPicks.onclick=()=>savePickList('鸽谷装备留选',gearSlots.map(slot=>({
-  label:slotLabels[slot],entries:catalog[slot].filter(g=>picks.has(gearKey(slot,g.id))).map(g=>g.name+'  '+g.notes),
+exportPicks.onclick=()=>savePickList('鸽谷装备留选',activeGearSlots.map(slot=>({
+  label:slotLabels[slot],entries:gearCatalog[slot].filter(g=>picks.has(gearKey(slot,g.id))).map(g=>g.name+'  '+g.notes),
 })))
 
 function icon(canvas: HTMLCanvasElement, type: GearSlot, id: string, size: number) {
@@ -71,7 +69,7 @@ function button() {
 function paintSlots() {
   const tabs = node('slots')
   tabs.replaceChildren()
-  for (const type of gearSlots) {
+  for (const type of activeGearSlots) {
     const tab = button()
     const name = document.createElement('strong')
     const label = document.createElement('small')
@@ -97,7 +95,7 @@ function paintShelf() {
   const ownedFocus = shelf.contains(document.activeElement)
   const scroll = shelf.scrollTop
   shelf.replaceChildren()
-  for (const gear of catalog[slot]) {
+  for (const gear of gearCatalog[slot]) {
     const kept = picks.has(gearKey(slot, gear.id))
     const styles=indexed.get(gear)!
     if (onlyFavorites.checked && !kept || method.value && !styles.includes(method.value as PlayingStyle) ||
@@ -116,13 +114,13 @@ function paintShelf() {
   shelf.scrollTop = scroll
   if (ownedFocus) shelf.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
   node('empty').hidden = !!shelf.childElementCount
-  node('matches').textContent=`${shelf.childElementCount} / ${catalog[slot].length} 件`
+  node('matches').textContent=`${shelf.childElementCount} / ${gearCatalog[slot].length} 件`
 }
 
 function paintDetail() {
   const card = equipmentCard(loadout, slot)
   icon(node('portrait'), slot, card.id, 120)
-  node('family').textContent = [slotLabels[slot],card.family!=='饰品' && card.family].filter(Boolean).join(' · ')
+  node('family').textContent = [slotLabels[slot], card.family !== slotLabels[slot] && card.family].filter(Boolean).join(' · ')
   node('gear-name').textContent = card.name
   node('description').textContent = card.detail
   node('forage').hidden=!card.id
@@ -185,7 +183,7 @@ function stageOptions() {
   for (const group of groups.values()) if (group !== bosses) arena.append(group)
 }
 
-let previousMarket:{room:Room;seed:number;available:boolean}|undefined
+let preview: { room: Room; seed: number; market: boolean; hint: string } | undefined
 const chapterSelect=node<HTMLSelectElement>('chapter')
 for(const chapter of chapterTrips)chapterSelect.add(new Option(chapter.title,chapter.region))
 const requestedChapter=request.get('trip')
@@ -193,7 +191,7 @@ if(chapterTrips.some(c=>c.region===requestedChapter))chapterSelect.value=request
 chapterSelect.onchange=()=>updateLink()
 let verseRoom:Room|undefined
 function updateLink() {
-  const room: Room = recitalById(arena.value) ?? rooms.find(room => room.id === arena.value) ?? trialRoom
+  const room = recitalById(arena.value) ?? roomById(arena.value) ?? trialRoom
   if(verseRoom!==room){
     const count=verseCount(room)
     verse.replaceChildren()
@@ -224,10 +222,10 @@ function updateLink() {
   }
   seed.removeAttribute('aria-invalid')
   launch.removeAttribute('aria-disabled')
-  const visitor = fieldSpeciesFor(earlyFlocks[room.id] ?? '')
-  const road=roadInstrumentFor(room.id)
-  hint.textContent = room.id === trialRoom.id ? '两座风铃靶和一名哨兵，适合比较弹道。' :
-    recitalById(room.id) ? room.hint : [room.hint, visitor ? visitor.hint : road ? roadHints[road] : undefined].filter(Boolean).join(' ')
+  if (preview?.room !== room || preview.seed !== validSeed) {
+    preview = { room, seed: validSeed, ...rehearsalPreview(room, validSeed) }
+  }
+  hint.textContent = preview.hint
   const params = new URLSearchParams({ weapon: loadout.weapon, accessory: loadout.accessory,
     room: room.id, seed: String(validSeed), slot })
   params.set('trip',chapterSelect.value)
@@ -244,9 +242,7 @@ function updateLink() {
     nest.hidden=false
     hint.textContent+=' '+callNest
   }
-  if(previousMarket?.room!==room || previousMarket.seed!==validSeed)
-    previousMarket={room,seed:validSeed,available:canVisitMarket(room,validSeed)}
-  if(previousMarket.available){
+  if (preview.market) {
     market.href=launch.href+'&market=1'
     market.hidden=false
   }

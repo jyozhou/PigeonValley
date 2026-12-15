@@ -1,4 +1,5 @@
-import {gearById} from './content.ts'
+import { gearById, gearSlots } from './content.ts'
+import { slotLabels } from './loot.ts'
 import {drawGearGlyph} from './gear-art.ts'
 import {postcardMarks, type Postcard} from './flight-postcard.ts'
 
@@ -66,12 +67,11 @@ export function paintPostcard(ctx:Ctx,card:Postcard,image?:CardImage){
     })
   }else label(ctx,'这一程，还没有收下首领的印记。',15,334,11,'#786f61',281)
   line(ctx,14,371,305,371,'#bcac8d')
-  const slots=['weapon','accessory'] as const
-  slots.forEach((slot,i)=>{
+  gearSlots.forEach((slot,i)=>{
     const item=gearById(slot,card.record.loadout[slot]);if(!item)return
     const x=15+99*i
     drawGearGlyph(ctx,x+11,403,slot,item.id,item.color,22)
-    label(ctx,['武器','饰品'][i],x+26,393,8,blue,67)
+    label(ctx,slotLabels[slot],x+26,393,8,blue,67)
     label(ctx,item.name,x+26,409,11,ink,67,true)
   })
   ctx.restore()

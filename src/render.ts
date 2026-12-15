@@ -22,7 +22,7 @@ import {homecoming} from './flight-journal.ts'
 import { paintSparrow,sparrowHeight,sparrowPose,sparrowWidth,stalls } from './sparrow-merchant.ts'
 import type { BattleVisual } from './battle.ts'
 import { COMBAT_VIEW, COMBAT_ZOOM, HEIGHT, TICK_MS, WIDTH } from './config.ts'
-import { bellEdition, bellPanel, returnBell, roomById, type AttackKind } from './content.ts'
+import { bellEdition, bellPanel, gearById, gearSlots, returnBell, roomById, type AttackKind } from './content.ts'
 import { paintBellSweep } from './bell-slash-art.ts'
 import { railColor, railReplyColor } from './enemy-patterns.ts'
 import { paintFloatingTerrain } from './floating-terrain.ts'
@@ -36,7 +36,7 @@ import { makeBirdPainter, type BirdPainter } from './aling-art.ts'
 import { combatSpriteScale, hurtDiscs, selectCel } from './aling-pose.ts'
 import type { RoomCard } from './room-cards.ts'
 import { travel, type Drop, type Prop } from './room-world.ts'
-import { equipment, type Offer } from './save.ts'
+import type { Offer } from './save.ts'
 import { paintJoinedTerrain, paintRoomExterior, paintRoomShell, shellArea } from './scene-boundary.ts'
 import { paintRoomDepth } from './scene-depth.ts'
 
@@ -477,7 +477,7 @@ function lootArt(ctx: Context, drop: Drop, now: number, reduced: boolean) {
     potionIcon(ctx, x, y)
   } else if (drop.kind === 'gear') {
     const { slot, id } = drop.offer
-    const color = equipment(slot, id)?.color ?? gold
+    const color = gearById(slot, id)?.color ?? gold
     diamond(ctx, x, y, 11, 13, '#8f80b73c')
     plate(ctx, x - 8, y - 8, 16, 16, '#33485e', color, 3)
     drawGearGlyph(ctx, x, y, slot, id, color, 13)
@@ -1361,7 +1361,7 @@ function combatHeader(ctx: Context, game: Game, battle: Battle, view: Rect) {
   }
 }
 
-function arrowStock(ctx: Context, battle: Battle, x: number, bottom: number) {
+function ammoStock(ctx: Context, battle: Battle, x: number, bottom: number) {
   const chances = battle.superChances + battle.ordinaryChances
   const slots = Math.max(battle.maxAmmo,chances)
   for (let i = 0; i < slots; i++) {
@@ -1756,7 +1756,7 @@ function combat(ctx: Context, game: Game, battle: Battle, camera: Point, view: R
       text(ctx,roadHints[stop.kind],center,safe.y+93,11,ink,'center',false,222)
     }
   }
-  if (player.hp > 0) arrowStock(ctx, battle, safe.x + 6, confirm.y - 50)
+  if (player.hp > 0) ammoStock(ctx, battle, safe.x + 6, confirm.y - 50)
   if (game.debug) {
     text(ctx, `帧 ${battle.tick} · ${game.touchPhase} · 弹体 ${battle.bullets.length}`, safe.x + 18, safe.y + 72, 11, '#76ffd2')
     if (game.run) text(ctx, `种子 ${game.run.seed} · ${bounds.w}×${bounds.h}`, safe.x + 18, safe.y + 89, 11, '#76ffd2')
@@ -1773,7 +1773,7 @@ function drawPortrait(ctx: Context, art: Artwork, { x, y, w, h }: Rect) {
   ctx.restore()
 }
 
-function titleArt(ctx: Context, now: number, reduced: boolean, drawBird: BirdPainter, portrait?: Artwork) {
+function titleArt(ctx: Context, now: number, reduced: boolean, drawBird: BirdPainter, portrait?: Artwork, status?: string) {
   const drift = reduced ? 0 : Math.sin(now / 850)
   const headline = '鸽 谷'
   line(ctx, 93, 78, 126, 78, '#c1cbbf88')
@@ -1788,7 +1788,7 @@ function titleArt(ctx: Context, now: number, reduced: boolean, drawBird: BirdPai
   ctx.globalAlpha = 1
   if (portrait) drawPortrait(ctx, portrait, { x: 77, y: 156 + drift * 2, w: 205, h: 193 })
   else drawBird(ctx, 188, 288 + drift * 3, 2.3, { pose: 'idle', frame: reduced ? 0 : Math.floor(now / 115), facing: 0 })
-  text(ctx, '风钟失声之后', 180, 357, 11, '#e2d9b5', 'center')
+  text(ctx, status ?? '风钟失声之后', 180, 357, 11, status ? mint : '#e2d9b5', 'center')
 }
 
 const lightTitle = '#d9d8b6'
@@ -1844,7 +1844,7 @@ function roomLootStrip(ctx: Context, game: Game) {
       continue
     }
     const { offer } = tile
-    const gear = equipment(offer.slot, offer.id)!
+    const gear = gearById(offer.slot, offer.id)!
     lootIcon(ctx, offer, left + 17, top + 15, gear.color)
     text(ctx, slotLabels[offer.slot], left + 33, top + 10, 9, muted, 'left', false, 47)
     text(ctx, gear.name, left + 33, top + 23, 12, gear.color, 'left', true, 47)
@@ -2162,22 +2162,23 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
     if (ending?.result === 'loss') defeatArt(ctx, drawBird, ending.loadout.weapon)
     plate(ctx, 25, 306, 310, 307, illustratedEnding ? '#18273be9' : surface, illustratedEnding ? '#e1c494aa' : stroke, 8)
     const chapter=game.rehearsingChapter
-    const title=chapter?chapter.title+(won?' · 排演完成':' · 排演止步'):coda?.title
-    header(ctx,title ?? '挑战结束',336,coda?.line ?? (blow?'最后一击　'+blow.name:chapter?'本章的最后一声，有了回音。':'风声暂歇，羽弦仍有余音。'))
+    const title=game.visitingWorkshop ? '试奏结束' : chapter?chapter.title+(won?' · 排演完成':' · 排演止步'):coda?.title
+    header(ctx,title ?? '挑战结束',336,coda?.line ?? (blow?'最后一击　'+blow.name:chapter?'本章的最后一声，有了回音。':'风声暂歇，谷中仍有余音。'))
     if(blow)text(ctx,blow.tip,180,380,11,'#dbceba','center',false,282)
     if (ending) {
       const progress = ending.challenge ? '单生命 · ' : ''
       const reached = progress + '到达第 ' + (ending.depth + 1) + ' 间'
-      const progressLine=chapter?`种子 ${ending.seed} · 行经 ${ending.trail.length} / 4 房`:`种子 ${ending.seed} · ${reached} · 回声 +${ending.feathers}`
+      const progressLine = game.visitingWorkshop ? '本次试奏不计入战绩' : chapter ?
+        `种子 ${ending.seed} · 行经 ${ending.trail.length} / 4 房` : `种子 ${ending.seed} · ${reached} · 回声 +${ending.feathers}`
       text(ctx,progressLine,180,395,12,won?gold:mint,'center',false,275)
-      const kit = (['weapon', 'accessory'] as const).map(slot => equipment(slot, ending.loadout[slot])?.name)
+      const kit = gearSlots.map(slot => gearById(slot, ending.loadout[slot])?.name)
       text(ctx, kit.filter(Boolean).join(' · '), 180, 468, 11, '#add5ce', 'center', false, 275)
     }
   } else if (game.scene === 'settings') {
     plate(ctx, 25, 128, 310, 503, surface, stroke, 8)
     const { wins, losses, bestDepth, tideEcho } = game.journal.data.profile
     header(ctx, '设置与战绩', 176, '通过 ' + wins + ' 局　·　失利 ' + losses + ' 局')
-    text(ctx, bestDepth ? '最远到达第 ' + bestDepth + ' 间' : '本地暂无挑战记录', 180, 231, 12, mint, 'center')
+    text(ctx, bestDepth ? '历史最远到达第 ' + bestDepth + ' 间' : '本地暂无挑战记录', 180, 231, 12, mint, 'center')
     if (tideEcho) {
       diamond(ctx, 151, 274, 3.5, 5, '#a7e2df', '#487486')
       text(ctx, '潮镜回声', 160, 274, 11, '#ade1dd')
@@ -2224,6 +2225,7 @@ function overlay(ctx: Context, game: Game, view: Rect, coda: ReturnType<typeof h
       header(ctx, paused ? '试奏暂停' : game.battle?.result === 'clear' ? '试奏完成' : '试奏结束', 268,game.battle?.room.name)
       text(ctx,game.trialResultLine,180,321,12,mint,'center')
     }
+    else if (game.visitingWorkshop) header(ctx, '试奏暂停', 276, '本次试奏不保存进度')
     else header(ctx, paused ? '暂停' : '练习完成', 276, paused ? game.battle?.room.name : '可以前往风门挑战。')
   }
 }
@@ -2465,7 +2467,7 @@ function buttonArt(ctx: Context, button: Button, pressed: boolean, route?: Game[
     else if(item==='crystal'){
       diamond(ctx,cx,cy,8,12,'#559995','#bbefda')
       path(ctx,[cx,cy-9,cx+5,cy,cx,cy+6],mint)
-    } else drawGearGlyph(ctx,cx,cy,item.slot,item.id,equipment(item.slot,item.id)!.color,28)
+    } else drawGearGlyph(ctx,cx,cy,item.slot,item.id,gearById(item.slot,item.id)!.color,28)
     text(ctx,name,x+54,y+17,15,sold?muted:ink,'left',true,w-137)
     text(ctx,detail,x+54,y+35,11,muted,'left',false,w-123)
     text(ctx,sold?'售罄':price+' 羽币',x+w-13,cy,13,sold?muted:gold,'right',true)
@@ -2635,7 +2637,11 @@ export class Renderer {
     const enclosed = key === 'hollow' || key === 'tidal'
     if (battle && !book) combat(ctx, game, battle, this.camera, view, this.effects, now,
       enclosed, this.roomArtwork(battle, enclosed), this.playerPainter, this.flight)
-    else if (onTitle) titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait)
+    else if (onTitle) {
+      const status = game.journal.temporary ? '临时试玩 · 进度不会保存' :
+        game.journal.recovered ? '已从备份恢复本地记录' : undefined
+      titleArt(ctx, now, game.settings.reducedMotion, this.playerPainter, portrait, status)
+    }
     if(book?.card && !game.error){
       rect(ctx,view.x,view.y,view.w,view.h,'#14232cd9')
       ctx.save();ctx.translate(20,59)
@@ -2657,9 +2663,6 @@ export class Renderer {
       ctx.globalAlpha = transition * .42
       rect(ctx, view.x, view.y, view.w, view.h, navy)
       ctx.globalAlpha = 1
-    }
-    if (game.journal.recovered && game.scene === 'title' && !game.error) {
-      text(ctx, '已恢复本地记录', 180, 625, 11, muted, 'center')
     }
   }
 

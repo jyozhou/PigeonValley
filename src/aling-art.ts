@@ -85,7 +85,6 @@ export function makeBirdPainter(getSheet: () => CanvasImageSource | undefined): 
     if (playing) ctx.rotate(Math.sin(facing) * .26 - tapBeat * .06)
     else if (weapon.playing === 'blow') ctx.rotate(.55)
     else if (weapon.playing === 'shake') ctx.rotate(pose === 'release' ? (frame < 2 ? -.4 : .22) : -tapBeat * .27)
-    else if (weapon.playing === 'pluck' && tapBeat) ctx.rotate(-tapBeat * .16)
     paintInstrument(ctx, weapon, -pivot[0], -pivot[1])
     ctx.restore()
 
@@ -105,8 +104,7 @@ export function makeBirdPainter(getSheet: () => CanvasImageSource | undefined): 
       ctx.restore()
     }
     // Restore the painted fingers in front of the grip, including the supporting hand on a wind instrument.
-    const finger = weapon.playing === 'pluck' ? Math.round(tapBeat) : 0
-    if (sheet) ctx.drawImage(sheet, sx + 35 + hx, sy + 45 + hy, 3, 2, hx - 1 + finger, hy - 1 - finger, 3, 2)
+    if (sheet) ctx.drawImage(sheet, sx + 35 + hx, sy + 45 + hy, 3, 2, hx - 1, hy - 1, 3, 2)
     ctx.restore()
   }
 }

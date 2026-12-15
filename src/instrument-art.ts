@@ -1,7 +1,7 @@
-import { bellEdition, returnBell, chargeAttacks, tapAttacks } from './content.ts'
+import { bellEdition, returnBell, gearCatalog } from './content.ts'
 
 type Point = readonly [x: number, y: number]
-type Playing = 'pluck' | 'blow' | 'strike' | 'shake'
+type Playing = 'blow' | 'strike' | 'shake'
 const materials = {
   k: '#493844', b: '#805454', w: '#b87f5d', g: '#bd8b50', Y: '#eecc84', f: '#fff0d5',
   t: '#598a82', m: '#98c7ac', s: '#687b93', l: '#afaccc', d: '#785e87',
@@ -37,9 +37,7 @@ const models:Record<string,ReturnType<typeof model>> = {
   ]),
 }
 
-const equipment = new Map([...tapAttacks, ...chargeAttacks].map(item => [item.id, item]))
-function compile(id: string, item: ReturnType<typeof model>) {
-  const color = equipment.get(id)!.color
+function compile(id: string, color: string, item: ReturnType<typeof model>) {
   const inks: Record<string, string> = { ...materials, A: color }
   const pixels: Span[] = []
   item.rows.forEach((row, y) => {
@@ -53,13 +51,12 @@ function compile(id: string, item: ReturnType<typeof model>) {
   return { id, playing: item.playing, grip: item.grip, mouth: item.mouth, pixels,
     width: Math.max(...item.rows.map(row => row.length)), height: item.rows.length }
 }
-export type InstrumentArt = ReturnType<typeof compile>
+type InstrumentArt = ReturnType<typeof compile>
 const library = new Map<string,InstrumentArt>()
-for (const id of equipment.keys()) {
+for (const { id, color } of gearCatalog.weapon) {
   const item = models[bellEdition(id) ? returnBell.id : id]
-  if (item) library.set(id,compile(id,item))
+  if (item) library.set(id, compile(id, color, item))
 }
-export const instrumentArt = (id: string) => library.get(id)
 export function heldInstrumentArt(id?:string) {
   return id ? library.get(id) : undefined
 }

@@ -1,7 +1,5 @@
-import { gearById,roomById } from '../src/content.ts'
-import { gearSlots } from '../src/save.ts'
+import { gearById, gearSlots, roomById, verseCount } from '../src/content.ts'
 import { recitalById,type Recital } from './recital-rooms.ts'
-import {verseCount} from './rehearsal.ts'
 
 const storageKey='pigeon-valley-ensembles-v1'
 

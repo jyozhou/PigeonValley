@@ -1,6 +1,5 @@
 import {enemyById,roomById} from './content.ts'
 import {attackName,birdName} from './field-notes.ts'
-import {MARGIN_LAYOUT} from './room-cards.ts'
 import {seededRoom} from './room-world.ts'
 
 function sight(foe:string,room:string,seed:number,depth:number,appearance:string,tactic:string) {
@@ -11,7 +10,7 @@ export type FieldPose=0|1|2
 export const fieldPoses=['停栖','起势','出招'] as const
 const wind=[
   sight('sentry','arch',28,1,'木哨嵌在圆肚上，嘴边张开三道扇线。','绕到哨兵侧面。稍稍拉远，三道音之间就容得下阿翎。'),
-  sight('skimmer','scorelines',7,1,'它收起外翼，一路追着羽弦的主人。','在它锁定准线后侧跳。掠过肩头时，回身补一轮点射。'),
+  sight('skimmer','scorelines',7,1,'它收起外翼，紧追着阿翎。','在它锁定准线后侧跳。掠过肩头时，回身补一轮点射。'),
   sight('wind-knot','wing-curtain',263,1,'风绳打成的活结。绳头扬起，弧音便要拐弯。','先看清弧线往哪边弯。第二回是扇音，留一道侧飞的空隙。'),
   sight('sail-ray','perch',81,2,'背上立着一根小桅杆，翻帆时会换射法。','它会连着吹三声。留在掩体一侧，等尾音飞过再追它。'),
   sight('spool-shrike','wing-mill',41,2,'伯劳把纸鸢放出去，停在半空等收线。','趁纸鸢停住时打掉它。若铃坠开始回收，就横穿红线。'),
@@ -39,7 +38,7 @@ export const birdPages=[
 ] as const
 
 export function observationRoom(entry:Sighting){
-  return seededRoom(roomById(entry.room)!,entry.seed,entry.depth,MARGIN_LAYOUT)
+  return seededRoom(roomById(entry.room)!,entry.seed,entry.depth)
 }
 export class ObservationBook {
   area=0

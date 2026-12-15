@@ -9,27 +9,23 @@ export const expeditionRooms: readonly Room[] = [
     id: 'side-bells', name: '侧铃渡', hint: '风结的弧音会绕到身后，可在石阶间折返。', kind: 'combat', start,
     platforms: [ledge(42, 549, 127), ledge(236, 430, 109), ledge(396, 611, 137)],
     spawns: [{ enemy: 'wind-knot', x: 319, y: 347 }, { enemy: 'sentry', x: 445, y: 469 }],
-    rewardIds: [],
   },
   {
     id: 'wing-curtain', name: '翼帘台', hint: '贴着短桥过风口，别在飞掠者的正前方停住。', kind: 'combat', start,
     platforms: [ledge(72, 455, 131), ledge(237, 550, 95), ledge(416, 417, 123), ledge(412, 632, 86)],
     spawns: [{ enemy: 'sail-ray', x: 222, y: 309 }, { enemy: 'wind-knot', x: 343, y: 434 },
       { enemy: 'sentry', x: 466, y: 524 }],
-    rewardIds: [],
   },
   {
     id: 'cool-flue', name: '余烬冷廊', hint: '等快弹撞上炉架，再穿过冷风口。', kind: 'combat', region: 'hollow', start,
     platforms: [ledge(48, 507, 164), ledge(266, 588, 120), ledge(411, 557, 124)],
     spawns: [{ enemy: 'needle', x: 409, y: 375 }, { enemy: 'lantern', x: 221, y: 457 }],
-    rewardIds: [],
   },
   {
     id: 'ember-bridge', name: '燃星栈', hint: '沿着炉壁换道，避开织音和快弹交错的竖井。', kind: 'combat', region: 'hollow', start,
     platforms: [ledge(42, 569, 148), ledge(229, 403, 96), ledge(401, 498, 138), ledge(291, 665, 138)],
     spawns: [{ enemy: 'weaver', x: 277, y: 318 }, { enemy: 'needle', x: 406, y: 431 },
       { enemy: 'cinder-moth', x: 419, y: 574 }],
-    rewardIds: [],
   },
 ]
 

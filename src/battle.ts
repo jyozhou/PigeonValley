@@ -1,7 +1,7 @@
 import { slashDistance, eyeFits, windEye, closestOnSweep } from './return-bell.ts'
 import { FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
-import { bellEdition, enemyById, instrumentById, loadoutFromInstrument, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, STARTER_LOADOUT, returnBell,
-  type AttackKind, type Instrument, type Loadout, type NoteShape, type Room, type Shot } from './content.ts'
+import { enemyById, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, returnBell,
+  type AttackKind, type Loadout, type NoteShape, type Room, type Shot } from './content.ts'
 import { railColor, railReplyColor, scheduleEnemyNotes, type ScheduledEnemyNote } from './enemy-patterns.ts'
 import type { AimInput, Command } from './input.ts'
 import { angleTo, clamp, direction, distance, inside, pad, pointAt, randomSource, segmentCircle, segmentRect, type Point, type Rect } from './math.ts'
@@ -192,12 +192,10 @@ export class Battle {
   readonly targets: Target[] = []
   incomingFlock?: {at:number;perches:Room['spawns']}
   readonly bullets: Bullet[] = []
-  readonly effects: (Point & { color: string; expires: number })[] = []
   readonly sounds: EffectSound[] = []
   readonly visuals: BattleVisual[] = []
   loadout: Readonly<Loadout>
   stats: ReturnType<typeof resolveLoadout>
-  instrument: Instrument
   tick = 0
   ammo: number
   grounded = false
@@ -234,23 +232,14 @@ export class Battle {
   private readonly flightSpaces = new Map<number, FlightSpace>()
   private previousPlayer: Point = { x: 0, y: 0 }
 
-  constructor(readonly room: Room, gear: Instrument | Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0, openingVerse=1) {
+  constructor(readonly room: Room, loadout: Readonly<Loadout>, hp?: number, readonly maxHp = MAX_HP, seed = 0, openingVerse=1) {
     this.eyeSide = (seed & 1) ? 1 : -1
     this.bounds = room.bounds ?? FIELD
     this.walls = solidTerrain(room)
     if (room.bounds && room.roadInstrument) this.device = mountRoadStop(room.roadInstrument,
       [...room.platforms,...room.attachedPlatforms??[]],this.walls,room.bounds)
-    const legacy = 'id' in gear
-    this.loadout = legacy ? loadoutFromInstrument(gear.id) : { ...gear }
-    const stats = resolveLoadout(legacy && !instrumentById(gear.id) ? STARTER_LOADOUT : this.loadout)
-    this.stats = legacy ? {
-      ...stats,
-      bellRank: bellEdition(gear.id)?.rank ?? 0,
-      maxAmmo: 6,
-      tap: { ...gear, shot: gear.tap, ammoCost: 1 },
-      charge: { ...gear, shot: gear.charge },
-    } : stats
-    this.instrument = legacy ? gear : { ...stats.tap, tap: stats.tap.shot, charge: stats.charge.shot }
+    this.loadout = { ...loadout }
+    this.stats = resolveLoadout(this.loadout)
     this.ammo = this.maxAmmo
     this.roll = randomSource(seed)
     Object.assign(this.player, room.start, { hp: clamp(hp ?? maxHp, 1, maxHp) })
@@ -319,7 +308,6 @@ export class Battle {
   get aimAngle() { return this.activeAim?.angle }
   get aimDragDistance() { return this.activeAim?.dragDistance ?? 0 }
   get bodyCenter(): Point { return bodyCenterAt(this.player) }
-  get aimCenter(): Point { return this.bodyCenter }
   get reachableBodyCenter(): Point {
     return this.reachableCenterAt(this.player)
   }
@@ -352,7 +340,6 @@ export class Battle {
   get firstChargeMs() { return this.stats.chargeTimes[0] }
   get chargeRecovery() { return Math.max(0, this.chargeReadyAt - this.tick) / this.chargeCooldownTicks }
   get maxAmmo() { return this.stats.maxAmmo }
-  get ammoRecharge() { return this.ammoProgress / this.stats.ammoRegenTicks }
   get skyPressure() {
     if (!this.room.contour || this.room.region && this.room.region !== 'wind') return 0
     const altitude = this.player.y - this.bounds.y - this.player.radius - skyWind.headroom
@@ -380,7 +367,6 @@ export class Battle {
     if (this.loadout.weapon !== loadout.weapon || this.loadout.weaponRoll !== loadout.weaponRoll) this.clearBell()
     this.loadout = loadout
     this.stats = stats
-    this.instrument = { ...stats.tap, tap: stats.tap.shot, charge: stats.charge.shot }
     this.ammo = Math.min(this.ammo, stats.maxAmmo)
     this.ammoProgress = Math.min(this.ammoProgress, stats.ammoRegenTicks - 1)
   }
@@ -412,7 +398,6 @@ export class Battle {
       this.updateBellows()
     }
     this.updateBullets()
-    while (this.effects.length && this.effects[0].expires <= this.tick) this.effects.shift()
     if (this.result) return
     if (this.player.hp <= 0) {
       this.clearBell()
@@ -817,7 +802,6 @@ export class Battle {
     target.hp = Math.max(0, Math.round((target.hp - damage) * 100) / 100)
     target.flash = this.tick + 6
     this.sounds.push('hit')
-    this.effects.push({ x: target.x, y: target.y, color, expires: this.tick + 15 })
     this.show('hit', target, { color, charged, critical, hostile: true, subject: target.id, amount: Math.round((previousHp - target.hp) * 100) / 100 })
     if (target.hp !== 0) return
     this.show('death', target, { color, hostile: true })
@@ -1435,7 +1419,6 @@ export class Battle {
     player.invulnerable = this.stats.invulnerableTicks
     this.sounds.push('hurt')
     const center = this.bodyCenter
-    this.effects.push({ ...center, color: bullet.color, expires: this.tick + 15 })
     this.show('hurt', center, { direction: Math.atan2(bullet.vy, bullet.vx), color: bullet.color })
   }
 

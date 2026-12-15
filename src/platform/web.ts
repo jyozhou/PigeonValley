@@ -96,7 +96,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
-  if (extras) extras.hidden = quietStudy || shopVisit || nestVisit || forage ? !['title','ending'].includes(game.scene) : !!audition || game.scene !== 'title' || !!game.error
+  if (extras) extras.hidden = !!audition || game.scene !== 'title' || !!game.error
   if (previewReloadPending && !game.saving && !game.error) {
     previewReloadPending = false
     location.reload()
@@ -141,18 +141,17 @@ async function mount() {
     selection.delete('chapter')
     selection.delete('find')
     const back='./workshop.html?' + selection
+    const leave = () => location.replace(back)
     if(forage){
-      game.journal.commit({profile:game.journal.data.profile,run:{...forage,trail:[forage.room]}})
-      game.resume()
-    } else if(chapter)game.rehearseChapter(chapter,audition.loadout,audition.seed,()=>location.replace(back))
+      game.previewRun({ ...forage, trail: [forage.room] }, leave)
+    } else if(chapter)game.rehearseChapter(chapter,audition.loadout,audition.seed,leave)
     else if(quietStudy || shopVisit || nestVisit) {
       const {room,seed,loadout}=audition
-      game.journal.commit({profile:game.journal.data.profile,run:{
+      game.previewRun({
         campaign:SHOWCASE_CAMPAIGN,layout:ROOM_LAYOUT,depth:rehearsalDepth(room,seed),room:room.id,seed,loadout,
         hp:shopVisit?MAX_HP-2:MAX_HP,maxHp:MAX_HP,coins:shopVisit?12:0,phase:'field',expedition:{energy:shopVisit?35:100,sealed:false},
         field:{chestOpen:true,purchases:0,drops:[]},
-      }})
-      game.resume()
+      }, leave)
       const target=shopVisit?'shop':'echo'
       const stop=nestVisit?game.world?.nest?.perch:game.world?.props.find(p=>p.kind===target)
       if(stop && game.battle){
@@ -160,12 +159,7 @@ async function mount() {
         game.battle.player.y=stop.y
         if(!nestVisit)game.buttons().find(b=>b.target===target)?.act()
       }
-    } else game.audition(rehearsalArena(audition),audition.loadout,'返回试奏室',()=>location.replace(back),audition.seed,audition.openingVerse)
-    if(forage || quietStudy || shopVisit || nestVisit){
-      const link=document.createElement('a')
-      link.href=back;link.textContent='返回试奏室'
-      extras?.replaceChildren(link)
-    }
+    } else game.audition(rehearsalArena(audition),audition.loadout,'返回试奏室',leave,audition.seed,audition.openingVerse)
   }
   if(!audition && params.get('watch')==='1')game.watchBirds()
   resize()

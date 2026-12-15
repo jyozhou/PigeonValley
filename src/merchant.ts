@@ -1,4 +1,4 @@
-import {tapAttacks,accessories,pickGear,type Room} from './content.ts'
+import { gearCatalog, gearSlots, pickGear, type Room } from './content.ts'
 import { randomSource } from './math.ts'
 import type { Offer } from './save.ts'
 
@@ -9,17 +9,13 @@ const stalls = {
 } as const
 export const marketName = (region: Room['region']) => stalls[region ?? 'wind'].name
 
-/** Both wares belong to the stall. Dropping equipment or re-entering never rerolls them. */
-export function merchantWares(room: Room, seed: number, depth: number,_layout=0): readonly Offer[] {
+/** Re-entering a stall never rerolls its wares. */
+export function merchantWares(room: Room, seed: number, depth: number): readonly Offer[] {
   let salt = 0
   for (const c of room.id) salt = Math.imul(salt,31) + c.charCodeAt(0)
   const rng = randomSource(seed ^ salt ^ Math.imul(depth+1,0x632be59b))
-  const catalog={weapon:tapAttacks,accessory:accessories}
-  const weapons:Offer[]=[], charms:Offer[]=[]
-  for(const slot of ['weapon','accessory'] as const){
-    const shelf=slot==='accessory'?charms:weapons
-    for(const item of catalog[slot])shelf.push({slot,id:item.id,
-      ...(slot==='weapon'?{weaponRoll:Math.floor(rng()*20)}:{})})
-  }
-  return [weapons,charms].map(shelf=>pickGear(shelf,rng)).filter((offer): offer is Offer => !!offer)
+  const shelves = gearSlots.map(slot => gearCatalog[slot].map(item => ({
+    slot, id: item.id, ...(slot === 'weapon' ? { weaponRoll: Math.floor(rng() * 20) } : {}),
+  })))
+  return shelves.map(shelf => pickGear(shelf, rng)).filter((offer): offer is Offer => !!offer)
 }

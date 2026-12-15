@@ -8,7 +8,9 @@ import type { ShotVoice } from './sound-cues.ts'
 import { tideApproachEnemies, tideApproachRooms } from './tide-approach.ts'
 import {crossingRooms} from './coastal-crossings.ts'
 import { tideCourtRoom, tideOwl } from './tide-court.ts'
-export type GearSlot = 'weapon' | 'accessory'
+
+export const gearSlots = ['weapon', 'accessory'] as const
+export type GearSlot = typeof gearSlots[number]
 
 export type NoteShape =
   | { kind: 'homing'; turnRate: number; sight: number }
@@ -91,7 +93,7 @@ export function bellPanel(roll = 2, rank = 1) {
 const bellTechniques = { tap:'射出铃羽，命中留下羽印。', charge:'松手回旋，反向拖动选向。蓄满留风眼、出超级斩。' }
 type CatalogInstrument = Instrument & { techniques: Record<'tap'|'charge',string> }
 const tracker = { kind:'homing', turnRate:4.8, sight:245 } as const
-export const instruments: CatalogInstrument[] = [...bellEditions.map(({id, rank, quality, color, notes}): CatalogInstrument => ({
+const instruments: readonly CatalogInstrument[] = [...bellEditions.map(({id, rank, quality, color, notes}): CatalogInstrument => ({
   id, name: rank===1 ? '回翎铃' : quality+'·回翎铃', family: '手铃 · '+quality+'色', voice: 'chime', color,
   notes, techniques:bellTechniques,
   tap: { ...shot(1, 0, 0, 320, .8), life: 52 }, charge: shot(1, 0, 0, 560, 2), cooldown: 8,
@@ -124,11 +126,6 @@ export const instrumentById = (id: string) => instruments.find(instrument => ins
 
 export type Loadout = Record<GearSlot, string> & { weaponRoll?: number }
 type Gear = Pick<Instrument, 'id' | 'name' | 'family' | 'notes' | 'color'>
-export interface TapAttack extends Gear { shot: Shot; cooldown: number; ammoCost: number; voice: ShotVoice }
-export interface ChargeAttack extends Gear {
-  shot: Shot; cooldown: number; voice: ShotVoice; notesPerTier?: number
-}
-
 export function shotOutput(shot: Shot, level: number, notesPerTier = 0) {
   const stages = CHARGE_STAGES.length
   const bonus = level ? CHARGE_STAGES[Math.min(level, stages) - 1].bonusDamage + Math.floor(Math.max(0, level - stages) / 2) : 0
@@ -146,26 +143,19 @@ export interface Accessory extends Gear {
 // Empty slots have neutral simulation stats and are never catalog items or rewards.
 const emptyGear = { id:'', name:'未装备', notes:'', family:'空栏', color:'#abb7bf' }
 const silentShot = shot(0,0,0,0,0)
-const emptyTap:TapAttack = { ...emptyGear, voice:'chime', shot:silentShot, cooldown:0, ammoCost:0 }
-const emptyCharge:ChargeAttack = { ...emptyGear, voice:'chime', shot:silentShot, cooldown:0 }
+const emptyInstrument: Instrument = { ...emptyGear, voice: 'chime', tap: silentShot, charge: silentShot, cooldown: 0 }
 const emptyCharm:Accessory = { ...emptyGear, ammo:0, reloadScale:1, flightScale:1, protectionScale:1 }
-export const tapAttacks: readonly TapAttack[] = instruments.map(item => ({ ...item, shot: item.tap, ammoCost: 1 }))
-export const chargeAttacks: readonly ChargeAttack[] = instruments.map(item => ({ ...item, shot: item.charge }))
-export const accessories: readonly Accessory[] = []
-
-export const tapById = (id: string) => tapAttacks.find(item => item.id === id)
-export const chargeById = (id: string) => chargeAttacks.find(item => item.id === id)
-export const accessoryById = (id: string) => accessories.find(item => item.id === id)
-export const gearById = (slot: GearSlot, id: string) =>
-  slot === 'weapon' ? tapById(id) : accessoryById(id)
-export const loadoutFromInstrument = (id: string): Loadout => ({ weapon: id, accessory: '' })
-export const STARTER_LOADOUT: Readonly<Loadout> = loadoutFromInstrument(returnBell.id)
+const accessories: readonly Accessory[] = []
+export const gearCatalog = { weapon: instruments, accessory: accessories }
+export const activeGearSlots = gearSlots.filter(slot => gearCatalog[slot].length > 0)
+export const gearById = (slot: GearSlot, id: string) => gearCatalog[slot].find(item => item.id === id)
+export const STARTER_LOADOUT: Readonly<Loadout> = { weapon: returnBell.id, accessory: '' }
 
 export function resolveLoadout(loadout: Readonly<Loadout>) {
-  const tap = loadout.weapon ? tapById(loadout.weapon) : emptyTap
-  const charge = loadout.weapon ? chargeById(loadout.weapon) : emptyCharge
-  const accessory = loadout.accessory ? accessoryById(loadout.accessory) : emptyCharm
-  if (!tap || !charge || !accessory) throw new Error('Unknown loadout part')
+  const weapon = loadout.weapon ? instrumentById(loadout.weapon) : emptyInstrument
+  const accessory = loadout.accessory ? accessories.find(item => item.id === loadout.accessory) : emptyCharm
+  if (!weapon || !accessory) throw new Error('Unknown loadout part')
+  const { tap, charge, ...gear } = weapon
   const bell = bellEdition(loadout.weapon)
   const { damage: baseDamage, hastePercent } = bellPanel(loadout.weaponRoll,bell?.rank)
   const scaleShot = (base: Shot): Shot => {
@@ -173,13 +163,14 @@ export function resolveLoadout(loadout: Readonly<Loadout>) {
     return { ...base, damage: base.damage * powerScale, powerScale }
   }
   const maxCharge = CHARGE_STAGES.length
-  const chargeSpeed = 1 + (tap.id ? hastePercent / 100 : 0)
+  const chargeSpeed = 1 + (weapon.id ? hastePercent / 100 : 0)
   const chargeTimes = bell ? returnBell.thresholds.map(ms => Math.round(Math.ceil(ms * 60 / (1000 * chargeSpeed)) * TICK_MS * 1000) / 1000) : Array.from({ length: maxCharge }, (_, index) =>
     Math.ceil((CHARGE_STAGES[0].ms + index * (CHARGE_STAGES[1].ms - CHARGE_STAGES[0].ms)) / chargeSpeed))
   return {
-    tap: { ...tap, shot: scaleShot(bell ? {...tap.shot, damage: baseDamage * .4} : tap.shot) },
-    charge: { ...charge, shot: scaleShot(bell ? {...charge.shot, damage: baseDamage} : charge.shot) }, accessory,
-    maxAmmo: tap.id ? 6 + accessory.ammo : 0, ammoRegenTicks: Math.round(28 * accessory.reloadScale),
+    tap: { ...gear, ammoCost: weapon.id ? 1 : 0, shot: scaleShot(bell ? { ...tap, damage: baseDamage * .4 } : tap) },
+    charge: { ...gear, shot: scaleShot(bell ? { ...charge, damage: baseDamage } : charge) },
+    accessory,
+    maxAmmo: weapon.id ? 6 + accessory.ammo : 0, ammoRegenTicks: Math.round(28 * accessory.reloadScale),
     flightScale: accessory.flightScale, invulnerableTicks: Math.round(feel.invulnerableTicks * accessory.protectionScale),
     stompProtectionTicks: Math.round(feel.stompProtectionTicks * accessory.protectionScale),
     bellRank: bell?.rank ?? 0, chargeTimes, chargeSpeed, critChance: accessory.critChance ?? 0, critPower: 1.65 + (accessory.critDamage ?? 0),
@@ -278,7 +269,6 @@ export interface Room {
   start: Point
   platforms: Rect[]
   spawns: (Point & { enemy: string })[]
-  rewardIds: string[]
 }
 
 export function solidTerrain(room: Room): readonly Rect[] {
@@ -296,82 +286,79 @@ const start = { x: 138, y: 643 }
 export const training: Room = {
   id: 'training', name: '风铃练习房', hint: '', kind: 'training', start,
   platforms: [platform(38, 676, 139), platform(326, 532, 151), platform(76, 358, 127), platform(427, 261, 100)],
-  spawns: [spawn('practice', 300, 551), spawn('practice', 235, 397), spawn('practice', 510, 627)], rewardIds: [],
+  spawns: [spawn('practice', 300, 551), spawn('practice', 235, 397), spawn('practice', 510, 627)],
 }
 
 export const rooms: Room[] = [
   {
     id: 'gate', name: '风门', hint: '先躲过定点哨兵的扇形弹幕', kind: 'combat', start,
     platforms: [platform(38, 676, 157), platform(352, 561, 143), platform(105, 342, 123), platform(416, 245, 108)],
-    spawns: [spawn('sentry', 310, 473)], rewardIds: [],
+    spawns: [spawn('sentry', 310, 473)],
   },
   {
     id: 'slope', name: '鸣坡', hint: '两座哨兵交错封路', kind: 'combat', start,
     platforms: [platform(114, 482, 128), platform(348, 596, 162), platform(443, 261, 105)],
-    spawns: [spawn('sentry', 151, 389), spawn('sentry', 414, 344)], rewardIds: [],
+    spawns: [spawn('sentry', 151, 389), spawn('sentry', 414, 344)],
   },
   {
     id: 'reeds', name: '苇窗', hint: '飞掠者会追着你调整位置', kind: 'combat', start,
     platforms: [platform(34, 594, 121), platform(392, 436, 144), platform(155, 293, 113), platform(363, 658, 103)],
-    spawns: [spawn('skimmer', 218, 426), spawn('skimmer', 417, 292)], rewardIds: [],
+    spawns: [spawn('skimmer', 218, 426), spawn('skimmer', 417, 292)],
   },
   {
     id: 'bridge', name: '空桥', hint: '哨兵与飞掠者同时出动', kind: 'combat', start,
     platforms: [platform(189, 532, 188), platform(54, 343, 96), platform(429, 435, 92), platform(110, 659, 80)],
-    spawns: [spawn('sentry', 394, 374), spawn('skimmer', 173, 279)], rewardIds: [],
+    spawns: [spawn('sentry', 394, 374), spawn('skimmer', 173, 279)],
   },
   {
     id: 'bell', name: '回音钟守', hint: '沿扇面边缘飞开，折回的钟声会扫进上一轮空隙', kind: 'boss', start,
     platforms: [platform(34, 580, 119), platform(420, 567, 123), platform(246, 683, 95)],
-    spawns: [spawn('keeper', 269, 360)], rewardIds: [],
+    spawns: [spawn('keeper', 269, 360)],
   },
   {
     id: 'arch', name: '长风拱', hint: '绕过高台，从侧面逼近哨兵', kind: 'combat', start,
     platforms: [platform(47, 555, 168), platform(309, 460, 163), platform(155, 260, 113), platform(444, 655, 98)],
-    spawns: [spawn('sentry', 420, 333), spawn('sentry', 147, 446)], rewardIds: [],
+    spawns: [spawn('sentry', 420, 333), spawn('sentry', 147, 446)],
   },
   {
     id: 'perch', name: '归羽台', hint: '跟上巡游的灯盏，再找出手角度', kind: 'combat', start,
     platforms: [platform(338, 569, 175), platform(63, 363, 148), platform(211, 648, 115), platform(433, 249, 86)],
-    spawns: [spawn('lantern', 326, 338), spawn('skimmer', 192, 475)], rewardIds: [],
+    spawns: [spawn('lantern', 326, 338), spawn('skimmer', 192, 475)],
   },
   {
     id: 'kiln', name: '星窑入口', hint: '避开同一方向连续飞来的快弹', kind: 'combat', region: 'hollow', start,
     platforms: [platform(306, 575, 175), platform(83, 384, 154), platform(406, 285, 116)],
-    spawns: [spawn('needle', 346, 333), spawn('lantern', 202, 273)], rewardIds: [],
+    spawns: [spawn('needle', 346, 333), spawn('lantern', 202, 273)],
   },
   {
     id: 'drums', name: '回声阶', hint: '两波环形弹幕交错，等空隙再飞', kind: 'combat', region: 'hollow', start,
     platforms: [platform(49, 532, 136), platform(391, 565, 132), platform(199, 311, 115), platform(234, 668, 88)],
-    spawns: [spawn('drummer', 209, 449), spawn('drummer', 419, 295)], rewardIds: [],
+    spawns: [spawn('drummer', 209, 449), spawn('drummer', 419, 295)],
   },
   {
     id: 'loom', name: '织音廊', hint: '巡飞者会交替发出扇形和环形弹幕', kind: 'combat', region: 'hollow', start,
     platforms: [platform(209, 527, 139), platform(70, 388, 120), platform(397, 381, 103), platform(439, 676, 91)],
-    spawns: [spawn('weaver', 292, 301), spawn('needle', 434, 504)], rewardIds: [],
+    spawns: [spawn('weaver', 292, 301), spawn('needle', 434, 504)],
   },
   {
     id: 'glass', name: '琉璃渠', hint: '快弹会封住低处斜线，从上方绕过去', kind: 'combat', region: 'hollow', start,
     platforms: [platform(172, 580, 141), platform(401, 453, 116), platform(70, 279, 119), platform(437, 676, 97)],
     spawns: [spawn('needle', 404, 344), spawn('needle', 252, 483), spawn('skimmer', 146, 440)],
-    rewardIds: [],
   },
   {
     id: 'lanterns', name: '游灯房', hint: '两盏游灯会在不同高度出手', kind: 'combat', region: 'hollow', start,
     platforms: [platform(29, 545, 135), platform(372, 603, 142), platform(218, 349, 151), platform(452, 252, 90)],
     spawns: [spawn('lantern', 281, 268), spawn('lantern', 332, 442), spawn('drummer', 414, 327)],
-    rewardIds: [],
   },
   {
     id: 'furnace', name: '旧炉台', hint: '低处有掩体，小心追得更近的飞掠者', kind: 'combat', region: 'hollow', start,
     platforms: [platform(221, 609, 140), platform(64, 422, 111), platform(378, 411, 126), platform(434, 542, 101)],
     spawns: [spawn('drummer', 283, 352), spawn('weaver', 439, 279), spawn('skimmer', 190, 358)],
-    rewardIds: [],
   },
   {
     id: 'heart', name: '星窑和鸣', hint: '炉轨会先标亮。躲进两道标线之间，或用平台挡住流星', kind: 'boss', region: 'hollow', start,
     platforms: [platform(30, 582, 113), platform(444, 567, 105), platform(253, 686, 91)],
-    spawns: [spawn('chorus', 280, 370)], rewardIds: [],
+    spawns: [spawn('chorus', 280, 370)],
   },
   ...expeditionRooms,
   tideCourtRoom,
@@ -395,25 +382,17 @@ function validateShot(pattern: Shot, id: string) {
 }
 
 export function validateContent() {
-  for (const list of [instruments, tapAttacks, chargeAttacks, accessories, enemies, [training, ...rooms]]) {
+  for (const list of [instruments, accessories, enemies, [training, ...rooms]]) {
     const ids = new Set<string>()
     for (const { id } of list) {
       if (ids.has(id)) throw new Error('Duplicate content ID ' + id)
       ids.add(id)
     }
   }
-  for (const { id, shot, cooldown } of [...tapAttacks, ...chargeAttacks]) {
-    validateShot(shot, id)
+  for (const { id, tap, charge, cooldown } of instruments) {
+    validateShot(tap, id)
+    validateShot(charge, id)
     if (!Number.isInteger(cooldown) || cooldown < 1) throw new Error('Invalid cooldown in ' + id)
-  }
-  for (const tap of tapAttacks) {
-    const paired = chargeById(tap.id)
-    if (paired && (paired.name !== tap.name || paired.voice !== tap.voice || paired.color !== tap.color)) {
-      throw new Error('A shared instrument ID must have the same name, voice and artwork: ' + tap.id)
-    }
-    if (!Number.isInteger(tap.ammoCost) || tap.ammoCost < 1 || tap.ammoCost > 5) {
-      throw new Error('Invalid ammo cost in ' + tap.id)
-    }
   }
   for (const { id, ammo, flightScale, reloadScale, protectionScale } of accessories) {
     if (!Number.isInteger(ammo) || ammo < -1 || ammo > 4 ||
@@ -461,6 +440,5 @@ export function validateContent() {
       const enemy = enemyById(spawn.enemy)
       if (!enemy || !canSpawn(spawn, enemy.radius)) throw new Error('Invalid spawn in ' + room.id)
     }
-    if (room.rewardIds.some(id => !instrumentById(id))) throw new Error('Unknown reward in ' + room.id)
   }
 }

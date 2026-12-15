@@ -27,7 +27,7 @@
     button,input,select,.start { font:inherit; color:inherit; border:1px solid var(--line); border-radius:4px; background:#20352e }
     button,.start,select { cursor:pointer }
     button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--gold); outline-offset:2px }
-    .tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+    .tabs { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:5px }
     .tab { text-align:left; padding:8px 9px; border:1px solid transparent }
     .tab[aria-pressed=true] { border-color:#a6966f; background:#344238 }
     .tab small,.tab strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
