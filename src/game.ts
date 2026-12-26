@@ -3,11 +3,11 @@ import { COMBAT_VIEW, MAX_HP, TICK_MS } from './config.ts'
 import { isFinal, roomBenefits, routeChoices, SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { flightPages, type FlightPage } from './flight-journal.ts'
 import {flightPostcard,type Postcard} from './flight-postcard.ts'
-import { activeGearSlots, gearById, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
+import { gearById, roomById, rooms, STARTER_LOADOUT, training, verseCount, type GearSlot, type Loadout, type Room } from './content.ts'
 import { expeditionStories } from './expedition-rooms.ts'
 import { Gesture, type Command, type Contact } from './input.ts'
 import { clamp, distance, inside, randomSource, segmentRect, type Point, type Rect } from './math.ts'
-import { applyOffer, buildOffers, equippedOffer, itemSummary, loadoutAttributes, slotLabels, type GearTrait } from './loot.ts'
+import { applyOffer, buildOffers, equippedOffer, equipmentCard, slotLabels, type GearCard, type GearTrait } from './loot.ts'
 import { cardBenefit, formLabels, MARKET_LAYOUT, TIDE_LAYOUT, type RoomCard } from './room-cards.ts'
 import { FieldActivity, nextRoomLayout, ROOM_LAYOUT, seededRoom, travel, type FieldState, type GearDrop, type Nearby, type Potion } from './room-world.ts'
 import {crossingById} from './coastal-crossings.ts'
@@ -23,7 +23,7 @@ import { marketName, merchantWares } from './merchant.ts'
 import { answerEcho, figureInstructions } from './echo-score.ts'
 
 export type Scene = 'title' | 'training' | 'battle' | 'field' | 'shop' | 'collection' | 'story' | 'equipment' | 'route' | 'paused' | 'ending' | 'settings' | 'practice' | 'flightBook' | 'birdBook' | 'chapterBook'
-export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; hold?: () => boolean; icon?: 'loot' | 'pause'; target?: Nearby['kind']; act: () => void
+export interface Button { bounds: Rect; title: string; detail?: string; primary?: boolean; icon?: 'loot' | 'pause' | 'practice' | 'gear' | 'settings'; target?: Nearby['kind']; act: () => void
   trait?: GearTrait; ware?:{item:Offer|'medicine'|'crystal';name:string;detail:string;price:number;sold:boolean} }
 export interface CombatViewport { screen: Rect; safe: Rect }
 interface RoutePreview {
@@ -46,11 +46,6 @@ interface GearTrial {
   openingVerse:number
   wounds:number
 }
-type Attributes = ReturnType<typeof loadoutAttributes>
-interface AttributeView {
-  before: Attributes
-  after: Attributes | undefined
-}
 const button = (title: string, y: number, act: Button['act'], detail?: string, primary = false): Button =>
   ({ bounds: { x: 38, y, w: 284, h: detail ? 62 : 48 }, title, detail, primary, act })
 const halfButton = (title: string, y: number, side: 0 | 1, act: Button['act']): Button =>
@@ -59,12 +54,11 @@ const serviceCost = 3
 const transitionMs = 150
 const inputGuardMs = 120
 export const lootStrip = { x: 20, y: 521, w: 320, h: 50 }
-export const gearCards = { current: { x: 174, y: 174, w: 166, h: 163 }, incoming: { x: 174, y: 347, w: 166, h: 163 } }
+export const gearCards = { current: { x: 20, y: 74, w: 156, h: 308 }, incoming: { x: 184, y: 74, w: 156, h: 308 } }
 type CollectionSource = { kind: 'nearby'; id: string } | { kind: 'room' } | { kind: 'shop' }
-const lootTileWidth = 86
+const lootTileWidth = 124
 const lootTileStep = lootTileWidth + 6
 const lootDragThreshold = 6
-const confirmHoldMs = 380
 
 function gearDrops(field: FieldState) { return field.drops.filter(drop => drop.kind === 'gear') }
 function runBase({ seed, room, campaign, depth, layout, trail, hp, maxHp, loadout, coins, expedition }: Run): RunBase {
@@ -109,9 +103,7 @@ export class Game {
   savePostcard?: (card:Postcard)=>Promise<string>
   lootSelection = 0
   lootScroll = 0
-  equipmentSlot: GearSlot = 'weapon'
   practiceStatus?: string
-  practicePage = 0
   chapterPage = 0
   private chapterTrip?: { chapter: ChapterTrip; journal: SaveJournal; seed:number; loadout:Loadout; leave?:()=>void }
   private practiceVerse=1
@@ -128,14 +120,13 @@ export class Game {
   private equipmentReturn: 'title' | 'paused' = 'title'
   private settingsReturn: 'title' | 'paused' = 'title'
   private collection?: CollectionSource
-  activeTrait?: GearTrait
+  activeTrait?: { side: keyof typeof gearCards; trait: GearTrait }
   private shopWares: readonly Offer[] = []
   private shopShelf: number = weaponShelf
   private saleAt = -Infinity
   private plannedRoutes?: { run: Run; field: boolean; entries: RoutePreview[] }
-  private equipmentAttributes?: { loadout: Readonly<Loadout>; slot: GearSlot; offer?: Offer; view: AttributeView;
-    current: ReturnType<typeof itemSummary>; incoming?: ReturnType<typeof itemSummary> }
-  private heldButton?: { id: number; button: Button; since: number; finished: boolean }
+  private equipmentAttributes?: { loadout: Readonly<Loadout>; offer?: Offer; current: GearCard; incoming?: GearCard }
+  private heldButton?: { id: number; button: Button; cancelled: boolean }
   private heldLoot?: { id: number; start: Point; scroll: number; moved: boolean; index?: number }
   private pending?: { label: string; hint: string; act: () => void }
   private pauseAfterSave = false
@@ -168,14 +159,21 @@ export class Game {
   }
 
   get hud() {
-    const { screen, safe } = this.viewport
+    const { safe } = this.viewport
     const center = safe.x + safe.w / 2
     const actionY = safe.y + safe.h - 58
-    const confirm = { x: screen.x, y: actionY, w: screen.w, h: screen.y + screen.h - actionY }
     const { leftHanded } = this.settings
+    const width = Math.min(168, safe.w - 156)
+    const confirm = { x: center - width / 2, y: actionY, w: width, h: 46 }
     const pause = { x: leftHanded ? safe.x + 10 : safe.x + safe.w - 52, y: safe.y + 8, w: 42, h: 38 }
-    const loot = { x: leftHanded ? safe.x + 20 : safe.x + safe.w - 75, y: actionY - 49, w: 55, h: 43 }
-    return { safe, center, confirm, loot, pause }
+    const loot = { x: leftHanded ? safe.x + 10 : safe.x + safe.w - 70, y: actionY, w: 60, h: 46 }
+    // Once cleared, travel stays in one place even while a local action changes.
+    const actionWidth = Math.min(96, (safe.w - 100) * .4)
+    const travelWidth = Math.min(160, safe.w - 96 - actionWidth)
+    const shift = Math.max(0, (travelWidth - safe.w) / 2 + 18 + actionWidth)
+    const portal = { ...confirm, w: travelWidth, x: center - travelWidth / 2 + (leftHanded ? -shift : shift) }
+    const nearby = { ...confirm, w: actionWidth, x: leftHanded ? portal.x + travelWidth + 8 : portal.x - actionWidth - 8 }
+    return { safe, center, confirm, loot, pause, nearby, portal }
   }
 
   get touchPhase() { return this.gesture.phase }
@@ -191,10 +189,11 @@ export class Game {
     return this.career.issue ? '已保留原存档。临时试玩不会保存进度。' : this.pending?.hint
   }
   get visitingWorkshop() { return !!this.leaveWorkshop }
-  get pressedButton() { return this.heldButton?.button.title }
-  get confirmProgress() {
+  get interacting() { return !!(this.heldButton || this.heldLoot) }
+  isPressed(button: Button) {
     const held = this.heldButton
-    return held?.button.hold && !held.finished ? clamp(((this.presentationNow ?? held.since) - held.since) / confirmHoldMs, 0, 1) : 0
+    return !!held && !held.cancelled && held.button.title === button.title &&
+      held.button.bounds.x === button.bounds.x && held.button.bounds.y === button.bounds.y
   }
   get journal() { return this.chapterTrip?.journal ?? this.career }
   get run() { return this.journal.data.run }
@@ -241,7 +240,7 @@ export class Game {
   get portalCost() { return travel.cost }
   get portalLocked() { return this.battle?.result !== 'clear' && (this.run?.expedition?.sealed || this.battle?.room.kind === 'boss') }
   get nearestProp() {
-    return this.battle && this.world?.nearby(this.battle.reachableBodyCenter, this.battle.result === 'clear')
+    return this.battle && this.world?.nearby(this.battle.reachableBodyCenter, this.battle.result === 'clear', this.battle.player.hp < this.maxHp)
   }
   get storyLines() {
     const nest=this.world?.nest
@@ -270,7 +269,6 @@ export class Game {
     return rooms.filter(room => room.kind === 'boss' &&
       (this.diagnostics || bosses.includes(room.id) || wins > 0 && (room.id === 'bell' || room.id === 'heart')))
   }
-  get practicePageRooms() { return this.practiceRooms.slice(this.practicePage * 3, this.practicePage * 3 + 3) }
   get transition() { return this.settings.reducedMotion ? 0 : Math.max(0, 1 - this.sceneAge / transitionMs) }
   get settings() {
     const { muted, reducedMotion, leftHanded } = this.journal.data.profile
@@ -284,30 +282,31 @@ export class Game {
     return this.lootPotions[index]
   }
   get equipmentLoadout() { return this.battle?.loadout ?? this.run?.loadout ?? STARTER_LOADOUT }
-  get comparesEquipment() { return this.equipmentSlot === this.offerTab }
   get collectionKind() { return this.collection?.kind }
-  get itemCards() { return this.attributeState() }
-  get attributeView() { return this.attributeState().view }
-
-  private attributeState() {
+  get itemCards() {
     const loadout = this.equipmentLoadout
-    const slot = this.equipmentSlot
-    const offer = this.comparesEquipment ? this.selectedOffer : undefined
+    const offer = this.selectedOffer
     const cached = this.equipmentAttributes
-    if (cached && cached.loadout === loadout && cached.slot === slot && cached.offer === offer) return cached
-    const before = loadoutAttributes(loadout)
-    const after = offer && loadoutAttributes(applyOffer(loadout, offer))
-    return this.equipmentAttributes = { loadout, slot, offer, view: { before, after },
-      current: itemSummary(equippedOffer(loadout, slot)), incoming: offer && itemSummary(offer) }
+    if (cached && cached.loadout === loadout && cached.offer === offer) return cached
+    return this.equipmentAttributes = {
+      loadout, offer, current: equipmentCard(loadout, offer?.slot ?? 'weapon'),
+      incoming: offer && equipmentCard(applyOffer(loadout, offer), offer.slot),
+    }
   }
 
   get viewingFieldLoot() { return this.collectionKind === 'room' }
+  private get hasRoomLoot() {
+    return this.world?.state.drops.some(d => d.kind === 'gear' || (d.kind === 'heal' && this.battle!.player.hp < this.maxHp))
+  }
   private get unreadRoomGear() {
     return this.world?.state.drops.filter(drop => drop.kind === 'gear' && !drop.wasEquipped && !drop.viewed).length ?? 0
   }
   get hasUnreadLoot() { return this.scene === 'field' && this.unreadRoomGear > 0 }
   get departureNotice() {
     if (!this.world || !this.battle) return
+    if (this.battle.result !== 'clear') {
+      return this.world.state.chestOpen ? '尚未清场 · 离开后无法返回' : '尚未清场 · 离开将错过本房宝箱'
+    }
     const gear = this.unreadRoomGear
     if (gear) return `还有 ${gear} 件装备未查看 · 离开后留在本房`
     const { chestOpen, drops } = this.world.state
@@ -331,10 +330,6 @@ export class Game {
     return this.viewingFieldLoot && this.world ? gearDrops(this.world.state).map(drop => drop.offer) : []
   }
   private get lootPotions() {
-    if (!this.error && this.collectionKind === 'nearby') {
-      const drop = this.nearbyDrop
-      return drop?.kind === 'heal' ? [drop] : []
-    }
     return !this.error && this.viewingFieldLoot ? this.world?.state.drops.filter(drop => drop.kind === 'heal') ?? [] : []
   }
   get lootCount() { return this.lootOffers.length + this.lootPotions.length }
@@ -347,12 +342,9 @@ export class Game {
       const index = first + offset
       const bounds = { ...lootStrip, x: lootStrip.x + index * lootTileStep - this.lootScroll, w: lootTileWidth }
       const drop = this.lootDrop(index)
-      return { ...entry, index, bounds, unread: !!drop && !drop.wasEquipped && !drop.viewed,
+      return { ...entry, index, bounds, previous: drop?.wasEquipped, unread: !!drop && !drop.wasEquipped && !drop.viewed,
         selected: index === this.lootSelection, pressed: !this.heldLoot?.moved && this.heldLoot?.index === index }
     })
-  }
-  private get offerTab() {
-    return this.selectedOffer?.slot
   }
   get routePreview(): readonly RoutePreview[] {
     const run = this.run
@@ -405,46 +397,47 @@ export class Game {
     if (this.pending) {
       return [button(this.pending.label, 377, () => this.pending?.act(), undefined, true)]
     }
-    if (this.activeTrait) return [button('关闭说明', 367, () => { this.activeTrait = undefined })]
     if (this.inBattle && (!this.battle?.result || this.scene === 'field')) {
-      const { pause, confirm, loot } = this.hud
+      const { pause, confirm, loot, nearby, portal } = this.hud
       const controls: Button[] = [{ title: 'Ⅱ', icon: 'pause', bounds: pause, act: () => this.pause() }]
+      if (this.scene === 'training' && !this.isGearTrial && this.battle?.tutorial === 'stomp') {
+        controls.push({ title: '完成练习', bounds: { ...confirm, w: 96, x: this.hud.safe.x + this.hud.safe.w - 108 },
+          act: () => this.finishTraining() })
+      }
       if (this.diagnostics) controls.push({ title: '调试', bounds: { x: pause.x, y: pause.y + 42, w: 42, h: 30 },
         act: () => { this.debug = !this.debug } })
       if (this.world) {
         const nearest = this.nearestProp
-        if (nearest) {
-          let label: string
-          if (nearest.kind === 'gear') label = `比较 ${gearById(nearest.offer.slot, nearest.offer.id)!.name}`
-          else if (nearest.kind === 'heal') label = this.battle?.player.hp === this.maxHp ? '血瓶 · 生命已满' : '使用血瓶'
-          else if (nearest.kind === 'portal' && this.portalLocked) label = '传送门封闭'
-          else if (nearest.kind === 'portal' && this.fieldEnergy < this.portalCost && this.battle?.player.hp === 1) label = '门能不足'
-          else if(nearest.kind==='echo' && this.world.score) label='阅读回声谱'
-          else label = propLabel[nearest.kind]
-          const canConfirm = () => this.nearestProp === nearest
-          controls.push({ title: label, target: nearest.kind, bounds: confirm, hold: canConfirm,
-            act: () => { if (canConfirm()) this.interact() } })
-        } else controls.push({ title: '', bounds: confirm, hold: () => false, act: () => {} })
-        if (this.scene === 'field') controls.push({ title: '收集物品', icon: 'loot', bounds: loot,
-          primary: true, act: () => this.inspectLoot() })
+        const cleared = this.scene === 'field'
+        if (cleared || nearest?.kind === 'portal') {
+          const label = this.portalLocked ? '传送门封闭' :
+            this.fieldEnergy < this.portalCost && this.battle?.player.hp === 1 ? '门能不足' : propLabel.portal
+          controls.push({ title: label, target: 'portal', bounds: cleared ? portal : confirm,
+            act: () => {
+              if (this.scene === 'field' || this.nearestProp?.kind === 'portal') this.openRoute()
+            } })
+        }
+        if (nearest && nearest.kind !== 'portal') {
+          const label = nearest.kind === 'gear' ? `比较 ${gearById(nearest.offer.slot, nearest.offer.id)!.name}` :
+            nearest.kind === 'heal' ? '使用血瓶' :
+            nearest.kind === 'echo' && this.world.score ? '阅读回声谱' : propLabel[nearest.kind]
+          controls.push({ title: label, target: nearest.kind, bounds: cleared ? nearby : confirm,
+            act: () => { if (this.nearestProp === nearest) this.interact(nearest) } })
+        }
+        if (this.scene === 'field' && this.hasRoomLoot) controls.push({ title: '收集物品', icon: 'loot', bounds: loot,
+          primary: this.hasUnreadLoot, act: () => this.inspectLoot() })
       }
       return controls
     }
     switch (this.scene) {
-      case 'title': {
-        const primary = this.run
-          ? button('继续挑战', 372, () => this.resume())
-          : this.journal.data.profile.tutorial
-            ? button('开始挑战', 372, () => this.start())
-            : button('进入训练房', 372, () => this.train())
-        return [{ ...primary, primary: true },
-          this.journal.data.profile.tutorial || this.run
-            ? button('训练房', 430, () => this.train())
-            : button('开始挑战', 430, () => this.start()),
-          button('首领训练', 488, () => { this.practiceStatus = undefined; this.practicePage = 0; this.open('practice') }),
-          halfButton('角色装备', 546, 0, () => this.showEquipment()),
-          halfButton('设置与战绩', 546, 1, () => this.showSettings('title'))]
-      }
+      case 'title':
+        return [
+          { title: this.run ? '继续挑战' : '开始挑战', bounds: { x: 50, y: 402, w: 260, h: 58 }, primary: true,
+            act: () => this.run ? this.resume() : this.start() },
+          { title: '练习与成长', icon: 'practice', bounds: { x: 31, y: 484, w: 96, h: 74 },
+            act: () => { this.practiceStatus = undefined; this.open('practice') } },
+          { title: '角色装备', icon: 'gear', bounds: { x: 132, y: 484, w: 96, h: 74 }, act: () => this.showEquipment() },
+          { title: '设置与战绩', icon: 'settings', bounds: { x: 233, y: 484, w: 96, h: 74 }, act: () => this.showSettings('title') }]
       case 'training':
         if (this.gearTrial) return [button(this.gearTrial.returnLabel, 359, () => this.finishGearTrial(), undefined, true),
           button('再试一次', 418, () => this.retryGearTrial())]
@@ -547,31 +540,31 @@ export class Game {
         return controls
       }
       case 'practice': {
-        const { feathers, lifeBonus, wins } = this.journal.data.profile
-        const actions:Button[] = this.practicePageRooms.map((room, index) => ({
-          title:room.id === TIDE_COURT_ID ? '听潮鸮' : room.name, detail:room.hint,
-          bounds:{x:38,y:182+index*61,w:284,h:54},act:()=>this.trainBoss(room.id)
+        const { feathers, wins } = this.journal.data.profile
+        const bosses = this.practiceRooms
+        const actions: Button[] = bosses.map((room, index) => ({
+          title: room.id === TIDE_COURT_ID ? '听潮鸮' : room.name, detail: room.hint,
+          bounds: { x:38, y:230+index*56, w:284, h:52 }, act: () => this.trainBoss(room.id),
         }))
-        const pages = Math.ceil(this.practiceRooms.length / 3)
-        if (pages > 1) {
-          actions.push(halfButton('上一页', 370, 0, () => { this.practicePage = (this.practicePage + pages - 1) % pages }),
-            halfButton('下一页', 370, 1, () => { this.practicePage = (this.practicePage + 1) % pages }))
+        if (bosses.length) {
+          const last = Math.max(...bosses.map(verseCount))
+          const verse = Math.min(this.practiceVerse, last)
+          const label = ['初奏','变奏','最终乐章'][verse-1]
+          actions.push(button('起练乐段 · '+label, 402, () => { this.practiceVerse = verse % last + 1 }))
         }
-        if (this.practiceRooms.length) {
-          const last=Math.max(...this.practicePageRooms.map(verseCount))
-          const verse=Math.min(this.practiceVerse,last)
-          const label=['初奏','变奏','最终乐章'][verse-1]
-          const choice=button('起练乐段 · '+label,430,()=>{
-            this.practiceVerse=verse%last+1
-          })
-          actions.push(choice)
+        actions.push(button('飞行练习', 73, () => this.train(), '起跳、点射和回旋', true),
+          halfButton('分章排演', 145, 0, () => this.open('chapterBook')),
+          halfButton('谷中鸟谱', 145, 1, () => this.watchBirds()))
+        const upgrade = !this.lifeMaxed && feathers >= this.lifeCost
+        const challenge = wins > 0 && !this.run
+        if (upgrade || challenge) {
+          const growth = () => this.upgradeLife()
+          const solo = () => this.start(true)
+          const cost = '生命 +1 · '+this.lifeCost+' 回声'
+          if (upgrade && challenge) actions.push(halfButton(cost, 506, 0, growth), halfButton('单生命挑战', 506, 1, solo))
+          else actions.push(button(upgrade ? cost : '单生命挑战', 506, upgrade ? growth : solo))
         }
-        if (lifeBonus < MAX_LIFE_BONUS && feathers >= this.lifeCost)
-          actions.push(halfButton(`生命 +1 · ${this.lifeCost} 回声`,493,0,()=>this.upgradeLife()))
-        if (wins && !this.run) actions.push(halfButton('单生命挑战',493,1,()=>this.start(true)))
-        const nav=(title:string,x:number,act:Button['act'])=>({title,bounds:{x,y:551,w:94,h:48},act})
-        return [...actions,nav('返回标题',33,()=>this.open('title')),nav('分章排演',133,()=>this.open('chapterBook')),
-          nav('谷中鸟谱',233,()=>this.watchBirds())]
+        return [...actions, button('返回标题', 565, () => this.open('title'))]
       }
       case 'chapterBook':
         return [halfButton('上一章',420,0,()=>{this.chapterPage=(this.chapterPage+chapterTrips.length-1)%chapterTrips.length}),
@@ -603,35 +596,31 @@ export class Game {
   }
 
   private equipmentButtons(): Button[] {
-    const loadout = this.equipmentLoadout
-    const actions: Button[] = [
-      { title: this.collectionKind === 'shop' ? '返回商店' : '返回', bounds: { x: 272, y: 22, w: 66, h: 40 }, act: () => this.closeEquipment() },
-      ...activeGearSlots.map((slot, index) => ({
-        title: slotLabels[slot], detail: gearById(slot, loadout[slot])?.name ?? '未装备',
-        bounds: { x: 20 + index * 162, y: 119, w: activeGearSlots.length === 1 ? 320 : 158, h: 45 }, primary: this.equipmentSlot === slot,
-        act: () => this.selectEquipmentSlot(slot),
-      })),
-    ]
+    const collecting = this.scene === 'collection'
+    const shopping = this.collectionKind === 'shop'
+    const actions: Button[] = [{
+      title: shopping ? '返回商店' : '返回',
+      bounds: collecting ? { x: 20, y: 584, w: 126, h: 44 } : { x: 20, y: 557, w: 320, h: 48 },
+      act: () => this.closeEquipment(),
+    }]
     for (const side of ['current', 'incoming'] as const) {
-      const traits = this.itemCards[side]?.traits ?? []
+      const gear = this.itemCards[side]
+      if (!gear) continue
       const card = gearCards[side]
-      traits.forEach((trait, i) => {
-        const row = Math.floor(i / 2) - Math.ceil(traits.length / 2)
-        actions.push({ title: '[' + trait.name + ']', trait, bounds: {
-          x: card.x + 6 + (i % 2) * 77, y: card.y + card.h - 5 + row * 25, w: 77, h: 25,
-        }, act: () => { this.activeTrait = trait } })
+      gear.traits.forEach((trait, i) => {
+        const last = i === gear.traits.length - 1 && !(i % 2)
+        actions.push({ title: trait.name, trait, primary: this.activeTrait?.side === side && this.activeTrait.trait === trait,
+          bounds: { x: card.x + 6 + i % 2 * 72, y: card.y + 201 + Math.floor(i / 2) * 33, w: last ? 144 : 72, h: 33 },
+          act: () => { this.activeTrait = { side, trait } } })
       })
     }
-    if (this.scene === 'equipment') return actions
-    if (!this.run) return actions
+    if (!collecting || !this.run) return actions
+    const bounds = { x: 154, y: 584, w: 186, h: 44 }
     const offer = this.selectedOffer
-    const shopping = this.collectionKind === 'shop'
-    if (offer) actions.push({
-      title: !this.comparesEquipment ? '查看待替换装备' : shopping ? '购买并更换' : '更换',
-      bounds: { x: 20, y: 585, w: 158, h: 42 }, primary: !shopping || this.purse >= this.shopGearPrice,
+    if (offer && (!shopping || this.purse >= this.shopGearPrice)) actions.push({
+      title: shopping ? '购买并更换' : '更换', bounds, primary: true,
       act: () => {
         if (this.saving || this.error || this.selectedOffer !== offer) return
-        if (!this.comparesEquipment) return this.selectOffer(this.lootSelection)
         if (shopping) this.buy(this.shopShelf)
         else {
           const drop = this.lootDrop(this.lootSelection)
@@ -640,8 +629,8 @@ export class Game {
       },
     })
     const potion = this.potionPreview
-    if (potion && this.battle!.player.hp < this.battle!.maxHp) actions.push({
-      title: '使用血瓶', bounds: { x: 20, y: 585, w: 158, h: 42 }, primary: true,
+    if (potion && this.battle!.player.hp < this.maxHp) actions.push({
+      title: '使用血瓶', bounds, primary: true,
       act: () => { if (this.potionPreview === potion) this.usePotion(potion) },
     })
     return actions
@@ -659,21 +648,12 @@ export class Game {
     if (this.viewingFieldLoot && this.world) return gearDrops(this.world.state)[index]
   }
 
-  private selectEquipmentSlot(slot: GearSlot) {
-    if (this.scene === 'collection' && slot !== this.offerTab) {
-      const candidate = this.lootOffers.findIndex(offer => offer.slot === slot)
-      if (candidate >= 0) return this.selectOffer(candidate)
-      if (this.potionPreview) this.lootSelection = -1
-    }
-    this.equipmentSlot = slot
-  }
-
   private selectOffer(index: number) {
     this.lootSelection = index
     const start = index * lootTileStep
     const reveal = start + lootTileWidth - lootStrip.w
     this.lootScroll = clamp(Math.max(reveal, Math.min(start, this.lootScroll)), 0, this.lootMaxScroll)
-    if (this.offerTab) this.equipmentSlot = this.offerTab
+    this.activeTrait = undefined
     const drop = this.lootDrop(index)
     if (drop) this.world?.markGearViewed(drop)
   }
@@ -683,7 +663,10 @@ export class Game {
     this.open('collection')
     this.lootScroll = 0
     this.lootSelection = -1
-    if (source.kind !== 'room') this.selectOffer(0)
+    if (this.lootCount) {
+      const unread = this.viewingFieldLoot ? gearDrops(this.world!.state).findIndex(drop => !drop.wasEquipped && !drop.viewed) : -1
+      this.selectOffer(Math.max(0, unread))
+    }
   }
 
   previewRun(run: Run, leave: () => void) {
@@ -743,8 +726,7 @@ export class Game {
     }
     this.presentationNow = now
     if (this.saving) return
-    this.advanceConfirm(now)
-    if (this.saving || !this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
+    if (!this.inBattle || !this.battle || this.battle.result && this.scene !== 'field') return
     this.gesture.advance(now)
     this.clock.advance(now, () => this.step())
   }
@@ -788,7 +770,7 @@ export class Game {
           this.battle.lastBlow ? readBlow(this.battle.lastBlow).tip : '再练一次，留意首领收招'
         this.open('practice')
       } else if (this.scene === 'training') {
-        this.save({ ...this.journal.data, profile: { ...this.journal.data.profile, tutorial: true } })
+        this.finishTraining()
       } else {
         this.finishRoom(this.battle)
       }
@@ -838,64 +820,36 @@ export class Game {
 
   contact(event: Contact) {
     if (this.saving) return
-    if (this.heldLoot) {
-      this.contactLoot(event, this.heldLoot)
+    if (this.heldLoot) return this.contactLoot(event, this.heldLoot)
+    // A press has one owner from down to up, even across moving interaction targets.
+    const held = this.heldButton
+    if (held) {
+      if (event.id !== held.id) return
+      held.cancelled ||= !inside(event.point, held.button.bounds)
+      if (event.kind !== 'up' && event.kind !== 'cancel') return
+      this.heldButton = undefined
+      if (event.kind === 'up' && !held.cancelled) {
+        const previous = this.scene
+        held.button.act()
+        if (previous !== this.scene) this.sceneChangedAt = event.ms
+      }
       return
     }
     if (event.kind === 'down') {
+      if (this.gesture.phase !== 'idle' || !inside(event.point, this.viewport.screen)) return
       const sinceChange = event.ms - (this.sceneChangedAt ?? -Infinity)
-      if (sinceChange >= 0 && sinceChange < inputGuardMs) return
-      if (!this.heldButton && !this.activeTrait && this.lootCount && inside(event.point, lootStrip)) {
+      if (!this.inBattle && sinceChange >= 0 && sinceChange < inputGuardMs) return
+      if (this.scene === 'collection' && this.lootCount && inside(event.point, lootStrip)) {
         this.heldLoot = { id: event.id, start: event.point, scroll: this.lootScroll, moved: false, index: this.lootIndexAt(event.point) }
         return
       }
-      const hit = this.buttons().find(button => inside(event.point, button.bounds))
-      if (hit && !this.heldButton && this.gesture.phase === 'idle') {
-        const finished = hit.hold ? !hit.hold() : false
-        this.heldButton = { id: event.id, button: hit, since: event.ms, finished }
-        if (hit.hold && !finished) this.commands.push({ kind: 'brace' })
+      const button = this.buttons().find(b => inside(event.point, b.bounds))
+      if (button) {
+        this.heldButton = { id: event.id, button, cancelled: false }
         return
       }
-      if (this.heldButton || hit || !inside(event.point, this.viewport.screen)) return
     }
-    if (this.heldButton?.id === event.id) {
-      const held = this.heldButton
-      const within = inside(event.point, held.button.bounds)
-      if (held.button.hold && !within && !held.finished) {
-        held.finished = true
-        this.commands.push({ kind: 'cancel' })
-      }
-      if (event.kind === 'up' || event.kind === 'cancel') {
-        const button = held.button
-        if (event.kind === 'up' && within && button.hold) this.advanceConfirm(event.ms)
-        if (this.saving) return
-        if (button.hold && this.inBattle) this.commands.push({ kind: 'cancel' })
-        this.heldButton = undefined
-        if (event.kind === 'up' && within && !button.hold) {
-          const previous = this.scene
-          button.act()
-          if (previous !== this.scene) this.sceneChangedAt = event.ms
-        }
-      }
-      return
-    }
-    if (this.heldButton) return
     if (this.inBattle && (!this.battle?.result || this.scene === 'field')) this.gesture.contact(event)
-  }
-
-  private advanceConfirm(now: number) {
-    const held = this.heldButton
-    if (!held?.button.hold || held.finished) return
-    if (!held.button.hold()) {
-      held.finished = true
-      this.commands.push({ kind: 'cancel' })
-      return
-    }
-    if (now - held.since < confirmHoldMs) return
-    held.finished = true
-    const previous = this.scene
-    held.button.act()
-    if (previous !== this.scene) this.sceneChangedAt = now
   }
 
   private contactLoot(event: Contact, touch: NonNullable<Game['heldLoot']>) {
@@ -920,6 +874,14 @@ export class Game {
     this.presentationNow = undefined
     this.sceneChangedAt = undefined
     this.resetInput()
+  }
+
+  private finishTraining() {
+    if (!this.battle) return
+    this.battle.tutorial = 'done'
+    this.battle.result = 'clear'
+    const { profile } = this.journal.data
+    if (!profile.tutorial) this.save({ ...this.journal.data, profile: { ...profile, tutorial: true } })
   }
 
   train() {
@@ -1023,13 +985,12 @@ export class Game {
     const equip = () => {
       world.state.drops = [...field.drops]
       battle.equip(loadout)
-      this.lootSelection = -1
-      this.lootScroll = Math.min(this.lootScroll, this.lootMaxScroll)
+      this.returnToRoom()
       this.notice = `已装备 ${gearById(slot, drop.offer.id)!.name}`
       this.playEffect('pickup')
     }
-    if (this.viewingFieldLoot) this.save({ ...this.journal.data, run: { ...this.fieldBase(run), phase: 'collection', field, loadout } }, equip)
-    else { equip(); this.returnToRoom() }
+    if (this.viewingFieldLoot) this.save({ ...this.journal.data, run: { ...this.fieldBase(run), phase: 'field', field, loadout } }, equip)
+    else equip()
   }
 
   private usePotion(potion: Potion) {
@@ -1046,13 +1007,11 @@ export class Game {
       world.state.drops = [...field.drops]
       this.notice = `恢复 ${hp - battle.player.hp} 点生命`
       battle.player.hp = hp
-      this.lootSelection = -1
-      this.lootScroll = Math.min(this.lootScroll, this.lootMaxScroll)
+      if (this.scene === 'collection') this.returnToRoom()
       this.playEffect('pickup')
     }
-    if (this.collectionKind === 'nearby') { heal(); this.returnToRoom(); return }
-    const next: Run = { ...this.fieldBase(run), phase: this.viewingFieldLoot ? 'collection' : 'field', field }
-    this.save({ ...this.journal.data, run: { ...next, hp } }, heal)
+    if (battle.result !== 'clear') heal()
+    else this.save({ ...this.journal.data, run: { ...this.fieldBase(run), phase: 'field', field, hp } }, heal)
   }
 
   enter(id: string) {
@@ -1156,30 +1115,28 @@ export class Game {
     if (this.scene === 'field') this.rememberField(() => this.openCollection({ kind: 'room' }), 'collection')
   }
 
-  private interact() {
-    const nearby = this.nearestProp
-    if (!nearby || !this.world) return
+  private interact(nearby: Nearby) {
+    if (!this.world) return
     switch (nearby.kind) {
       case 'chest':
         this.world.openChest()
         if (this.scene === 'field') this.collectResources(true)
-        this.rememberField(() => { this.notice = '宝箱已开'; this.playEffect('pickup') })
+        this.rememberField(() => { this.notice = this.scene === 'battle' ? '宝箱已开 · 受伤后可用血瓶' : '宝箱已开'; this.playEffect('pickup') })
         break
-      case 'gear':
-      case 'heal':
-        if (nearby.kind === 'heal' && this.scene === 'field') this.usePotion(nearby)
-        else this.openCollection({ kind: 'nearby', id: nearby.id })
-        break
+      case 'gear': this.openCollection({ kind: 'nearby', id: nearby.id }); break
+      case 'heal': this.usePotion(nearby); break
       case 'shop': this.openShop(); break
       case 'echo': this.open('story'); break
-      case 'portal':
-        if (this.portalLocked) this.notice = '传送门封闭 · 先清场'
-        else if (this.fieldEnergy < this.portalCost && this.battle!.player.hp <= 1) {
-          this.notice = this.scene === 'battle' ? '能量不足 · 先清场' :
-            this.world.props.some(prop => prop.kind === 'shop') ? '能量不足 · 可到商店补给' : '门能不足'
-        }
-        else this.open('route')
     }
+  }
+
+  private openRoute() {
+    if (!this.battle || !this.world) return
+    if (this.portalLocked) this.notice = '传送门封闭 · 先清场'
+    else if (this.fieldEnergy < this.portalCost && this.battle.player.hp <= 1) {
+      this.notice = this.scene === 'battle' ? '能量不足 · 先清场' :
+        this.world.props.some(prop => prop.kind === 'shop') ? '能量不足 · 可到商店补给' : '门能不足'
+    } else this.open('route')
   }
 
   private returnToRoom() {
@@ -1298,7 +1255,8 @@ export class Game {
     this.open('battle')
   }
 
-  private get lifeCost() { return 8 + this.journal.data.profile.lifeBonus * 8 }
+  get lifeCost() { return 8 + this.journal.data.profile.lifeBonus * 8 }
+  get lifeMaxed() { return this.journal.data.profile.lifeBonus >= MAX_LIFE_BONUS }
 
   private upgradeLife() {
     const { profile } = this.journal.data

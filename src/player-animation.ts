@@ -17,7 +17,7 @@ export class PlayerAnimation {
   }
 
   sample(battle: Battle): BirdPose {
-    let face = battle.isAiming ? battle.aim : battle.player.face
+    let face = battle.isAiming ? battle.aim + (battle.stats.bellRank ? Math.PI : 0) : battle.player.face
     const cue = this.cue
     const age = cue ? battle.tick - cue.tick : Infinity
     const { player, grounded } = battle

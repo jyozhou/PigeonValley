@@ -29,7 +29,8 @@ test('each available weapon has a style and each style matches equipment', () =>
 })
 
 test('room hints and shop links reflect the selected seed', () => {
-  assert.match(rehearsalPreview(roomById('slope'), 350).hint, /谷口哨兵 ×3/)
+  assert.match(rehearsalPreview(roomById('slope'), 350).hint, /两座哨兵/)
+  assert.match(rehearsalPreview(roomById('gate'), 350).hint, /谷口哨兵 ×2/)
   const bridge = rehearsalPreview(roomById('bridge'), 350)
   assert.match(bridge.hint, /牵鸢伯劳/)
   assert.doesNotMatch(bridge.hint, /飞掠者/)

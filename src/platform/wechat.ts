@@ -148,7 +148,7 @@ function frame() {
   if (afterShow) {
     const now = Date.now()
     game.frame(now)
-    if (shouldDraw(now)) renderer.draw(game)
+    if (shouldDraw(now, game)) renderer.draw(game)
   }
   requestAnimationFrame(frame)
 }

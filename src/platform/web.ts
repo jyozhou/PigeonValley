@@ -96,7 +96,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hide(
 function frame(now: number) {
   if (!game) return
   game.frame(now)
-  if (extras) extras.hidden = !!audition || game.scene !== 'title' || !!game.error
+  const hideExtras = !!audition || game.scene !== 'title' || !!game.error
+  if (extras && extras.hidden !== hideExtras) extras.hidden = hideExtras
   if (previewReloadPending && !game.saving && !game.error) {
     previewReloadPending = false
     location.reload()
@@ -105,7 +106,7 @@ function frame(now: number) {
     if (!game.error && game.scene !== confirmationScene && game.settings.effects) playSound('confirm')
     confirmationScene = undefined
   }
-  if (shouldDraw(now)) renderer.draw(game)
+  if (shouldDraw(now, game)) renderer.draw(game)
   requestAnimationFrame(frame)
 }
 async function mount() {

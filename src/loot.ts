@@ -1,6 +1,6 @@
 import { SHOWCASE_CAMPAIGN } from './campaign.ts'
 import { TICK_MS } from './config.ts'
-import { bellEdition, gearById, gearCatalog, gearSlots, instrumentById, pickGear, resolveLoadout, returnBell, shotOutput, STARTER_LOADOUT, type GearSlot, type Loadout, type Shot } from './content.ts'
+import { gearById, gearCatalog, gearSlots, instrumentById, pickGear, resolveLoadout, returnBell, shotOutput, type GearSlot, type Loadout, type Shot } from './content.ts'
 import { randomSource } from './math.ts'
 import type { Offer, Run } from './save.ts'
 
@@ -20,13 +20,13 @@ const shotRange = (shot: Shot) => Math.round(shot.speed * (shot.life ?? 165) * T
 export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
   const stats = resolveLoadout(loadout)
   const definition = gearById(slot, loadout[slot])
-  if (!definition) return { id:'', slot, name:'未装备', family:'空栏', detail:'', color:'#abb7bf', attributes:[], attacks:[], fullChargeTime:'' }
+  if (!definition) return { id:'', slot, name:'未装备', family:'空栏', detail:'', color:'#abb7bf', attributes:[], attacks:[], traits:[] as GearTrait[], metrics:[] as GearMetric[], fullChargeTime:'' }
   const shot = slot !== 'accessory' ? stats.tap.shot : undefined
   const weapon = shot && instrumentById(definition.id)
   const charge = stats.charge.shot.damage
-  const maxPower = stats.bellRank ? charge * returnBell.damageSteps[returnBell.damageSteps.length-1] :
-    shotOutput(stats.charge.shot,stats.chargeTimes.length).damage
-  const damageRange = `${decimal(charge)}–${decimal(maxPower)}`
+  const full = stats.bellRank ? { count: 1, damage: charge * returnBell.damageSteps.at(-1)! } :
+    shotOutput(stats.charge.shot, stats.chargeTimes.length, stats.charge.notesPerTier)
+  const damageRange = `${decimal(charge)}–${decimal(full.damage)}`
   const attacks = weapon && shot ? [
     { label:'点射', description:weapon.techniques.tap, damage:String(decimal(shot.damage)) },
     { label:'蓄力', description:weapon.techniques.charge, damage:damageRange },
@@ -38,25 +38,20 @@ export function equipmentCard(loadout: Readonly<Loadout>, slot: Offer['slot']) {
     {label:'首级蓄力',value:decimal(stats.chargeTimes[0]/1000)+' 秒'}, {label:'满蓄耗时',value:fullChargeTime},
     ...(stats.bellRank ? [{label:'普通斩距离',value:String(returnBell.ordinary.reach)},{label:'超级斩距离',value:String(returnBell.super.reach)}] : []),
   ] : []
+  const traits = stats.bellRank && weapon ? bellTraits.slice(0, stats.bellRank) :
+    definition.notes ? [{ name: weapon?.traitName ?? definition.name, detail: definition.notes }] : []
+  const metrics: GearMetric[] = shot ? [
+    { label:'点射伤害', score:shot.damage, value:String(decimal(shot.damage)) },
+    { label:'点射间隔', score:stats.tap.cooldown, lowerBetter:true, value:decimal(stats.tap.cooldown * TICK_MS / 1000)+' 秒' },
+    { label:'满蓄伤害', score:full.damage, count:full.count, value:decimal(full.damage)+(full.count > 1 ? ' × '+full.count : '') },
+    { label:'满蓄耗时', score:stats.chargeTimes.at(-1)!, lowerBetter:true, value:fullChargeTime },
+  ] : []
   return { id: definition.id, slot, name: definition.name, family: definition.family, detail: definition.notes,
-    color: definition.color, attacks, fullChargeTime, attributes }
+    color: definition.color, attacks, fullChargeTime, attributes, traits, metrics }
 }
 
-export function loadoutAttributes(loadout: Readonly<Loadout>) {
-  const stats = resolveLoadout(loadout)
-  const percent = (value: number) => Math.round(value * 100) + '%'
-  const attribute = (label: string, score: number, value = Number.isNaN(score) ? '—' : String(decimal(score))) => ({ label, score, value })
-  const base = instrumentById(loadout.weapon)?.charge.damage
-  const ratio = base ? stats.charge.shot.damage / base : 1
-  const groups = [
-    [attribute('攻击力', ratio, percent(ratio))],
-    [attribute('暴击率', stats.critChance, percent(stats.critChance)), attribute('暴击伤害', stats.critPower, percent(stats.critPower))],
-    [attribute('蓄力等级上限', stats.chargeTimes.length, `${stats.chargeTimes.length} 级`), attribute('蓄力速度', stats.chargeSpeed, percent(stats.chargeSpeed))],
-    [attribute('点射次数上限', stats.maxAmmo), attribute('点射恢复速度', -stats.ammoRegenTicks, percent(28 / stats.ammoRegenTicks))],
-  ] as const
-  return { groups }
-}
-
+interface GearMetric { label: string; score: number; value: string; count?: number; lowerBetter?: boolean }
+export type GearCard = ReturnType<typeof equipmentCard>
 export interface GearTrait { name: string; detail: string }
 const bellTraits: readonly GearTrait[] = [
   { name: '风眼回声', detail: '铃羽命中留下 3 秒羽印。满蓄出现风眼，回旋斩擦过风眼，可免蓄追加一次最强普通斩。' },
@@ -65,30 +60,6 @@ const bellTraits: readonly GearTrait[] = [
   { name: '余音叠奏', detail: '满蓄松手额外存一次普通斩。每斩首次命中有 20% 概率存一次超级斩。最多存两次普通斩和一次超级斩，超级斩优先。' },
   { name: '风眼续鸣', detail: '穿眼后收招时，身旁会再开一枚持续 1.5 秒的风眼。让下一斩经过，就能接续。' },
 ]
-const neutralGroups = loadoutAttributes(STARTER_LOADOUT).groups
-
-export function itemSummary(offer: Offer) {
-  const { slot, id } = offer
-  const item = gearById(slot, id)
-  const traits: GearTrait[] = []
-  const stats: { label: string; value: string }[] = []
-  if (item) {
-    const rank = bellEdition(id)?.rank
-    if (rank) traits.push(...bellTraits.slice(0, rank))
-    else if (item.notes) traits.push({ name: instrumentById(id)?.traitName ?? item.name, detail: item.notes })
-    const isolated = loadoutAttributes(applyOffer(STARTER_LOADOUT, offer))
-    isolated.groups.forEach((group, i) => group.forEach((row, j) => {
-      const base = neutralGroups[i][j]
-      if (slot === 'weapon' && (row.label === '攻击力' || row.label === '蓄力速度')) stats.push(row)
-      else if (row.value !== base.value) {
-        const delta = parseFloat(row.value) - parseFloat(base.value)
-        stats.push({ label: row.label, value: (delta > 0 ? '+' : '') + decimal(delta) + (row.value.includes('%') ? '%' : '') })
-      }
-    }))
-  }
-  return { id, slot, name: item?.name ?? '未装备', color: item?.color ?? '#abb7bf', stats, traits }
-}
-
 /** Another copy of a weapon may have a different, seed-stable roll. */
 export function buildOffers(run: Run, previous: readonly Offer[] = []): Offer[] {
   if (run.campaign !== SHOWCASE_CAMPAIGN) return []

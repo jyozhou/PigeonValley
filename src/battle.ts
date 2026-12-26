@@ -1,4 +1,5 @@
 import { slashDistance, eyeFits, windEye, closestOnSweep } from './return-bell.ts'
+import { advanceFlight, launch, moveAxis, previewFlight } from './flight.ts'
 import { FIELD, MAX_HP, PLAYER_RADIUS, TICK_MS, feel } from './config.ts'
 import { enemyById, resolveLoadout, shotCurve, shotHeadings, shotOutput, solidTerrain, returnBell,
   type AttackKind, type Loadout, type NoteShape, type Room, type Shot } from './content.ts'
@@ -99,24 +100,6 @@ type ImpactNote = Pick<Bullet,'damage'|'charged'|'color'|'payload'|'phantom'|'hi
 type Vortex = Point & {
   spec: Extract<NoteShape,{kind:'vortex'}>; angle: number; previous: Point
   expires: number; durability: number; note: ImpactNote; contact?: {target: Target; at: number}
-}
-
-function moveAxis(point: Point, axis: 'x' | 'y', delta: number, radius: number, walls: readonly Rect[], field: Rect) {
-  const cross = axis === 'x' ? 'y' : 'x'
-  const size = axis === 'x' ? 'w' : 'h'
-  const crossSize = axis === 'x' ? 'h' : 'w'
-  const bounds = { min: field[axis] + radius, max: field[axis] + field[size] - radius }
-  let next = clamp(point[axis] + delta, bounds.min, bounds.max)
-  for (const wall of walls) {
-    if (point[cross] + radius <= wall[cross] || point[cross] - radius >= wall[cross] + wall[crossSize]) continue
-    const near = wall[axis] - radius
-    const far = wall[axis] + wall[size] + radius
-    if (delta > 0 && point[axis] <= near && next > near) next = near
-    if (delta < 0 && point[axis] >= far && next < far) next = far
-  }
-  const hit = Math.abs(next - (point[axis] + delta)) > 0.00001
-  point[axis] = next
-  return hit
 }
 
 type FlightSpace = { walls: readonly Rect[]; space: Rect; corners?: Point[]; cornerLinks?: Uint8Array }
@@ -264,39 +247,33 @@ export class Battle {
       maneuverAt: data.maneuver || this.room.guardianMotion ? this.tick + 87 + index * 43 : undefined })
   }
 
-  private findTarget(bulletRadius: 3 | 4) {
+  private findTarget(bulletRadius: 3 | 4, spin?: BellForm) {
     const origin = this.reachableBodyCenter
     const shot = (bulletRadius === 3 ? this.stats.tap : this.stats.charge).shot
     const walls = this.bulletWalls[bulletRadius]
+    const reach = spin ? spin.reach + spin.radius :
+      shot.shape?.kind === 'fan' || shot.shape?.kind === 'beam' ? shot.shape.reach :
+      shot.shape?.kind === 'vortex' ? 'edge' : shot.speed * (shot.life ?? 165) * DT
     let best: Target | undefined
-    let bestAngle = this.stats.bellRank ? (Math.cos(this.player.face) < 0 ? Math.PI : 0) : this.player.face
-    let bestScore = Infinity
-    let visible = false
+    let angle = this.stats.bellRank ? (Math.cos(this.player.face) < 0 ? Math.PI : 0) : this.player.face
+    let closest = Infinity
     for (const target of this.targets) {
       if (target.hp <= 0) continue
-      const obstructed = walls.some(wall => segmentRect(origin, target, wall) < 1)
-      if (shot.shape) {
-        if (obstructed) continue
-        const reach = shot.shape.kind==='fan' || shot.shape.kind==='beam' ? shot.shape.reach :
-          shot.shape.kind==='vortex' ? 'edge' : shot.speed*(shot.life ?? 165)*DT
-        if (reach!=='edge' && distance(origin,target)>reach+target.data.radius) continue
+      const span = distance(origin, target)
+      if (span >= closest || (reach !== 'edge' && span > reach + target.data.radius)) continue
+      if (walls.some(wall => segmentRect(origin, target, wall) < 1)) continue
+      const heading = angleTo(origin, target)
+      if (spin) {
+        const path = this.bellPath(spin, heading + Math.PI)
+        const end = this.reachableCenterAt(bellPosition(path, spin.ticks))
+        const nearest = closestOnSweep(origin, end, target)
+        if (distance(nearest, target) > spin.radius + target.data.radius || !this.clearPath(nearest, target)) continue
       }
-      if (this.stats.bellRank) {
-        const span = distance(origin, target)
-        if (obstructed || (bulletRadius === 4 && (span > returnBell.targetRange ||
-            this.bellTravel(angleTo(origin,target), span) + target.data.radius < span))) continue
-        if (bulletRadius === 3 && span > shot.speed * (shot.life ?? 165) * DT + target.data.radius) continue
-      }
-      const score = distance(origin, target) + (obstructed ? this.bounds.w + this.bounds.h : 0)
-      if (score < bestScore) {
-        best = target
-        bestAngle = angleTo(origin,target)
-        bestScore = score
-        visible = !obstructed
-      }
+      best = target
+      angle = heading
+      closest = span
     }
-    return { angle: bestAngle, target: best, visible,
-      hasTarget: best !== undefined }
+    return { angle, target: best, hasTarget: best !== undefined }
   }
 
   get isAiming() { return this.activeAim !== undefined }
@@ -306,7 +283,6 @@ export class Battle {
   }
   get stompProtected() { return this.tick < this.stompUntil }
   get aimAngle() { return this.activeAim?.angle }
-  get aimDragDistance() { return this.activeAim?.dragDistance ?? 0 }
   get bodyCenter(): Point { return bodyCenterAt(this.player) }
   get reachableBodyCenter(): Point {
     return this.reachableCenterAt(this.player)
@@ -318,12 +294,16 @@ export class Battle {
     if (at < 1) center.y = boots.y + (center.y - boots.y) * at + .05
     return center
   }
-  get automaticAim() {
-    const aim = this.findTarget(4)
-    // A targeted bell dash still travels toward the enemy. Its aim line is the pull-back direction.
-    if (this.stats.bellRank && aim.hasTarget) aim.angle += Math.PI
+  private spinForm(level: number) {
+    return level === this.maxCharge || (!level && this.storedSuper) ? returnBell.super : returnBell.ordinary
+  }
+  private chargeAim(level: number) {
+    const aim = this.findTarget(4, this.stats.bellRank ? this.spinForm(level) : undefined)
+    // A bell consumes a pull direction, opposite to the desired travel.
+    if (this.stats.bellRank) aim.angle += Math.PI
     return aim
   }
+  get automaticAim() { return this.chargeAim(this.chargeLevel) }
   get aim() { return this.aimAngle ?? this.automaticAim.angle }
   get charge() { return clamp((this.activeAim?.heldMs ?? 0) / this.stats.chargeTimes[this.maxCharge - 1], 0, 1) }
   get chargeLevel() {
@@ -446,9 +426,6 @@ export class Battle {
         this.queuedSlash = { angle: command.kind === 'release' ? command.angle : undefined }
       return
     }
-    if (!this.grounded && !this.braced && !this.isAiming && command.kind !== 'cancel') {
-      this.stopFlight()
-    }
     switch (command.kind) {
       case 'brace':
         this.eyePlacedForHold = false
@@ -456,10 +433,9 @@ export class Battle {
         this.braced = true
         break
       case 'tap': {
-        if (this.isAiming && !this.stats.bellRank) break
         const follow = this.bellFollowReady
         this.cancelInput()
-        if (follow) { this.useFollow(); break }
+        if (follow && this.useFollow()) break
         const target = this.findTarget(3)
         const onFloor = this.grounded
         if (this.grounded) {
@@ -470,7 +446,8 @@ export class Battle {
           if (onFloor) this.jumpBlade()
           break
         }
-        if (!onFloor && target.hasTarget) player.vy = -feel.tapHopSpeed
+        // A tap can soften a fall but must never cut a jump short.
+        if (!onFloor && target.hasTarget) player.vy = Math.min(player.vy, -feel.tapHopSpeed)
         if(!this.stats.tap.id)break
         this.readyAt = this.tick + this.stats.tap.cooldown
         const cost = this.stats.tap.ammoCost
@@ -505,19 +482,23 @@ export class Battle {
       case 'release': {
         const level = this.chargeLevelAt(command.heldMs)
         const angle = command.angle
+        if (angle !== undefined && this.room.kind === 'training' && this.tutorial === 'move') {
+          this.tutorial = this.stats.tap.id ? 'tap' : this.stats.charge.id ? 'charge' : 'stomp'
+          this.addTarget(this.tutorial === 'stomp' ? 2 : this.tutorial === 'charge' ? 1 : 0)
+        }
         const follow = this.bellFollowReady
         const manualFollow = follow && angle !== undefined && (this.stats.bellRank < 4 || !level)
+        const heading = angle ?? this.chargeAim(level).angle
         if (this.stats.bellRank && level === this.maxCharge &&
-            !manualFollow && !this.eyePlacedForHold) this.placeEye(angle ?? this.automaticAim.angle)
+            !manualFollow && !this.eyePlacedForHold) this.placeEye(heading)
         this.eyePlacedForHold = false
         this.cancelInput()
         if (this.stats.bellRank && (level || manualFollow)) {
           if (manualFollow) this.useFollow(angle)
           else {
-            const heading = angle ?? this.automaticAim.angle
             if (this.stats.bellRank < 4) this.followUntil = -1
             else if (level === this.maxCharge) this.grantOrdinary()
-            this.startBellSlash(level === this.maxCharge ? returnBell.super : returnBell.ordinary, level, heading)
+            this.startBellSlash(this.spinForm(level), level, heading)
           }
           break
         }
@@ -527,13 +508,9 @@ export class Battle {
           player.face = level > 0 ? angle : angle + Math.PI
           this.launchAway(angle, level > 0)
           if (!level) this.jumpBlade()
-          if (this.room.kind === 'training' && this.tutorial === 'move') {
-            this.tutorial = this.stats.tap.id ? 'tap' : this.stats.charge.id ? 'charge' : 'stomp'
-            this.addTarget(this.tutorial==='stomp'?2:this.tutorial==='charge'?1:0)
-          }
         }
         if (this.stats.charge.id && level && this.tick >= this.chargeReadyAt) {
-          this.fire(angle ?? this.automaticAim.angle, level)
+          this.fire(heading, level)
         }
         break
       }
@@ -549,13 +526,18 @@ export class Battle {
 
   private bellPath(form: BellForm, aim: number): BellPath {
     const angle = aim + Math.PI
-    return {origin:{x:this.player.x,y:this.player.y}, angle, form, length:this.bellTravel(angle,form.reach)}
+    const length = this.bellTravel(angle, form.reach)
+    return { origin: { x: this.player.x, y: this.player.y }, angle, form, length }
   }
 
   get bellDestination() {
-    if (!this.stats.bellRank || !this.isAiming || !(this.chargeLevel || this.bellFollowReady)) return
-    const form = this.chargeLevel === this.maxCharge || !this.chargeLevel && this.storedSuper ? returnBell.super : returnBell.ordinary
-    const path = this.bellPath(form,this.aim)
+    if (!this.stats.bellRank || !this.isAiming) return
+    const level = this.chargeLevel
+    if (!level && !this.bellFollowReady) return
+    const lock = this.aimAngle === undefined ? this.chargeAim(level) : undefined
+    if (!level && lock && !lock.hasTarget) return
+    const path = this.bellPath(this.spinForm(level), lock?.angle ?? this.aimAngle!)
+    const { form } = path
     return {from:this.reachableBodyCenter, to:this.reachableCenterAt(bellPosition(path,form.ticks)),
       throughEye:this.willTouchEye(path,this.tick+1)}
   }
@@ -612,7 +594,7 @@ export class Battle {
   private useFollow(angle?: number) {
     if (angle === undefined) {
       const aim = this.automaticAim
-      if (!aim.hasTarget) return
+      if (!aim.hasTarget) return false
       angle = aim.angle
     }
     this.followGesture = false
@@ -625,19 +607,20 @@ export class Battle {
       else this.followUntil = -1
       this.startBellSlash(returnBell.ordinary,this.maxCharge-1,angle)
     }
+    return true
   }
 
   private startBellSlash(form: BellForm, charge: number, aim: number) {
     this.stopFlight()
     this.grounded = false
-    this.player.face = aim
     const path = this.bellPath(form,aim)
+    this.player.face = path.angle
     const critical = this.stats.critChance > 0 && this.roll() < this.stats.critChance
     const index = clamp(charge - 1, 0, returnBell.damageSteps.length - 1)
     const damage = this.stats.charge.shot.damage * returnBell.damageSteps[index] * (critical ? this.stats.critPower : 1)
     this.bellSlash = {...path, age:0, hits:new Set(), damage, critical, crossed:false,
       throughEye:this.willTouchEye(path,this.tick)}
-    this.show('fire',this.bodyCenter,{direction:aim,level:charge,charged:true,color:this.stats.charge.color,form:'spin'})
+    this.show('fire',this.bodyCenter,{direction:path.angle,level:charge,charged:true,color:this.stats.charge.color,form:'spin'})
     this.sounds.push(shotCue(this.stats.charge.voice,charge,false))
   }
 
@@ -693,7 +676,10 @@ export class Battle {
     }
     const queued = this.queuedSlash
     this.queuedSlash = undefined
-    if (queued && this.bellFollowReady) this.useFollow(queued.angle)
+    if (queued && this.bellFollowReady) {
+      if (queued.angle === undefined) this.apply({ kind: 'tap' })
+      else this.useFollow(queued.angle)
+    }
   }
 
   private clearBell() {
@@ -714,10 +700,14 @@ export class Battle {
     this.player.vy = 0
   }
 
+  get jumpPath() {
+    const pull = this.aimAngle
+    if (pull === undefined || this.bellDestination) return
+    return previewFlight(this.player, pull, this.stats.flightScale, this.walls, this.bounds).map(bodyCenterAt)
+  }
+
   private launchAway(angle: number, charged: boolean) {
-    const speed = feel.flightSpeed * this.stats.flightScale
-    this.player.vx = -Math.cos(angle) * speed
-    this.player.vy = -Math.sin(angle) * speed
+    launch(this.player, angle, this.stats.flightScale)
     const launchAt = this.grounded ? { x: this.player.x, y: this.player.y + this.player.radius } : this.bodyCenter
     this.grounded = false
     this.show('launch', launchAt, { direction: angle + Math.PI, charged, color: this.stats.charge.color })
@@ -742,16 +732,9 @@ export class Battle {
       }
       return false
     }
-    if (this.grounded) player.vx -= clamp(player.vx, -feel.groundFriction * DT, feel.groundFriction * DT)
-    player.vy += feel.gravity * DT
-    if (moveAxis(player, 'x', player.vx * DT, player.radius, walls, this.bounds)) player.vx = 0
-    const falling = player.vy > 0
-    // A floor hit can zero the descent speed later in this step.
-    const diving = this.isFallingSteeply
-    const hitY = moveAxis(player, 'y', player.vy * DT, player.radius, walls, this.bounds)
-    if (hitY) player.vy = 0
-    const landed = falling && hitY && !this.grounded
-    this.grounded = falling && hitY
+    const { grounded, diving } = advanceFlight(player, this.grounded, walls, this.bounds)
+    const landed = grounded && !this.grounded
+    this.grounded = grounded
     if (landed) {
       this.show('land', { x: player.x, y: player.y + player.radius })
     }
@@ -799,7 +782,7 @@ export class Battle {
 
   private damageTarget(target: Target, damage: number, color: string, charged: boolean, critical = false) {
     const previousHp = target.hp
-    target.hp = Math.max(0, Math.round((target.hp - damage) * 100) / 100)
+    target.hp = this.room.kind === 'training' ? 0 : Math.max(0, Math.round((target.hp - damage) * 100) / 100)
     target.flash = this.tick + 6
     this.sounds.push('hit')
     this.show('hit', target, { color, charged, critical, hostile: true, subject: target.id, amount: Math.round((previousHp - target.hp) * 100) / 100 })

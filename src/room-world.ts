@@ -2,7 +2,7 @@ import { FIELD, PLAYER_RADIUS } from './config.ts'
 import { enemyById, solidTerrain, type Room } from './content.ts'
 import { clamp, distance, inside, pad, randomSource, segmentRect, type Point, type Rect } from './math.ts'
 import { CARD_LAYOUT, CROSSING_LAYOUT, ECHO_LAYOUT, EXPEDITION_LAYOUT, MIGRATION_LAYOUT, NEST_LAYOUT,
-  ROAD_LAYOUT, ROOKERY_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
+  OPENING_LAYOUT, ROAD_LAYOUT, ROOKERY_LAYOUT, TIDE_LAYOUT, roomCard, type RoomCard, type RoomForm } from './room-cards.ts'
 import { createEchoScore, echoStudies, type EchoScore } from './echo-score.ts'
 import { earlyFlocks } from './rookery-calls.ts'
 import {crossingById,crossingPlan} from './coastal-crossings.ts'
@@ -14,9 +14,9 @@ import { TIDE_COURT_ID } from './tide-court.ts'
 import type { Offer } from './save.ts'
 
 export const travel = { maxEnergy: 100, cost: 30, reach: 90, pickupRadius: 24, facilitySpacing: 112 }
-export const ROOM_LAYOUT = 28
+export const ROOM_LAYOUT = OPENING_LAYOUT
 // The earliest saves omit the layout. Preserve all explicit versions, including ones with identical geometry.
-const roomLayouts = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, ROOM_LAYOUT] as const
+const roomLayouts = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, ROOM_LAYOUT] as const
 export type RoomLayout = typeof roomLayouts[number]
 export const isRoomLayout = (value: unknown): value is RoomLayout => roomLayouts.some(layout => layout === value)
 export const nextRoomLayout = (layout?: RoomLayout) => layout !== undefined && layout >= CARD_LAYOUT ? layout : ROOM_LAYOUT
@@ -186,6 +186,18 @@ function interiorRoom(template: Room, seed: number, depth: number, layout: 1 | R
   const bounds = room.bounds
 
   if (depth === 0 && room.id === 'gate') {
+    // Leave the first take-off and the diagonal back to the doorway unobstructed.
+    if (layout >= OPENING_LAYOUT) return {
+      ...room,
+      spawns: [{ enemy: 'sentry', x: 266, y: 413 }, { enemy: 'sentry', x: 424, y: 438 }],
+      secondFlock: { after: 1, cue: 'flock-whistle' },
+      platforms: [
+        { x: bounds.x, y: 676, w: 199, h: 24 },
+        { x: 353, y: 544, w: bounds.x + bounds.w - 353, h: 24 },
+        { x: bounds.x, y: 316, w: 158, h: 22 },
+        { x: 397, y: 230, w: bounds.x + bounds.w - 397, h: 22 },
+      ],
+    }
     const platforms = room.platforms.map(shelf => shelf.x < bounds.x + bounds.w / 2
       ? { ...shelf, x: bounds.x, w: shelf.x + shelf.w - bounds.x, h: 21 }
       : { ...shelf, w: bounds.x + bounds.w - shelf.x, h: 22 })
@@ -379,7 +391,10 @@ function populateCardRoom(room: Room, seed: number, depth: number, layout: numbe
   if (!card || !bounds || card.id === 'first-bell') return room
   const roll = randomSource(seed ^ Math.imul(depth + 2, 0x1b873593) ^ bounds.h ^ Math.imul(bounds.w, 71))
   const [min, max] = card.foes
-  const count = Math.max(room.spawns.length, min + Math.floor(roll() * (max - min + 1)))
+  const drawn = min + Math.floor(roll() * (max - min + 1))
+  const opening = layout >= OPENING_LAYOUT && depth === 1
+  // Preserve authored encounters (including observation-book birds), limit only random extras.
+  const count = Math.max(room.spawns.length, opening ? Math.min(drawn, card.kind === 'risk' ? 4 : 2) : drawn)
   const terrain = solidTerrain(room)
   const spawns: Room['spawns'] = []
   const seats: Point[] = []
@@ -413,6 +428,9 @@ function populateCardRoom(room: Room, seed: number, depth: number, layout: numbe
       place = candidates[Math.floor(roll() * candidates.length)]
     }
     if (place) spawns.push({ ...place, enemy })
+  }
+  if (opening && spawns.length > 2) {
+    return { ...room, spawns, secondFlock: { after: 2, cue: 'flock-whistle' } }
   }
   return { ...room, spawns }
 }
@@ -562,7 +580,7 @@ export class FieldActivity {
     this.defeated.add(target.id)
     const prefix = `enemy-${target.id}`
     const { card, enemyEnergy = 33 } = this.room
-    const energy = card && card.id !== 'first-bell' ? Math.floor(enemyEnergy / total) + Number(target.id < enemyEnergy % total) :
+    const energy = card ? Math.floor(enemyEnergy / total) + Number(target.id < enemyEnergy % total) :
       Math.ceil(enemyEnergy / total)
     this.drop({ id: `${prefix}-coin`, kind: 'coin', amount: card?.coinRate ?? 1, x: target.x - 21, y: target.y })
     this.drop({ id: `${prefix}-energy`, kind: 'energy', amount: energy * (card?.energyRate ?? 1), x: target.x + 20, y: target.y })
@@ -622,16 +640,15 @@ export class FieldActivity {
     return { coins, energy }
   }
 
-  nearby(player: Point, cleared: boolean) {
+  nearby(player: Point, cleared: boolean, canHeal = true) {
     const options: Nearby[] = this.props.filter(prop =>
-      (prop.kind !== 'shop' || cleared) && (prop.kind !== 'chest' || !this.state.chestOpen))
-    for (const drop of this.state.drops) if (drop.kind === 'heal' || drop.kind === 'gear' && !cleared) options.push(drop)
+      (prop.kind !== 'portal' || !cleared) && (prop.kind !== 'shop' || cleared) &&
+      (prop.kind !== 'chest' || !this.state.chestOpen))
+    for (const drop of this.state.drops) if ((canHeal && drop.kind === 'heal') || (drop.kind === 'gear' && !cleared)) options.push(drop)
     let nearest: Nearby | undefined
     let reach = travel.reach
     for (const option of options) {
       const d = distance(player, option)
-      // A restored potion can share the doorway. Standing in the cleared gate always selects it.
-      if (cleared && option.kind === 'portal' && d <= 16 && this.clearPath(player, option)) return option
       if (d <= reach && this.clearPath(player, option)) { nearest = option; reach = d }
     }
     return nearest

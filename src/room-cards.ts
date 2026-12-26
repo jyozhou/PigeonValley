@@ -15,6 +15,7 @@ export const ROOKERY_LAYOUT = 22
 export const NEST_LAYOUT = 24
 export const CROSSING_LAYOUT = 25
 export const ANTIPHON_LAYOUT = 27
+export const OPENING_LAYOUT = 29
 
 export type RoomForm = 'compact' | 'wide' | 'shaft' | 'flat'
 export type RoomCardId = 'first-bell' | 'murmuration' | 'choir' | 'star-tower' | 'moon-road' | 'gold-kite' | 'wayfarer' | 'white-roost' |
@@ -68,7 +69,8 @@ export function roomCard(room: Pick<Room, 'id' | 'kind' | 'region' | 'form'>, se
   if (room.kind !== 'combat') return
   const crossing=layout>=CROSSING_LAYOUT && crossingById.get(room.id)
   if(crossing)return crossingCard(crossing)
-  if (room.id === 'gate') return deck['first-bell']
+  if (room.id === 'gate') return layout < OPENING_LAYOUT ? deck['first-bell'] :
+    { ...deck['first-bell'], foes: [2, 2] }
   if (room.id === 'kiln') return deck.wayfarer
   let salt = Math.imul(depth + 1, 0x85ebca6b)
   for (const letter of room.id) salt = Math.imul(salt, 31) + letter.charCodeAt(0) | 0

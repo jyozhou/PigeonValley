@@ -65,7 +65,7 @@ export const returnBell = {
   ordinary: { kind: 'ordinary', reach: 132, radius: 30, ticks: 12 },
   super: { kind: 'super', reach: 160, radius: 40, ticks: 14 },
   damageSteps: [1, 1.45, 1.9], eyeRadius: 13, eyeTicks: 180,
-  followTicks: 120, markTicks: 180, targetRange: 180, chainEyeTicks: 90,
+  followTicks: 120, markTicks: 180, chainEyeTicks: 90,
   markDamage: 2, eyeBlades: 5, superChance: .2, ordinaryLimit: 2,
 } as const
 export const bellEditions = [
@@ -90,7 +90,7 @@ export function pickGear<T extends { id: string }>(items: readonly T[], rng: () 
 export function bellPanel(roll = 2, rank = 1) {
   return { damage: (18 + (rank-1)*2 + roll % 5) / 10, hastePercent: (rank-1)*2 + Math.floor(roll / 5) }
 }
-const bellTechniques = { tap:'射出铃羽，命中留下羽印。', charge:'松手回旋，反向拖动选向。蓄满留风眼、出超级斩。' }
+const bellTechniques = { tap:'射出铃羽，命中留下羽印。', charge:'反向拖动，松手回旋。蓄满开风眼，出超级斩。' }
 type CatalogInstrument = Instrument & { techniques: Record<'tap'|'charge',string> }
 const tracker = { kind:'homing', turnRate:4.8, sight:245 } as const
 const instruments: readonly CatalogInstrument[] = [...bellEditions.map(({id, rank, quality, color, notes}): CatalogInstrument => ({
